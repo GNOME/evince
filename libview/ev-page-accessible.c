@@ -1187,8 +1187,8 @@ ev_page_accessible_get_offset_at_point (AtkText      *text,
 	if (!areas)
 		return -1;
 
-	view_point.x = x;
-	view_point.y = y;
+	view_point.x = x + view->scroll_x;
+	view_point.y = y + view->scroll_y;
 	toplevel = gtk_widget_get_toplevel (GTK_WIDGET (view));
 	gtk_widget_translate_coordinates (GTK_WIDGET (view), toplevel, 0, 0, &x_widget, &y_widget);
 	view_point.x -= x_widget;
@@ -1586,7 +1586,8 @@ ev_page_accessible_get_extents (AtkComponent *atk_component,
 	EvView *view;
 	GdkRectangle page_area;
 	GtkBorder border;
-	EvRectangle doc_rect, atk_rect;
+	GtkWidget *widget, *toplevel;
+	gint x_widget, y_widget;
 
 	self = EV_PAGE_ACCESSIBLE (atk_component);
 	view = ev_page_accessible_get_view (self);
@@ -1594,17 +1595,23 @@ ev_page_accessible_get_extents (AtkComponent *atk_component,
 		return;
 
 	ev_view_get_page_extents (view, self->priv->page, &page_area, &border);
+	*x      = page_area.x - view->scroll_x;
+	*y      = page_area.y - view->scroll_y;
+	*width  = page_area.width;
+	*height = page_area.height;
 
-	doc_rect.x1 = page_area.x;
-	doc_rect.y1 = page_area.y;
-	doc_rect.x2 = page_area.x + page_area.width;
-	doc_rect.y2 = page_area.y + page_area.height;
-	_transform_doc_rect_to_atk_rect (self->priv->view_accessible, self->priv->page, &doc_rect, &atk_rect, coord_type);
+	widget = GTK_WIDGET (view);
+	toplevel = gtk_widget_get_toplevel (widget);
+	gtk_widget_translate_coordinates (widget, toplevel, 0, 0, &x_widget, &y_widget);
+	*x += x_widget;
+	*y += y_widget;
 
-	*x = atk_rect.x1;
-	*y = atk_rect.y1;
-	*width = atk_rect.x2 - atk_rect.x1;
-	*height = atk_rect.y2 - atk_rect.y1;
+	if (coord_type == ATK_XY_SCREEN) {
+		gint x_window, y_window;
+		gdk_window_get_origin (gtk_widget_get_window (toplevel), &x_window, &y_window);
+		*x += x_window;
+		*y += y_window;
+	}
 }
 
 static void
