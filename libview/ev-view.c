@@ -5948,7 +5948,7 @@ selection_update_idle_cb (EvView *view)
 static gboolean
 selection_scroll_timeout_cb (EvView *view)
 {
-	gint x, y, shift = 0;
+	gint x, y, shift_x = 0, shift_y = 0;
 	GtkWidget *widget = GTK_WIDGET (view);
 	GtkAllocation allocation;
 
@@ -5956,27 +5956,27 @@ selection_scroll_timeout_cb (EvView *view)
 	ev_document_misc_get_pointer_position (widget, &x, &y);
 
 	if (y > allocation.height) {
-		shift = (y - allocation.height) / 2;
+		shift_y = (y - allocation.height) / 2;
 	} else if (y < 0) {
-		shift = y / 2;
+		shift_y = y / 2;
 	}
 
-	if (shift)
+	if (shift_y)
 		gtk_adjustment_set_value (view->vadjustment,
-					  CLAMP (gtk_adjustment_get_value (view->vadjustment) + shift,
+					  CLAMP (gtk_adjustment_get_value (view->vadjustment) + shift_y,
 						 gtk_adjustment_get_lower (view->vadjustment),
 						 gtk_adjustment_get_upper (view->vadjustment) -
 						 gtk_adjustment_get_page_size (view->vadjustment)));
 
 	if (x > allocation.width) {
-		shift = (x - allocation.width) / 2;
+		shift_x = (x - allocation.width) / 2;
 	} else if (x < 0) {
-		shift = x / 2;
+		shift_x = x / 2;
 	}
 
-	if (shift)
+	if (shift_x)
 		gtk_adjustment_set_value (view->hadjustment,
-					  CLAMP (gtk_adjustment_get_value (view->hadjustment) + shift,
+					  CLAMP (gtk_adjustment_get_value (view->hadjustment) + shift_x,
 						 gtk_adjustment_get_lower (view->hadjustment),
 						 gtk_adjustment_get_upper (view->hadjustment) -
 						 gtk_adjustment_get_page_size (view->hadjustment)));
