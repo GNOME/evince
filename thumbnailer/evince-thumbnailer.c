@@ -294,6 +294,10 @@ main (int argc, char *argv[])
                 return -1;
 
 	file = g_file_new_for_commandline_arg (input);
+
+	if (time_limit)
+		time_monitor_start (input);
+
 	document = evince_thumbnailer_get_document (file);
 	g_object_unref (file);
 
@@ -301,9 +305,6 @@ main (int argc, char *argv[])
 		ev_shutdown ();
 		return -2;
 	}
-
-        if (time_limit)
-                time_monitor_start (input);
 
 	if (EV_IS_ASYNC_RENDERER (document)) {
 		struct AsyncData data;
