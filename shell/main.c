@@ -270,12 +270,21 @@ load_files (const char **files)
 		g_autoptr(GUri) try_uri = NULL;
 
 		filename = files[i];
-		/* We may receive a URI when eg. opening a link to external pdf from inside Evince itself */
-		try_uri = g_uri_parse (filename, G_URI_FLAGS_ENCODED | G_URI_FLAGS_NON_DNS, NULL);
-		if (try_uri && g_uri_get_fragment (try_uri))
-			fragment = g_uri_get_fragment (try_uri);
-		else
-			fragment = get_fragment_from_filename (filename);
+		/* A local file whose name looks like a URI (e.g. a:test.pdf)
+		 * or has a '#' is opened as it is */
+		if (g_file_test (filename, G_FILE_TEST_EXISTS)) {
+			file = g_file_new_for_path (filename);
+			fragment = NULL;
+		} else {
+			/* We may receive a URI when eg. opening a link to external pdf from inside Evince itself */
+			try_uri = g_uri_parse (filename, G_URI_FLAGS_ENCODED | G_URI_FLAGS_NON_DNS, NULL);
+			if (try_uri && g_uri_get_fragment (try_uri))
+				fragment = g_uri_get_fragment (try_uri);
+			else
+				fragment = get_fragment_from_filename (filename);
+
+			file = g_file_new_for_commandline_arg (filename);
+		}
 
 		if (fragment) {
 			g_autofree gchar *val = NULL;
@@ -286,7 +295,6 @@ load_files (const char **files)
 		} else if (global_dest)
 			dest = g_object_ref (global_dest);
 
-		file = g_file_new_for_commandline_arg (filename);
 		uri = g_file_get_uri (file);
 		g_object_unref (file);
 
