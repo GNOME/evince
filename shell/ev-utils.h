@@ -37,5 +37,7 @@ gchar*                  ev_previewer_command_line (const gchar *program,
 						   const gchar *file);
 gchar*                  ev_send_to_command_line (const gchar *program,
 						 const gchar *uri);
+GFile*                  ev_file_new_for_commandline_arg (const gchar  *arg,
+							 gchar       **fragment);
 
 G_END_DECLS

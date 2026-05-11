@@ -121,35 +121,6 @@ launch_previewer (void)
 	return retval;
 }
 
-static const gchar *
-get_fragment_from_filename (const gchar *filename)
-{
-	GFile   *file;
-	gchar   *label;
-	gboolean exists;
-
-	label = g_strrstr (filename, "#");
-	if (!label)
-		return NULL;
-
-	/* Filename contains a #, check
-	 * whether it's part of the path
-	 * or a label
-	 */
-	file = g_file_new_for_commandline_arg (filename);
-	exists = g_file_query_exists (file, NULL);
-	g_object_unref (file);
-
-	if (exists)
-		return NULL;
-
-	/* skip past '#' char */
-	*label = '\0';
-	label++;
-
-	return label;
-}
-
 /* Returns TRUE if all characters of @str are digits, FALSE otherwise */
 static gboolean
 is_number (const gchar *str)
@@ -242,21 +213,13 @@ load_files (const char **files)
 		mode = EV_WINDOW_MODE_PRESENTATION;
 
 	for (i = 0; files[i]; i++) {
-		const gchar *filename;
 		gchar       *uri;
-		const gchar *fragment;
 		GFile       *file;
 		EvLinkDest  *dest = NULL;
 		const gchar *app_uri;
-		g_autoptr(GUri) try_uri = NULL;
+		g_autofree gchar *fragment = NULL;
 
-		filename = files[i];
-		/* We may receive a URI when eg. opening a link to external pdf from inside Evince itself */
-		try_uri = g_uri_parse (filename, G_URI_FLAGS_ENCODED | G_URI_FLAGS_NON_DNS, NULL);
-		if (try_uri && g_uri_get_fragment (try_uri))
-			fragment = g_uri_get_fragment (try_uri);
-		else
-			fragment = get_fragment_from_filename (filename);
+		file = ev_file_new_for_commandline_arg (files[i], &fragment);
 
 		if (fragment) {
 			g_autofree gchar *val = NULL;
@@ -267,7 +230,6 @@ load_files (const char **files)
 		} else if (global_dest)
 			dest = g_object_ref (global_dest);
 
-		file = g_file_new_for_commandline_arg (filename);
 		uri = g_file_get_uri (file);
 		g_object_unref (file);
 

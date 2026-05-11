@@ -236,3 +236,42 @@ ev_send_to_command_line (const gchar *program,
 
 	return cmd;
 }
+
+/*
+ * Returns the file of a command line argument, a path or a URI, and in
+ * @fragment what follows its '#', or NULL. A local file goes first: its name
+ * may look like a URI (a:test.pdf) or have a '#'.
+ */
+GFile *
+ev_file_new_for_commandline_arg (const gchar  *arg,
+				 gchar       **fragment)
+{
+	g_autofree gchar *path = NULL;
+	g_autoptr(GUri)   uri = NULL;
+	const gchar      *hash;
+
+	*fragment = NULL;
+
+	if (g_file_test (arg, G_FILE_TEST_EXISTS))
+		return g_file_new_for_path (arg);
+
+	hash = strrchr (arg, '#');
+	if (hash == NULL)
+		return g_file_new_for_commandline_arg (arg);
+
+	path = g_strndup (arg, hash - arg);
+	if (g_file_test (path, G_FILE_TEST_EXISTS)) {
+		*fragment = g_strdup (hash + 1);
+		return g_file_new_for_path (path);
+	}
+
+	/* We may receive a URI when eg. opening a link to external pdf from inside Evince itself */
+	uri = g_uri_parse (arg, G_URI_FLAGS_ENCODED | G_URI_FLAGS_NON_DNS, NULL);
+	if (uri != NULL) {
+		*fragment = g_strdup (g_uri_get_fragment (uri));
+		return g_file_new_for_commandline_arg (arg);
+	}
+
+	*fragment = g_strdup (hash + 1);
+	return g_file_new_for_commandline_arg (path);
+}
