@@ -8963,6 +8963,9 @@ ev_view_document_changed_cb (EvDocumentModel *model,
 		gint current_page;
 
 		ev_view_remove_all (view);
+
+		/* The focused element belongs to the page cache of the old document */
+		view->focused_element = NULL;
 		clear_caches (view);
 
 		if (view->document) {
