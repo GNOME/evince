@@ -380,16 +380,19 @@ job_finished_callback (EvJobAnnots          *job,
 		EvMappingList *mapping_list;
 		GList         *ll;
 		gchar         *page_label;
+		gchar         *page_title;
 		GtkTreeIter    iter;
 		gboolean       found = FALSE;
 
 		mapping_list = (EvMappingList *)l->data;
-		page_label = g_strdup_printf (_("Page %d"),
-					      ev_mapping_list_get_page (mapping_list) + 1);
+		page_label = ev_document_get_page_label (EV_JOB (job)->document,
+							 ev_mapping_list_get_page (mapping_list));
+		page_title = g_markup_printf_escaped (_("Page %s"), page_label);
 		gtk_tree_store_append (model, &iter, NULL);
 		gtk_tree_store_set (model, &iter,
-				    COLUMN_MARKUP, page_label,
+				    COLUMN_MARKUP, page_title,
 				    -1);
+		g_free (page_title);
 		g_free (page_label);
 
 		for (ll = ev_mapping_list_get_list (mapping_list); ll; ll = g_list_next (ll)) {
