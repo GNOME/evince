@@ -221,8 +221,10 @@ activate_cb (EvPageActionWidget *action_widget)
 	EvLink *link;
 	gchar *link_text;
 	gchar *new_text;
+	g_autofree gchar *label = NULL;
 	gint current_page;
 	gboolean has_sidebar_links;
+	gint page;
 
 	model = action_widget->doc_model;
 	current_page = ev_document_model_get_page (model);
@@ -238,10 +240,15 @@ activate_cb (EvPageActionWidget *action_widget)
 		g_free (new_text);
 	}
 
+	/* Do not write into the buffer of the entry */
+	label = g_strstrip (g_strdup (text));
+
 	has_sidebar_links = EV_IS_DOCUMENT_LINKS (action_widget->document) &&
 		ev_document_links_has_document_links (EV_DOCUMENT_LINKS (action_widget->document));
 
-	if (has_sidebar_links && !is_roman_numeral_or_number (text)) {
+	/* Labels such as 6-133 are not numbers, but they are pages */
+	if (has_sidebar_links && !is_roman_numeral_or_number (label) &&
+	    !ev_document_find_page_by_label (action_widget->document, label, &page)) {
 		/* Change to search-outline mode */
 		ev_page_action_widget_set_temporary_entry_width (action_widget, 15);
 		ev_page_action_widget_enable_completion_search (action_widget, TRUE);
@@ -249,9 +256,9 @@ activate_cb (EvPageActionWidget *action_widget)
 		return;
 	}
 
-	link_dest = ev_link_dest_new_page_label (text);
+	link_dest = ev_link_dest_new_page_label (label);
 	link_action = ev_link_action_new_dest (link_dest);
-	link_text = g_strdup_printf (_("Page %s"), text);
+	link_text = g_strdup_printf (_("Page %s"), label);
 	link = ev_link_new (link_text, link_action);
 
 	g_signal_emit (action_widget, widget_signals[WIDGET_ACTIVATE_LINK], 0, link);
