@@ -5916,7 +5916,6 @@ ev_view_button_press_event (GtkGestureClick	*gesture,
 			ev_view_set_focused_element_at_location (view, x, y);
 			return;
 		case GDK_BUTTON_SECONDARY:
-			priv->scroll_info.start_y = y;
 			ev_view_set_focused_element_at_location (view, x, y);
 			ev_view_do_popup_menu (view, x, y);
 	}
@@ -6216,8 +6215,13 @@ ev_view_motion_notify_event (GtkEventControllerMotion	*self,
 		return;
 
 	if (priv->scroll_info.autoscrolling) {
-		if (y >= 0)
-			priv->scroll_info.last_y = y;
+		if (!priv->scroll_info.has_origin) {
+			priv->scroll_info.start_x = x;
+			priv->scroll_info.start_y = y;
+			priv->scroll_info.has_origin = TRUE;
+		}
+		priv->scroll_info.last_x = x;
+		priv->scroll_info.last_y = y;
 		return;
 	}
 
@@ -7365,11 +7369,24 @@ ev_view_activate_binding (GtkWidget *widget,
 						 g_variant_get_boolean (args));
 }
 
+/* Replace 100 with your speed of choice: The lower the faster.
+ * Replace 3 with another speed of choice: The higher, the faster it accelerated
+ * 	based on the distance of the starting point from the mouse
+ * (All also effected by the timeout interval of the callback) */
+static void
+autoscroll_adjustment (GtkAdjustment *adjustment,
+		       gdouble        distance)
+{
+	/* The adjustment clamps the value */
+	gtk_adjustment_set_value (adjustment,
+				  gtk_adjustment_get_value (adjustment) +
+				  pow (distance / 100, 3));
+}
+
 static gboolean
 ev_view_autoscroll_cb (EvView *view)
 {
 	EvViewPrivate *priv = GET_PRIVATE (view);
-	gdouble speed, value;
 
 	/* If the user stops autoscrolling, autoscrolling will be
 	 * set to false but the timeout will continue; stop the timeout: */
@@ -7378,24 +7395,16 @@ ev_view_autoscroll_cb (EvView *view)
 		return G_SOURCE_REMOVE;
 	}
 
-	/* Replace 100 with your speed of choice: The lower the faster.
-	 * Replace 3 with another speed of choice: The higher, the faster it accelerated
-	 * 	based on the distance of the starting point from the mouse
-	 * (All also effected by the timeout interval of this callback) */
+	/* The pointer has not moved since autoscrolling started */
+	if (!priv->scroll_info.has_origin)
+		return G_SOURCE_CONTINUE;
 
-	if (priv->scroll_info.start_y > priv->scroll_info.last_y)
-		speed = -pow ((((gdouble)priv->scroll_info.start_y - priv->scroll_info.last_y) / 100), 3);
-	else
-		speed = pow ((((gdouble)priv->scroll_info.last_y - priv->scroll_info.start_y) / 100), 3);
-
-	value = gtk_adjustment_get_value (priv->vadjustment);
-	value = CLAMP (value + speed, 0,
-		       gtk_adjustment_get_upper (priv->vadjustment) -
-		       gtk_adjustment_get_page_size (priv->vadjustment));
-	gtk_adjustment_set_value (priv->vadjustment, value);
+	autoscroll_adjustment (priv->hadjustment,
+			       priv->scroll_info.last_x - priv->scroll_info.start_x);
+	autoscroll_adjustment (priv->vadjustment,
+			       priv->scroll_info.last_y - priv->scroll_info.start_y);
 
 	return G_SOURCE_CONTINUE;
-
 }
 
 static void
@@ -8829,6 +8838,7 @@ ev_view_autoscroll_start (EvView *view)
 		return;
 
 	priv->scroll_info.autoscrolling = TRUE;
+	priv->scroll_info.has_origin = FALSE;
 	ev_view_autoscroll_resume (view);
 
 	ev_document_misc_get_pointer_position (GTK_WIDGET (view), &x, &y);

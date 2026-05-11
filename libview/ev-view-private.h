@@ -59,8 +59,11 @@ typedef struct {
 /* Autoscrolling */
 typedef struct {
 	gboolean autoscrolling;
-	guint last_y;
-	guint start_y;
+	gboolean has_origin;
+	gdouble last_x;
+	gdouble last_y;
+	gdouble start_x;
+	gdouble start_y;
 	guint timeout_id;
 } AutoScrollInfo;
 
