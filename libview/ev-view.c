@@ -9576,14 +9576,17 @@ ev_view_zoom_for_size_dual_page (EvView *view,
 	GtkBorder border;
 	gdouble doc_width, doc_height;
 	gdouble scale;
+	gboolean odd_left;
 	gint other_page;
 	gint sb_size;
 
-	other_page = view->current_page ^ 1;
+	is_dual_page (view, &odd_left);
+	other_page = (view->current_page % 2 == !odd_left) ?
+		view->current_page + 1 : view->current_page - 1;
 
 	/* Find the largest of the two. */
 	get_doc_page_size (view, view->current_page, &doc_width, &doc_height);
-	if (other_page < ev_document_get_n_pages (view->document)) {
+	if (0 <= other_page && other_page < ev_document_get_n_pages (view->document)) {
 		gdouble width_2, height_2;
 
 		get_doc_page_size (view, other_page, &width_2, &height_2);
