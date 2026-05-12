@@ -9056,7 +9056,7 @@ update_can_zoom (EvView *view)
 	min_scale = ev_document_model_get_min_scale (view->model);
 	max_scale = ev_document_model_get_max_scale (view->model);
 
-	can_zoom_in = view->scale <= max_scale;
+	can_zoom_in = view->scale < max_scale;
 	can_zoom_out = view->scale > min_scale;
 
 	if (can_zoom_in != view->can_zoom_in) {
