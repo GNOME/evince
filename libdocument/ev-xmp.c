@@ -56,6 +56,9 @@
 /* fields for authors and keywords */
 #define AUTHORS "/rdf:RDF/rdf:Description/dc:creator/rdf:Seq/rdf:li"
 #define KEYWORDS "/rdf:RDF/rdf:Description/dc:subject/rdf:Bag/rdf:li"
+/* keywords from the Adobe PDF schema, as an element or an attribute */
+#define PDF_KEYWORDS "/rdf:RDF/rdf:Description/pdf:Keywords"
+#define PDF_KEYWORDS_ATTRIBUTE "/rdf:RDF/rdf:Description/@pdf:Keywords"
 /* fields for title and subject */
 #define TITLE "/rdf:RDF/rdf:Description/dc:title/rdf:Alt/rdf:li[lang('%s')]"
 #define SUBJECT "/rdf:RDF/rdf:Description/dc:description/rdf:Alt/rdf:li[lang('%s')]"
@@ -253,6 +256,20 @@ xmp_get_author (xmlXPathContextPtr xpathCtx)
         return result;
 }
 
+/* An empty value would replace the one of the info dictionary */
+static char *
+xmp_get_non_empty_tag (xmlXPathContextPtr xpathCtx,
+                       const char        *xpath)
+{
+        char *result;
+
+        result = strexchange (xmp_get_tag_from_xpath (xpathCtx, xpath));
+        if (result != NULL && *g_strstrip (result) == '\0')
+                g_clear_pointer (&result, g_free);
+
+        return result;
+}
+
 static char *
 xmp_get_keywords (xmlXPathContextPtr xpathCtx)
 {
@@ -268,6 +285,14 @@ xmp_get_keywords (xmlXPathContextPtr xpathCtx)
         xmpmetapath = g_strdup_printf ("%s%s", "/x:xmpmeta", KEYWORDS);
         result = xmp_get_lists_from_dc_tags (xpathCtx, xmpmetapath);
         g_free (xmpmetapath);
+        if (result != NULL)
+                return result;
+
+        /* PDF 2.0 deprecates the info dictionary, so some documents
+         * only have pdf:Keywords */
+        result = xmp_get_non_empty_tag (xpathCtx, PDF_KEYWORDS);
+        if (result == NULL)
+                result = xmp_get_non_empty_tag (xpathCtx, PDF_KEYWORDS_ATTRIBUTE);
 
         return result;
 }
