@@ -3367,6 +3367,7 @@ ev_window_cmd_open_containing_folder (GSimpleAction *action,
 
 	g_object_unref (context);
 	g_object_unref (app);
+	g_object_unref (file);
 }
 
 static GKeyFile *
