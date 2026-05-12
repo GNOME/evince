@@ -3093,6 +3093,25 @@ file_save_dialog_response_cb (GtkWidget *fc,
 	g_object_unref (fc);
 }
 
+/* The view saves a form field in the document when it loses the focus */
+static void
+ev_window_save_focused_form_field (EvWindow *ev_window)
+{
+	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
+	GtkWidget *focus = gtk_window_get_focus (GTK_WINDOW (ev_window));
+
+	if (focus == NULL || focus == priv->view ||
+	    !gtk_widget_is_ancestor (focus, priv->view))
+		return;
+
+	gtk_window_set_focus (GTK_WINDOW (ev_window), NULL);
+	/* Do not select all the text of an entry */
+	if (GTK_IS_TEXT (focus))
+		gtk_text_grab_focus_without_selecting (GTK_TEXT (focus));
+	else
+		gtk_widget_grab_focus (focus);
+}
+
 static void
 ev_window_save_as (EvWindow *ev_window)
 {
@@ -3834,6 +3853,8 @@ ev_window_check_document_modified (EvWindow      *ev_window,
 
 	if (!document)
 		return FALSE;
+
+	ev_window_save_focused_form_field (ev_window);
 
 	if (EV_IS_DOCUMENT_FORMS (document) &&
 	    ev_document_forms_document_is_modified (EV_DOCUMENT_FORMS (document))) {

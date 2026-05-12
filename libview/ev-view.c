@@ -3004,6 +3004,15 @@ ev_view_form_field_choice_save (EvView    *view,
 }
 
 static void
+ev_view_form_field_choice_focus_out (GtkEventControllerFocus *self,
+				     EvView                  *view)
+{
+	GtkWidget *widget = gtk_event_controller_get_widget (GTK_EVENT_CONTROLLER (self));
+
+	ev_view_form_field_choice_save (view, widget);
+}
+
+static void
 ev_view_form_field_choice_changed (GtkWidget   *widget,
 				   EvFormField *field)
 {
@@ -3211,10 +3220,23 @@ ev_view_form_field_choice_create_widget (EvView      *view,
 		gtk_combo_box_set_active (GTK_COMBO_BOX (choice), selected_item);
 		gtk_combo_box_popup (GTK_COMBO_BOX (choice));
 
-		/* See issue #294 for why we use this instead of "changed" signal */
+		/* The keyboard and the wheel change the value without the popup */
+		g_signal_connect (choice, "changed",
+				  G_CALLBACK (ev_view_form_field_choice_changed),
+				  field);
+		/* See issue #294 for why the popup does not rely on "changed" */
 		g_signal_connect (choice, "notify::popup-shown",
 				  G_CALLBACK (ev_view_form_field_choice_popup_shown_cb),
 				  view);
+	}
+
+	if (GTK_IS_COMBO_BOX (choice)) {
+		GtkEventController *controller = gtk_event_controller_focus_new ();
+
+		g_signal_connect (controller, "leave",
+				  G_CALLBACK (ev_view_form_field_choice_focus_out),
+				  view);
+		gtk_widget_add_controller (choice, controller);
 	}
 
 	g_object_unref (model);
