@@ -7942,10 +7942,7 @@ ev_view_dispose (GObject *object)
 		view->child_focus_idle_id = 0;
 	}
 
-	if (view->link_preview.job) {
-		ev_job_cancel (view->link_preview.job);
-		g_clear_object (&view->link_preview.job);
-	}
+	ev_view_link_preview_popover_cleanup (view);
 
         gtk_scrollable_set_hadjustment (GTK_SCROLLABLE (view), NULL);
         gtk_scrollable_set_vadjustment (GTK_SCROLLABLE (view), NULL);
