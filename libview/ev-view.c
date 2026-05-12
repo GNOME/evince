@@ -174,6 +174,7 @@ static EvMedia     *ev_view_get_media_at_location            (EvView            
 							      gdouble             y);
 static gboolean     ev_view_find_player_for_media            (EvView             *view,
 							      EvMedia            *media);
+static void         ev_view_remove_media_players_outside_range (EvView             *view);
 /*** Annotations ***/
 static GtkWidget    *get_window_for_annot 		     (EvView 		 *view,
 							      EvAnnotation	 *annot);
@@ -828,6 +829,8 @@ view_update_range_and_current_page (EvView *view)
 
 	if (view->start_page == -1 || view->end_page == -1)
 		return;
+
+	ev_view_remove_media_players_outside_range (view);
 
 	if (start != view->start_page || end != view->end_page) {
 		gint i;
@@ -3174,6 +3177,25 @@ ev_view_find_player_for_media (EvView  *view,
 #endif
 
 	return FALSE;
+}
+
+static void
+ev_view_remove_media_players_outside_range (EvView *view)
+{
+#ifdef ENABLE_MULTIMEDIA
+	GList *l = view->children;
+
+	while (l != NULL) {
+		EvViewChild *child = l->data;
+
+		/* Removing the child frees its link */
+		l = l->next;
+		if (EV_IS_MEDIA_PLAYER (child->widget) &&
+		    ((gint) child->page < view->start_page ||
+		     (gint) child->page > view->end_page))
+			gtk_container_remove (GTK_CONTAINER (view), child->widget);
+	}
+#endif
 }
 
 static void
