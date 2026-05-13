@@ -76,6 +76,9 @@ struct _EvSidebarThumbnailsPrivate {
 					 * for dual mode with !odd_left preference. Issue #30 */
 	/* Visible pages */
 	gint start_page, end_page;
+
+	guint refresh_idle_id;
+	guint check_reset_idle_id;
 };
 
 enum {
@@ -257,6 +260,16 @@ static void
 ev_sidebar_thumbnails_dispose (GObject *object)
 {
 	EvSidebarThumbnails *sidebar_thumbnails = EV_SIDEBAR_THUMBNAILS (object);
+
+	if (sidebar_thumbnails->priv->refresh_idle_id > 0) {
+		g_source_remove (sidebar_thumbnails->priv->refresh_idle_id);
+		sidebar_thumbnails->priv->refresh_idle_id = 0;
+	}
+
+	if (sidebar_thumbnails->priv->check_reset_idle_id > 0) {
+		g_source_remove (sidebar_thumbnails->priv->check_reset_idle_id);
+		sidebar_thumbnails->priv->check_reset_idle_id = 0;
+	}
 
 	g_clear_pointer (&sidebar_thumbnails->priv->loading_icons,
 			 g_hash_table_destroy);
@@ -840,6 +853,7 @@ page_changed_cb (EvSidebarThumbnails *sidebar,
 static gboolean
 refresh (EvSidebarThumbnails *sidebar_thumbnails)
 {
+	sidebar_thumbnails->priv->refresh_idle_id = 0;
 	adjustment_changed_cb (sidebar_thumbnails);
 	return G_SOURCE_REMOVE;
 }
@@ -866,7 +880,9 @@ ev_sidebar_thumbnails_reload (EvSidebarThumbnails *sidebar_thumbnails)
 	sidebar_thumbnails->priv->end_page = -1;
 	ev_sidebar_thumbnails_set_current_page (sidebar_thumbnails,
 						ev_document_model_get_page (model));
-	g_idle_add ((GSourceFunc)refresh, sidebar_thumbnails);
+	if (sidebar_thumbnails->priv->refresh_idle_id == 0)
+		sidebar_thumbnails->priv->refresh_idle_id =
+			g_idle_add ((GSourceFunc)refresh, sidebar_thumbnails);
 }
 
 static void
@@ -1120,6 +1136,7 @@ ev_sidebar_thumbnails_get_ev_sidebar (EvSidebarThumbnails *sidebar)
 static gboolean
 check_reset_current_page (EvSidebarThumbnails *sidebar_thumbnails)
 {
+	sidebar_thumbnails->priv->check_reset_idle_id = 0;
 	ev_sidebar_check_reset_current_page (sidebar_thumbnails);
 	return G_SOURCE_REMOVE;
 }
@@ -1208,7 +1225,9 @@ ev_sidebar_thumbnails_set_sidebar_width (EvSidebarThumbnails *sidebar,
 		priv = sidebar->priv;
 		priv->width = sidebar_width;
 		ev_window_set_divider_position (ev_window, sidebar_width);
-		g_idle_add ((GSourceFunc)check_reset_current_page, sidebar);
+		if (priv->check_reset_idle_id == 0)
+			priv->check_reset_idle_id =
+				g_idle_add ((GSourceFunc)check_reset_current_page, sidebar);
 	}
 }
 
