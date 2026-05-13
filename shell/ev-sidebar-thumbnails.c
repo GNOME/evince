@@ -1074,6 +1074,7 @@ iter_is_blank_thumbnail (GtkTreeModel *tree_model,
 	cairo_surface_t *surface = NULL;
 	EvJob *job = NULL;
 	gboolean thumbnail_set = FALSE;
+	gboolean is_blank_thumbnail;
 
 	gtk_tree_model_get (tree_model, iter,
 			    COLUMN_SURFACE, &surface,
@@ -1084,7 +1085,11 @@ iter_is_blank_thumbnail (GtkTreeModel *tree_model,
 	 * other items in the GtkIconView as it's the only one which
 	 * has the COLUMN_SURFACE as NULL while COLUMN_THUMBNAIL_SET
 	 * is set to TRUE. */
-	return surface == NULL && job == NULL && thumbnail_set;
+	is_blank_thumbnail = surface == NULL && job == NULL && thumbnail_set;
+	g_clear_pointer (&surface, cairo_surface_destroy);
+	g_clear_object (&job);
+
+	return is_blank_thumbnail;
 }
 
 /* Returns the total horizontal(left+right) width of thumbnail frames.
