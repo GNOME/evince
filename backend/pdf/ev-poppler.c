@@ -1307,6 +1307,10 @@ build_tree (PdfDocument      *pdf_document,
 		if (!action)
 			continue;
 
+		/* Some documents end the titles with a newline */
+		if (action->any.title != NULL)
+			g_strchomp (action->any.title);
+
 		link = ev_link_from_action (pdf_document, action);
 		if (!link || strlen (ev_link_get_title (link)) <= 0) {
 			poppler_action_free (action);
