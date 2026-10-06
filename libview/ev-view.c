@@ -9064,7 +9064,7 @@ ev_view_rotation_changed_cb (EvDocumentModel *model,
 	ev_view_remove_all (view);
 	view_update_scale_limits (view);
 
-	if (rotation != 0)
+	if (rotation != 0 && view->pixbuf_cache != NULL)
 		clear_selection (view);
 }
 
