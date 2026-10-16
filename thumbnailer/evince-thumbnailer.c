@@ -77,7 +77,7 @@ time_monitor (gpointer data)
                     app_name,
                     (const char *) data);
 
-        exit (0);
+        exit (EXIT_FAILURE);
 }
 
 static void
