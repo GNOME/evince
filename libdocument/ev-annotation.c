@@ -651,7 +651,9 @@ ev_annotation_set_color (EvAnnotation   *annot,
 
 	g_return_val_if_fail (EV_IS_ANNOTATION (annot), FALSE);
 
+G_GNUC_BEGIN_IGNORE_DEPRECATIONS
         ev_annotation_get_color (annot, &annot_color);
+G_GNUC_END_IGNORE_DEPRECATIONS
 	if (color == NULL ||
 	    ((color->red == annot_color.red) &&
 	    (color->green == annot_color.green) &&
