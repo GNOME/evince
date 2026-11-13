@@ -2556,7 +2556,10 @@ static void
 ev_view_form_field_destroy (GtkWidget *widget,
 			    EvView    *view)
 {
-	g_idle_add ((GSourceFunc)ev_view_forms_remove_widgets, view);
+	g_idle_add_full (G_PRIORITY_DEFAULT_IDLE,
+			 (GSourceFunc)ev_view_forms_remove_widgets,
+			 g_object_ref (view),
+			 (GDestroyNotify)g_object_unref);
 }
 
 static void
@@ -2887,6 +2890,7 @@ ev_view_form_field_choice_popup_shown_real (PopupShownData *data)
 
 	g_object_unref (data->choice);
 	g_object_unref (data->field);
+	g_object_unref (data->view);
 	g_free (data);
 
 	return G_SOURCE_REMOVE;
@@ -2913,7 +2917,7 @@ ev_view_form_field_choice_popup_shown_cb (GObject    *self,
 	data = g_new0 (PopupShownData, 1);
 	data->choice = g_object_ref (choice);
 	data->field = g_object_ref (field);
-	data->view = view;
+	data->view = g_object_ref (view);
 	/* We need to use an idle here because combobox "active" item is not updated yet */
 	g_idle_add ((GSourceFunc) ev_view_form_field_choice_popup_shown_real, (gpointer) data);
 }
