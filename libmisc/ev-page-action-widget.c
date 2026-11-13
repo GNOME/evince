@@ -141,7 +141,7 @@ ev_page_action_widget_update_max_width (EvPageActionWidget *action_widget)
 
         max_label_len = ev_document_get_max_label_len (action_widget->document);
         gtk_entry_set_width_chars (GTK_ENTRY (action_widget->entry),
-                                   CLAMP (max_label_len, strlen (max_page_numeric_label) + 1, 12));
+                                   CLAMP (max_label_len, (gint) strlen (max_page_numeric_label) + 1, 12));
         g_free (max_page_numeric_label);
 }
 
