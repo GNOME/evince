@@ -196,7 +196,7 @@ comics_document_list (ComicsDocument  *comics_document,
 	has_encrypted_files = FALSE;
 	has_unsupported_images = FALSE;
 	has_archive_errors = FALSE;
-	array = g_ptr_array_sized_new (64);
+	array = g_ptr_array_new_full (64, g_free);
 
 	while (1) {
 		const char *name;
@@ -607,11 +607,7 @@ comics_document_finalize (GObject *object)
 {
 	ComicsDocument *comics_document = COMICS_DOCUMENT (object);
 
-	if (comics_document->page_names) {
-                g_ptr_array_foreach (comics_document->page_names, (GFunc) g_free, NULL);
-                g_ptr_array_free (comics_document->page_names, TRUE);
-	}
-
+	g_clear_pointer (&comics_document->page_names, g_ptr_array_unref);
 	g_clear_pointer (&comics_document->page_positions, g_hash_table_destroy);
 	g_clear_object (&comics_document->archive);
 	g_free (comics_document->archive_path);
