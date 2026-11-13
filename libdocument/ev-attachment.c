@@ -225,9 +225,9 @@ ev_attachment_new (const gchar *name,
 	attachment = g_object_new (EV_TYPE_ATTACHMENT,
 				   "name", name,
 				   "description", description,
-				   "mtime", mtime,
-				   "ctime", ctime,
-				   "size", size,
+				   "mtime", (gulong) mtime,
+				   "ctime", (gulong) ctime,
+				   "size", (guint) size,
 				   "data", data,
 				   NULL);
 
