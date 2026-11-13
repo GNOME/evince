@@ -345,7 +345,13 @@ ev_sidebar_bookmarks_query_tooltip (GtkWidget          *widget,
                             COLUMN_PAGE, &page,
                             -1);
 
+        /* Bookmarks are kept in the metadata, so the file may now be shorter */
         document = ev_document_model_get_document (priv->model);
+        if (document == NULL || page >= ev_document_get_n_pages (document)) {
+                gtk_tree_path_free (path);
+                return FALSE;
+        }
+
         page_label = ev_document_get_page_label (document, page);
         text = g_strdup_printf (_("Page %s"), page_label);
         gtk_tooltip_set_text (tooltip, text);
