@@ -89,9 +89,7 @@ test_page_label_out_of_range (void)
 	}
 
 	g_test_trap_subprocess (NULL, 0, 0);
-	if (!g_test_trap_has_passed ())
-		g_test_incomplete ("ev_document_get_page_label() does not check the upper bound "
-				   "of page_index (|| instead of &&)");
+	g_test_trap_assert_passed ();
 }
 
 static void

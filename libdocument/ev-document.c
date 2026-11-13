@@ -903,7 +903,7 @@ ev_document_get_page_label (EvDocument *document,
 			    gint        page_index)
 {
 	g_return_val_if_fail (EV_IS_DOCUMENT (document), NULL);
-	g_return_val_if_fail (page_index >= 0 || page_index < document->priv->n_pages, NULL);
+	g_return_val_if_fail (page_index >= 0 && page_index < document->priv->n_pages, NULL);
 
 	if (!document->priv->cache_loaded) {
 		EvPage *page;
