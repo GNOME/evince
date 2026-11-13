@@ -4060,7 +4060,7 @@ blink_cb (EvView *view)
 	EvViewPrivate *priv = GET_PRIVATE (view);
 
 	blink_timeout = get_cursor_blink_timeout_id (view);
-	if (priv->cursor_blink_time > 1000 * blink_timeout && blink_timeout < G_MAXINT / 1000) {
+	if (blink_timeout < G_MAXINT / 1000 && priv->cursor_blink_time > 1000 * (guint) blink_timeout) {
 		/* We've blinked enough without the user doing anything, stop blinking */
 		show_cursor (view);
 		priv->cursor_blink_timeout_id = 0;
