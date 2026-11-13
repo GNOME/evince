@@ -922,7 +922,7 @@ ev_document_get_page_label (EvDocument *document,
 	EvDocumentPrivate *priv;
 	g_return_val_if_fail (EV_IS_DOCUMENT (document), NULL);
 	priv = GET_PRIVATE (document);
-	g_return_val_if_fail (page_index >= 0 || page_index < priv->n_pages, NULL);
+	g_return_val_if_fail (page_index >= 0 && page_index < priv->n_pages, NULL);
 
 	if (!priv->cache_loaded) {
 		EvPage *page;
