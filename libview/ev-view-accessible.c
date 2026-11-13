@@ -83,7 +83,7 @@ get_relevant_page (EvView *view)
 static void
 clear_children (EvViewAccessible *self)
 {
-	gint i;
+	guint i;
 	AtkObject *child;
 
 	/* The focused element is a child of one of the pages */

@@ -151,7 +151,7 @@ ev_page_accessible_initialize_children (EvPageAccessible *self)
 static void
 clear_children (EvPageAccessible *self)
 {
-	gint i;
+	guint i;
 	AtkObject *child;
 
 	if (!self->priv->children)
@@ -1283,7 +1283,7 @@ static gint
 ev_page_accessible_get_link_index (AtkHypertext *hypertext,
 				   gint          offset)
 {
-	guint i;
+	gint i;
 	gint n_links = ev_page_accessible_get_n_links (hypertext);
 
 	for (i = 0; i < n_links; i++) {
@@ -1384,7 +1384,7 @@ AtkObject *
 ev_page_accessible_get_accessible_for_mapping (EvPageAccessible *page_accessible,
 					       EvMapping        *mapping)
 {
-	gint i;
+	guint i;
 
 	ev_page_accessible_initialize_children (page_accessible);
 	if (!mapping || !page_accessible->priv->children)

@@ -96,7 +96,7 @@ ev_stock_icons_init (void)
 {
 	GtkIconFactory *factory;
 	GtkIconSource *source;
-	gint i;
+	guint i;
 #ifdef G_OS_WIN32
 	gchar *dir;
 
