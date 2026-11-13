@@ -793,8 +793,11 @@ pdf_document_class_init (PdfDocumentClass *klass)
 static gboolean
 pdf_document_has_document_security (EvDocumentSecurity *document_security)
 {
-	/* FIXME: do we really need to have this? */
-	return FALSE;
+	/* A password is only set after loading failed with
+	 * EV_DOCUMENT_ERROR_ENCRYPTED. poppler-glib cannot tell whether
+	 * a document has only an owner password.
+	 */
+	return PDF_DOCUMENT (document_security)->password != NULL;
 }
 
 static void
