@@ -569,6 +569,7 @@ ev_document_factory_get_document_for_fd (int fd,
                                          GError **error)
 {
         EvDocument *document;
+        GError *err = NULL;
 
         g_return_val_if_fail (fd != -1, NULL);
         g_return_val_if_fail (error == NULL || *error == NULL, NULL);
@@ -586,8 +587,14 @@ ev_document_factory_get_document_for_fd (int fd,
                 return NULL;
         }
 
-        if (!ev_document_load_fd (document, fd, flags, cancellable, error)) {
+        if (!ev_document_load_fd (document, fd, flags, cancellable, &err)) {
                 /* fd is now consumed */
+                if (g_error_matches (err, EV_DOCUMENT_ERROR, EV_DOCUMENT_ERROR_ENCRYPTED)) {
+                        g_propagate_error (error, err);
+                        return document;
+                }
+
+                g_propagate_error (error, err);
                 g_object_unref (document);
                 return NULL;
         }

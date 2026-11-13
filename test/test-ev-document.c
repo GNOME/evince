@@ -16,6 +16,8 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
  */
 
+#include <fcntl.h>
+
 #include "ev-test-utils.h"
 
 static void
@@ -189,6 +191,42 @@ test_security (void)
 
 	if (!ev_document_security_has_document_security (EV_DOCUMENT_SECURITY (document)))
 		g_test_incomplete ("The PDF backend never reports document security");
+
+	g_object_unref (document);
+}
+
+static int
+open_test_file (const gchar *filename)
+{
+	g_autofree gchar *uri = ev_test_get_uri (filename);
+	g_autofree gchar *path = g_filename_from_uri (uri, NULL, NULL);
+	int fd;
+
+	fd = open (path, O_RDONLY | O_CLOEXEC);
+	g_assert_cmpint (fd, !=, -1);
+
+	return fd;
+}
+
+static void
+test_password_fd (void)
+{
+	g_autoptr(GError) error = NULL;
+	EvDocument *document;
+
+	document = ev_document_factory_get_document_for_fd (open_test_file ("test-password.pdf"),
+							    "application/pdf",
+							    EV_DOCUMENT_LOAD_FLAG_NONE,
+							    NULL, &error);
+	g_assert_error (error, EV_DOCUMENT_ERROR, EV_DOCUMENT_ERROR_ENCRYPTED);
+	g_assert_true (EV_IS_DOCUMENT_SECURITY (document));
+	g_clear_error (&error);
+
+	ev_document_security_set_password (EV_DOCUMENT_SECURITY (document), "evince");
+	g_assert_true (ev_document_load_fd (document, open_test_file ("test-password.pdf"),
+					    EV_DOCUMENT_LOAD_FLAG_NONE, NULL, &error));
+	g_assert_no_error (error);
+	g_assert_cmpint (ev_document_get_n_pages (document), >, 0);
 
 	g_object_unref (document);
 }
@@ -526,6 +564,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libdocument/pdf/encrypted", test_encrypted);
 	g_test_add_func ("/libdocument/pdf/password", test_password);
 	g_test_add_func ("/libdocument/pdf/security", test_security);
+	g_test_add_func ("/libdocument/pdf/password-fd", test_password_fd);
 	g_test_add_func ("/libdocument/pdf/info", test_info);
 	g_test_add_func ("/libdocument/pdf/find", test_find);
 	g_test_add_func ("/libdocument/pdf/outline", test_outline);
