@@ -21,3 +21,22 @@ if enable_pdf
     suite: ['libdocument', 'a11y'],
   )
 endif
+
+python3 = find_program('python3', required: false)
+if enable_pdf and python3.found() and enable_viewer
+  test(
+    'test-atspi',
+    python3,
+    args: [
+      files('test-atspi.py'),
+      evince,
+      meson.project_build_root() / 'backend',
+      meson.project_build_root() / 'data',
+    ],
+    env: test_env,
+    protocol: 'exitcode',
+    suite: 'a11y',
+    timeout: 120,
+    is_parallel: false,
+  )
+endif
