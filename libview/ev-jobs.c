@@ -868,8 +868,10 @@ ev_job_thumbnail_run (EvJob *job)
 
         /* EV_JOB_THUMBNAIL_SURFACE is not compatible with has_frame = TRUE */
         if (job_thumb->format == EV_JOB_THUMBNAIL_PIXBUF && pixbuf) {
+G_GNUC_BEGIN_IGNORE_DEPRECATIONS
                 job_thumb->thumbnail = job_thumb->has_frame ?
                         ev_document_misc_get_thumbnail_frame (-1, -1, pixbuf) : g_object_ref (pixbuf);
+G_GNUC_END_IGNORE_DEPRECATIONS
                 g_object_unref (pixbuf);
         }
 
