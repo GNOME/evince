@@ -116,7 +116,10 @@ ev_document_factory_new_document_for_mime_type (const gchar *mime_type,
         if (module == NULL) {
                 gchar *path;
 
+                /* g_module_open() would not add the "lib" prefix of the backends */
+G_GNUC_BEGIN_IGNORE_DEPRECATIONS
                 path = g_module_build_path (ev_backends_dir, info->module_name);
+G_GNUC_END_IGNORE_DEPRECATIONS
                 module = G_TYPE_MODULE (_ev_module_new (path, info->resident));
                 g_free (path);
 
