@@ -449,7 +449,7 @@ ev_pixbuf_cache_get_preload_size (EvPixbufCache *pixbuf_cache,
 	gsize range_size = 0;
 	gint  new_preload_cache_size = 0;
 	gint  i;
-	guint n_pages = ev_document_get_n_pages (pixbuf_cache->document);
+	gint  n_pages = ev_document_get_n_pages (pixbuf_cache->document);
 
 	/* Get the size of the current range */
 	for (i = start_page; i <= end_page; i++) {
