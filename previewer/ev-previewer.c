@@ -167,7 +167,7 @@ check_arguments (int argc,
                 int flags;
 
                 if (fstat (input_fd, &statbuf) == -1 ||
-                    (flags = fcntl (input_fd, F_GETFL, &flags)) == -1) {
+                    (flags = fcntl (input_fd, F_GETFL)) == -1) {
                         int errsv = errno;
                         g_set_error_literal (error, G_FILE_ERROR,
                                              g_file_error_from_errno(errsv),
