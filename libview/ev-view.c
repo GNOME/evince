@@ -252,6 +252,8 @@ static void       ev_view_page_changed_cb                    (EvDocumentModel   
 							      EvView             *view);
 static void       on_adjustment_value_changed                (GtkAdjustment      *adjustment,
 							      EvView             *view);
+static void       view_set_loading                           (EvView             *view,
+							      gboolean            loading);
 /*** GObject ***/
 static void       ev_view_finalize                           (GObject            *object);
 static void       ev_view_dispose                            (GObject            *object);
@@ -318,6 +320,9 @@ static void       jump_to_find_result                        (EvView            
 static void       jump_to_find_page                          (EvView             *view,
 							      EvViewFindDirection direction,
 							      gint                shift);
+static void       view_find_changed                          (EvView             *view,
+							      GList             **results,
+							      gint                page);
 /*** Selection ***/
 static void       compute_selections                         (EvView             *view,
 							      EvSelectionStyle    style,
@@ -798,7 +803,7 @@ view_update_range_and_current_page (EvView *view)
 
 			if (best_current_page >= 0 && view->current_page != best_current_page) {
 				view->current_page = best_current_page;
-				ev_view_set_loading (view, FALSE);
+				view_set_loading (view, FALSE);
 				ev_document_model_set_page (view->model, best_current_page);
 			}
 		}
@@ -1011,18 +1016,10 @@ ev_view_last_page (EvView *view)
 	ev_document_model_set_page (view->model, n_pages - 1);
 }
 
-/**
- * ev_view_scroll:
- * @view: a #EvView
- * @scroll:
- * @horizontal:
- *
- * Deprecated: 3.10
- */
-void
-ev_view_scroll (EvView        *view,
-	        GtkScrollType  scroll,
-		gboolean       horizontal)
+static void
+view_scroll (EvView        *view,
+	     GtkScrollType  scroll,
+	     gboolean       horizontal)
 {
 	GtkAdjustment *adjustment;
 	double value, increment;
@@ -1136,12 +1133,28 @@ ev_view_scroll (EvView        *view,
 	gtk_adjustment_set_value (adjustment, value);
 }
 
+/**
+ * ev_view_scroll:
+ * @view: a #EvView
+ * @scroll:
+ * @horizontal:
+ *
+ * Deprecated: 3.10
+ */
+void
+ev_view_scroll (EvView        *view,
+	        GtkScrollType  scroll,
+		gboolean       horizontal)
+{
+	view_scroll (view, scroll, horizontal);
+}
+
 static void
 ev_view_scroll_internal (EvView        *view,
 			 GtkScrollType  scroll,
 			 GtkOrientation orientation)
 {
-	ev_view_scroll (view, scroll, orientation == GTK_ORIENTATION_HORIZONTAL);
+	view_scroll (view, scroll, orientation == GTK_ORIENTATION_HORIZONTAL);
 }
 
 #define MARGIN 5
@@ -7711,7 +7724,7 @@ draw_one_page (EvView       *view,
 
 		if (!page_surface) {
 			if (page == current_page)
-				ev_view_set_loading (view, TRUE);
+				view_set_loading (view, TRUE);
 
 			*page_ready = FALSE;
 
@@ -7719,7 +7732,7 @@ draw_one_page (EvView       *view,
 		}
 
 		if (page == current_page)
-			ev_view_set_loading (view, FALSE);
+			view_set_loading (view, FALSE);
 
 		ev_view_get_page_size (view, page, &width, &height);
 		offset_x = overlap.x - real_page_area.x;
@@ -7902,7 +7915,7 @@ ev_view_set_property (GObject      *object,
 
 	switch (prop_id) {
 	case PROP_IS_LOADING:
-		ev_view_set_loading (view, g_value_get_boolean (value));
+		view_set_loading (view, g_value_get_boolean (value));
 		break;
 	case PROP_HADJUSTMENT:
 		ev_view_set_scroll_adjustment (view, GTK_ORIENTATION_HORIZONTAL,
@@ -8708,7 +8721,7 @@ ev_view_change_page (EvView *view,
 	view->current_page = new_page;
 	view->pending_scroll = SCROLL_TO_PAGE_POSITION;
 
-	ev_view_set_loading (view, FALSE);
+	view_set_loading (view, FALSE);
 
 	ev_document_misc_get_pointer_position (GTK_WIDGET (view), &x, &y);
 	ev_view_handle_cursor_over_xy (view, x, y);
@@ -8912,6 +8925,17 @@ ev_view_set_page_cache_size (EvView *view,
 	view_update_scale_limits (view);
 }
 
+static void
+view_set_loading (EvView   *view,
+		  gboolean  loading)
+{
+	if (view->loading == loading)
+		return;
+
+	view->loading = loading;
+	g_object_notify (G_OBJECT (view), "is-loading");
+}
+
 /**
  * ev_view_set_loading:
  * @view:
@@ -8923,11 +8947,7 @@ void
 ev_view_set_loading (EvView 	  *view,
 		     gboolean      loading)
 {
-	if (view->loading == loading)
-		return;
-
-	view->loading = loading;
-	g_object_notify (G_OBJECT (view), "is-loading");
+	view_set_loading (view, loading);
 }
 
 /**
@@ -9007,7 +9027,7 @@ ev_view_document_changed_cb (EvDocumentModel *model,
 			    !ev_document_check_dimensions (view->document))
 				return;
 
-			ev_view_set_loading (view, FALSE);
+			view_set_loading (view, FALSE);
 			setup_caches (view);
 
 			if (view->caret_enabled)
@@ -9767,7 +9787,7 @@ jump_to_find_page (EvView *view, EvViewFindDirection direction, gint shift)
 static void
 find_job_updated_cb (EvJobFind *job, gint page, EvView *view)
 {
-	ev_view_find_changed (view, ev_job_find_get_results (job), page);
+	view_find_changed (view, ev_job_find_get_results (job), page);
 }
 
 /**
@@ -9791,16 +9811,8 @@ ev_view_find_started (EvView *view, EvJobFind *job)
 	g_signal_connect (job, "updated", G_CALLBACK (find_job_updated_cb), view);
 }
 
-/**
- * ev_view_find_changed: (skip)
- * @view: an #EvView
- * @results: the results as returned by ev_job_find_get_results()
- * @page: page index
- *
- * Deprecated: 3.6: Use ev_view_find_started() instead
- */
-void
-ev_view_find_changed (EvView *view, GList **results, gint page)
+static void
+view_find_changed (EvView *view, GList **results, gint page)
 {
 	g_return_if_fail (view->current_page >= 0);
 
@@ -9815,6 +9827,20 @@ ev_view_find_changed (EvView *view, GList **results, gint page)
 
 	if (view->find_page == page)
 		gtk_widget_queue_draw (GTK_WIDGET (view));
+}
+
+/**
+ * ev_view_find_changed: (skip)
+ * @view: an #EvView
+ * @results: the results as returned by ev_job_find_get_results()
+ * @page: page index
+ *
+ * Deprecated: 3.6: Use ev_view_find_started() instead
+ */
+void
+ev_view_find_changed (EvView *view, GList **results, gint page)
+{
+	view_find_changed (view, results, page);
 }
 
 /**
