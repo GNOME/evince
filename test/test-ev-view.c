@@ -17,6 +17,10 @@
  */
 
 
+#include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
+
 #include <evince-view.h>
 
 #include "ev-test-utils.h"
@@ -380,6 +384,67 @@ test_view_navigation (void)
 	g_object_unref (document);
 }
 
+static gboolean
+fd_is_open (int fd)
+{
+	return fcntl (fd, F_GETFD) != -1 || errno != EBADF;
+}
+
+static void
+test_job_load_fd_replace_fd (void)
+{
+	g_autoptr(GError) error = NULL;
+	EvJob *job;
+	int first, second, third;
+
+	first = open ("/dev/null", O_RDONLY | O_CLOEXEC);
+	second = open ("/dev/null", O_RDONLY | O_CLOEXEC);
+	third = open ("/dev/null", O_RDONLY | O_CLOEXEC);
+	g_assert_cmpint (first, !=, -1);
+	g_assert_cmpint (second, !=, -1);
+	g_assert_cmpint (third, !=, -1);
+
+	job = ev_job_load_fd_new_take (first, "application/pdf", EV_DOCUMENT_LOAD_FLAG_NONE);
+
+	ev_job_load_fd_take_fd (EV_JOB_LOAD_FD (job), second);
+	g_assert_false (fd_is_open (first));
+	g_assert_true (fd_is_open (second));
+
+	ev_job_load_fd_take_fd (EV_JOB_LOAD_FD (job), second);
+	g_assert_true (fd_is_open (second));
+
+	g_assert_true (ev_job_load_fd_set_fd (EV_JOB_LOAD_FD (job), third, &error));
+	g_assert_no_error (error);
+	g_assert_false (fd_is_open (second));
+	g_assert_true (fd_is_open (third));
+
+	g_object_unref (job);
+	close (third);
+}
+
+/* With the fontconfig mutex busy, the fonts job must give up both locks */
+static void
+test_job_fonts_fc_busy (void)
+{
+	EvDocument *document = load_shapes_or_skip ();
+	EvJob *job;
+
+	if (document == NULL)
+		return;
+
+	job = ev_job_fonts_new (document);
+
+	ev_document_fc_mutex_lock ();
+	g_assert_true (ev_job_run (job));
+	ev_document_fc_mutex_unlock ();
+
+	g_assert_true (ev_document_doc_mutex_trylock ());
+	ev_document_doc_mutex_unlock ();
+
+	g_object_unref (job);
+	g_object_unref (document);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -399,6 +464,8 @@ main (int argc, char *argv[])
 			 test_model_rotation_normalized);
 	g_test_add_func ("/libview/document-model/layout", test_model_layout);
 	g_test_add_func ("/libview/document-model/flags", test_model_flags);
+	g_test_add_func ("/libview/job/load-fd-replace-fd", test_job_load_fd_replace_fd);
+	g_test_add_func ("/libview/job/fonts-fc-busy", test_job_fonts_fc_busy);
 	g_test_add_func ("/libview/view/navigation", test_view_navigation);
 
 	result = g_test_run ();

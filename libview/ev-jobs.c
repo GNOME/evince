@@ -983,8 +983,10 @@ ev_job_fonts_run (EvJob *job)
 	if (!ev_document_doc_mutex_trylock ())
 		return TRUE;
 
-	if (!ev_document_fc_mutex_trylock ())
+	if (!ev_document_fc_mutex_trylock ()) {
+		ev_document_doc_mutex_unlock ();
 		return TRUE;
+	}
 
 #ifdef EV_ENABLE_DEBUG
 	/* We use the #ifdef in this case because of the if */
@@ -1652,11 +1654,20 @@ ev_job_load_fd_set_fd (EvJobLoadFd *job,
                        int          fd,
                        GError     **error)
 {
+        int new_fd;
+
         g_return_val_if_fail (EV_IS_JOB_LOAD_FD (job), FALSE);
         g_return_val_if_fail (fd != -1, FALSE);
 
-        job->fd = ev_dupfd (fd, error);
-        return job->fd != -1;
+        new_fd = ev_dupfd (fd, error);
+        if (new_fd == -1)
+                return FALSE;
+
+        if (job->fd != -1)
+                close (job->fd);
+
+        job->fd = new_fd;
+        return TRUE;
 }
 
 /**
@@ -1676,6 +1687,9 @@ ev_job_load_fd_take_fd (EvJobLoadFd *job,
 {
         g_return_if_fail (EV_IS_JOB_LOAD_FD (job));
         g_return_if_fail (fd != -1);
+
+        if (job->fd != -1 && job->fd != fd)
+                close (job->fd);
 
         job->fd = fd;
 }
