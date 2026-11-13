@@ -292,6 +292,58 @@ test_password_fd (void)
 }
 
 static void
+test_password_gfile (void)
+{
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *uri = ev_test_get_uri ("test-password.pdf");
+	g_autoptr(GFile) file = g_file_new_for_uri (uri);
+	EvDocument *document;
+
+	document = ev_document_factory_get_document_for_gfile (file,
+							       EV_DOCUMENT_LOAD_FLAG_NONE,
+							       NULL, &error);
+	g_assert_error (error, EV_DOCUMENT_ERROR, EV_DOCUMENT_ERROR_ENCRYPTED);
+	g_assert_true (EV_IS_DOCUMENT_SECURITY (document));
+	g_clear_error (&error);
+
+	ev_document_security_set_password (EV_DOCUMENT_SECURITY (document), "evince");
+	g_assert_true (ev_document_load_gfile (document, file,
+					       EV_DOCUMENT_LOAD_FLAG_NONE, NULL, &error));
+	g_assert_no_error (error);
+	g_assert_cmpint (ev_document_get_n_pages (document), >, 0);
+
+	g_object_unref (document);
+}
+
+/* Like EvJobLoadStream, the retry reuses the same (seekable) stream */
+static void
+test_password_stream (void)
+{
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *uri = ev_test_get_uri ("test-password.pdf");
+	g_autoptr(GFile) file = g_file_new_for_uri (uri);
+	g_autoptr(GFileInputStream) stream = g_file_read (file, NULL, NULL);
+	EvDocument *document;
+
+	g_assert_nonnull (stream);
+	document = ev_document_factory_get_document_for_stream (G_INPUT_STREAM (stream),
+								"application/pdf",
+								EV_DOCUMENT_LOAD_FLAG_NONE,
+								NULL, &error);
+	g_assert_error (error, EV_DOCUMENT_ERROR, EV_DOCUMENT_ERROR_ENCRYPTED);
+	g_assert_true (EV_IS_DOCUMENT_SECURITY (document));
+	g_clear_error (&error);
+
+	ev_document_security_set_password (EV_DOCUMENT_SECURITY (document), "evince");
+	g_assert_true (ev_document_load_stream (document, G_INPUT_STREAM (stream),
+						EV_DOCUMENT_LOAD_FLAG_NONE, NULL, &error));
+	g_assert_no_error (error);
+	g_assert_cmpint (ev_document_get_n_pages (document), >, 0);
+
+	g_object_unref (document);
+}
+
+static void
 test_info (void)
 {
 	EvDocument *document = ev_test_load_document_or_fail ("shapes.pdf");
@@ -628,6 +680,8 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libdocument/pdf/password", test_password);
 	g_test_add_func ("/libdocument/pdf/security", test_security);
 	g_test_add_func ("/libdocument/pdf/password-fd", test_password_fd);
+	g_test_add_func ("/libdocument/pdf/password-gfile", test_password_gfile);
+	g_test_add_func ("/libdocument/pdf/password-stream", test_password_stream);
 	g_test_add_func ("/libdocument/pdf/info", test_info);
 	g_test_add_func ("/libdocument/pdf/find", test_find);
 	g_test_add_func ("/libdocument/pdf/outline", test_outline);

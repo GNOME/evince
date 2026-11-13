@@ -401,6 +401,22 @@ ev_document_factory_get_document (const char *uri, GError **error)
 						      error);
 }
 
+/*
+ * Encrypted documents are returned along with the error, so the caller
+ * can set a password and load them again.
+ */
+static EvDocument *
+keep_if_encrypted (EvDocument *document,
+                   GError     *err,
+                   GError    **error)
+{
+        if (!g_error_matches (err, EV_DOCUMENT_ERROR, EV_DOCUMENT_ERROR_ENCRYPTED))
+                g_clear_object (&document);
+        g_propagate_error (error, err);
+
+        return document;
+}
+
 /**
  * ev_document_factory_get_document_for_gfile:
  * @file: a #GFile
@@ -428,6 +444,7 @@ ev_document_factory_get_document_for_gfile (GFile *file,
         GFileInfo *file_info;
         const char *content_type;
         char *mime_type = NULL;
+        GError *err = NULL;
 
         g_return_val_if_fail (G_IS_FILE (file), NULL);
         g_return_val_if_fail (error == NULL || *error == NULL, NULL);
@@ -456,10 +473,8 @@ ev_document_factory_get_document_for_gfile (GFile *file,
         if (document == NULL)
                 return NULL;
 
-        if (!ev_document_load_gfile (document, file, flags, cancellable, error)) {
-                g_object_unref (document);
-                return NULL;
-        }
+        if (!ev_document_load_gfile (document, file, flags, cancellable, &err))
+                return keep_if_encrypted (document, err, error);
 
         return document;
 }
@@ -495,6 +510,7 @@ ev_document_factory_get_document_for_stream (GInputStream *stream,
 {
         EvDocument *document;
         char *mime = NULL;
+        GError *err = NULL;
 
         g_return_val_if_fail (G_IS_INPUT_STREAM (stream), NULL);
         g_return_val_if_fail (error == NULL || *error == NULL, NULL);
@@ -527,10 +543,8 @@ ev_document_factory_get_document_for_stream (GInputStream *stream,
         if (document == NULL)
                 return NULL;
 
-        if (!ev_document_load_stream (document, stream, flags, cancellable, error)) {
-                g_object_unref (document);
-                return NULL;
-        }
+        if (!ev_document_load_stream (document, stream, flags, cancellable, &err))
+                return keep_if_encrypted (document, err, error);
 
         return document;
 }
@@ -587,17 +601,9 @@ ev_document_factory_get_document_for_fd (int fd,
                 return NULL;
         }
 
-        if (!ev_document_load_fd (document, fd, flags, cancellable, &err)) {
-                /* fd is now consumed */
-                if (g_error_matches (err, EV_DOCUMENT_ERROR, EV_DOCUMENT_ERROR_ENCRYPTED)) {
-                        g_propagate_error (error, err);
-                        return document;
-                }
-
-                g_propagate_error (error, err);
-                g_object_unref (document);
-                return NULL;
-        }
+        /* fd is consumed even on failure */
+        if (!ev_document_load_fd (document, fd, flags, cancellable, &err))
+                return keep_if_encrypted (document, err, error);
 
         return document;
 }
