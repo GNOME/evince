@@ -3890,6 +3890,13 @@ ev_view_handle_annotation (EvView       *view,
 	}
 }
 
+void
+_ev_view_activate_annotation (EvView       *view,
+			      EvAnnotation *annot)
+{
+	ev_view_handle_annotation (view, annot, 0, 0, GDK_CURRENT_TIME);
+}
+
 static void
 ev_view_create_annotation_real (EvView *view,
 				gint    annot_page,
