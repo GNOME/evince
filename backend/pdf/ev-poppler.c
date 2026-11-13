@@ -55,6 +55,7 @@
 #include "ev-document-annotations.h"
 #include "ev-document-attachments.h"
 #include "ev-document-text.h"
+#include "ev-document-structure.h"
 #include "ev-form-field-private.h"
 #include "ev-selection.h"
 #include "ev-transition-effect.h"
@@ -124,6 +125,7 @@ static void pdf_document_file_exporter_iface_init        (EvFileExporterInterfac
 static void pdf_selection_iface_init                     (EvSelectionInterface           *iface);
 static void pdf_document_page_transition_iface_init      (EvDocumentTransitionInterface  *iface);
 static void pdf_document_text_iface_init                 (EvDocumentTextInterface        *iface);
+static void pdf_document_structure_iface_init            (EvDocumentStructureInterface   *iface);
 static int  pdf_document_get_n_pages			 (EvDocument                     *document);
 
 static EvLinkDest *ev_link_dest_from_dest    (PdfDocument       *pdf_document,
@@ -168,6 +170,8 @@ EV_BACKEND_REGISTER_WITH_CODE (PdfDocument, pdf_document,
 								 pdf_document_page_transition_iface_init);
 				 EV_BACKEND_IMPLEMENT_INTERFACE (EV_TYPE_DOCUMENT_TEXT,
 								 pdf_document_text_iface_init);
+				 EV_BACKEND_IMPLEMENT_INTERFACE (EV_TYPE_DOCUMENT_STRUCTURE,
+								 pdf_document_structure_iface_init);
 			 });
 
 static void
@@ -2175,6 +2179,471 @@ pdf_document_text_iface_init (EvDocumentTextInterface *iface)
         iface->get_text = pdf_document_text_get_text;
         iface->get_text_layout = pdf_document_text_get_text_layout;
 	iface->get_text_attrs = pdf_document_text_get_text_attrs;
+}
+
+/* Document structure */
+typedef struct {
+	PopplerPage      *page;
+	gint              page_index;
+	gunichar         *chars;
+	gint             *offsets;
+	glong             n_chars;
+	glong             cursor;
+	PopplerRectangle *rects;
+	guint             n_rects;
+	GList            *figures;
+} PdfStructureContext;
+
+typedef struct {
+	GString     *text;
+	gboolean     has_content;
+	gboolean     on_page;
+	gboolean     has_range;
+	gint         start;
+	gint         end;
+	gboolean     has_area;
+	EvRectangle  area;
+} PdfStructureAccum;
+
+static EvStructureElementKind
+pdf_structure_element_kind (PopplerStructureElementKind kind,
+			    gint                       *heading_level)
+{
+	*heading_level = 0;
+
+	switch (kind) {
+	case POPPLER_STRUCTURE_ELEMENT_DOCUMENT:
+		return EV_STRUCTURE_ELEMENT_KIND_DOCUMENT;
+	case POPPLER_STRUCTURE_ELEMENT_PART:
+		return EV_STRUCTURE_ELEMENT_KIND_PART;
+	case POPPLER_STRUCTURE_ELEMENT_ARTICLE:
+		return EV_STRUCTURE_ELEMENT_KIND_ARTICLE;
+	case POPPLER_STRUCTURE_ELEMENT_SECTION:
+		return EV_STRUCTURE_ELEMENT_KIND_SECTION;
+	case POPPLER_STRUCTURE_ELEMENT_DIV:
+		return EV_STRUCTURE_ELEMENT_KIND_DIV;
+	case POPPLER_STRUCTURE_ELEMENT_SPAN:
+	case POPPLER_STRUCTURE_ELEMENT_RUBY:
+	case POPPLER_STRUCTURE_ELEMENT_RUBY_BASE_TEXT:
+	case POPPLER_STRUCTURE_ELEMENT_RUBY_ANNOT_TEXT:
+	case POPPLER_STRUCTURE_ELEMENT_RUBY_PUNCTUATION:
+	case POPPLER_STRUCTURE_ELEMENT_WARICHU:
+	case POPPLER_STRUCTURE_ELEMENT_WARICHU_TEXT:
+	case POPPLER_STRUCTURE_ELEMENT_WARICHU_PUNCTUATION:
+		return EV_STRUCTURE_ELEMENT_KIND_SPAN;
+	case POPPLER_STRUCTURE_ELEMENT_QUOTE:
+		return EV_STRUCTURE_ELEMENT_KIND_QUOTE;
+	case POPPLER_STRUCTURE_ELEMENT_NOTE:
+		return EV_STRUCTURE_ELEMENT_KIND_NOTE;
+	case POPPLER_STRUCTURE_ELEMENT_REFERENCE:
+		return EV_STRUCTURE_ELEMENT_KIND_REFERENCE;
+	case POPPLER_STRUCTURE_ELEMENT_BIBENTRY:
+		return EV_STRUCTURE_ELEMENT_KIND_BIBLIOGRAPHY_ENTRY;
+	case POPPLER_STRUCTURE_ELEMENT_CODE:
+		return EV_STRUCTURE_ELEMENT_KIND_CODE;
+	case POPPLER_STRUCTURE_ELEMENT_LINK:
+		return EV_STRUCTURE_ELEMENT_KIND_LINK;
+	case POPPLER_STRUCTURE_ELEMENT_ANNOT:
+		return EV_STRUCTURE_ELEMENT_KIND_ANNOT;
+	case POPPLER_STRUCTURE_ELEMENT_BLOCKQUOTE:
+		return EV_STRUCTURE_ELEMENT_KIND_BLOCK_QUOTE;
+	case POPPLER_STRUCTURE_ELEMENT_CAPTION:
+		return EV_STRUCTURE_ELEMENT_KIND_CAPTION;
+	case POPPLER_STRUCTURE_ELEMENT_NONSTRUCT:
+	case POPPLER_STRUCTURE_ELEMENT_PRIVATE:
+		return EV_STRUCTURE_ELEMENT_KIND_NON_STRUCT;
+	case POPPLER_STRUCTURE_ELEMENT_TOC:
+		return EV_STRUCTURE_ELEMENT_KIND_TOC;
+	case POPPLER_STRUCTURE_ELEMENT_TOC_ITEM:
+		return EV_STRUCTURE_ELEMENT_KIND_TOC_ITEM;
+	case POPPLER_STRUCTURE_ELEMENT_INDEX:
+		return EV_STRUCTURE_ELEMENT_KIND_INDEX;
+	case POPPLER_STRUCTURE_ELEMENT_PARAGRAPH:
+		return EV_STRUCTURE_ELEMENT_KIND_PARAGRAPH;
+	case POPPLER_STRUCTURE_ELEMENT_HEADING:
+		return EV_STRUCTURE_ELEMENT_KIND_HEADING;
+	case POPPLER_STRUCTURE_ELEMENT_HEADING_1:
+	case POPPLER_STRUCTURE_ELEMENT_HEADING_2:
+	case POPPLER_STRUCTURE_ELEMENT_HEADING_3:
+	case POPPLER_STRUCTURE_ELEMENT_HEADING_4:
+	case POPPLER_STRUCTURE_ELEMENT_HEADING_5:
+	case POPPLER_STRUCTURE_ELEMENT_HEADING_6:
+		*heading_level = kind - POPPLER_STRUCTURE_ELEMENT_HEADING_1 + 1;
+		return EV_STRUCTURE_ELEMENT_KIND_HEADING;
+	case POPPLER_STRUCTURE_ELEMENT_LIST:
+		return EV_STRUCTURE_ELEMENT_KIND_LIST;
+	case POPPLER_STRUCTURE_ELEMENT_LIST_ITEM:
+		return EV_STRUCTURE_ELEMENT_KIND_LIST_ITEM;
+	case POPPLER_STRUCTURE_ELEMENT_LIST_LABEL:
+		return EV_STRUCTURE_ELEMENT_KIND_LIST_LABEL;
+	case POPPLER_STRUCTURE_ELEMENT_LIST_BODY:
+		return EV_STRUCTURE_ELEMENT_KIND_LIST_BODY;
+	case POPPLER_STRUCTURE_ELEMENT_TABLE:
+		return EV_STRUCTURE_ELEMENT_KIND_TABLE;
+	case POPPLER_STRUCTURE_ELEMENT_TABLE_ROW:
+		return EV_STRUCTURE_ELEMENT_KIND_TABLE_ROW;
+	case POPPLER_STRUCTURE_ELEMENT_TABLE_HEADING:
+		return EV_STRUCTURE_ELEMENT_KIND_TABLE_HEADER_CELL;
+	case POPPLER_STRUCTURE_ELEMENT_TABLE_DATA:
+		return EV_STRUCTURE_ELEMENT_KIND_TABLE_DATA_CELL;
+	case POPPLER_STRUCTURE_ELEMENT_TABLE_HEADER:
+		return EV_STRUCTURE_ELEMENT_KIND_TABLE_HEADER;
+	case POPPLER_STRUCTURE_ELEMENT_TABLE_FOOTER:
+		return EV_STRUCTURE_ELEMENT_KIND_TABLE_FOOTER;
+	case POPPLER_STRUCTURE_ELEMENT_TABLE_BODY:
+		return EV_STRUCTURE_ELEMENT_KIND_TABLE_BODY;
+	case POPPLER_STRUCTURE_ELEMENT_FIGURE:
+		return EV_STRUCTURE_ELEMENT_KIND_FIGURE;
+	case POPPLER_STRUCTURE_ELEMENT_FORMULA:
+		return EV_STRUCTURE_ELEMENT_KIND_FORMULA;
+	case POPPLER_STRUCTURE_ELEMENT_FORM:
+		return EV_STRUCTURE_ELEMENT_KIND_FORM;
+	default:
+		return EV_STRUCTURE_ELEMENT_KIND_UNKNOWN;
+	}
+}
+
+static void
+pdf_structure_accum_text (PdfStructureAccum *acc,
+			  const gchar       *text)
+{
+	if (!text || !*text)
+		return;
+
+	if (acc->text->len > 0 &&
+	    !g_ascii_isspace (acc->text->str[acc->text->len - 1]) &&
+	    !g_ascii_isspace (text[0]))
+		g_string_append_c (acc->text, ' ');
+	g_string_append (acc->text, text);
+}
+
+static void
+pdf_structure_accum_range (PdfStructureAccum *acc,
+			   gint               start,
+			   gint               end)
+{
+	if (!acc->has_range) {
+		acc->has_range = TRUE;
+		acc->start = start;
+		acc->end = end;
+		return;
+	}
+
+	acc->start = MIN (acc->start, start);
+	acc->end = MAX (acc->end, end);
+}
+
+static void
+pdf_structure_accum_area (PdfStructureAccum *acc,
+			  const EvRectangle *area)
+{
+	if (!acc->has_area) {
+		acc->has_area = TRUE;
+		acc->area = *area;
+		return;
+	}
+
+	acc->area.x1 = MIN (acc->area.x1, area->x1);
+	acc->area.y1 = MIN (acc->area.y1, area->y1);
+	acc->area.x2 = MAX (acc->area.x2, area->x2);
+	acc->area.y2 = MAX (acc->area.y2, area->y2);
+}
+
+static gboolean
+pdf_structure_find_text (PdfStructureContext *ctx,
+			 const gchar         *text,
+			 gint                *start,
+			 gint                *end)
+{
+	gunichar *needle;
+	glong     n_needle = 0;
+	glong     from, i, j;
+	gint      pass;
+	const gchar *p;
+
+	needle = g_new (gunichar, g_utf8_strlen (text, -1) + 1);
+	for (p = text; *p; p = g_utf8_next_char (p)) {
+		gunichar c = g_utf8_get_char (p);
+
+		if (!g_unichar_isspace (c))
+			needle[n_needle++] = c;
+	}
+
+	if (n_needle == 0 || n_needle > ctx->n_chars) {
+		g_free (needle);
+		return FALSE;
+	}
+
+	for (pass = 0; pass < 2; pass++) {
+		from = pass == 0 ? ctx->cursor : 0;
+
+		for (i = from; i + n_needle <= ctx->n_chars; i++) {
+			for (j = 0; j < n_needle && ctx->chars[i + j] == needle[j]; j++);
+			if (j < n_needle)
+				continue;
+
+			*start = ctx->offsets[i];
+			*end = ctx->offsets[i + n_needle - 1] + 1;
+			if (pass == 0)
+				ctx->cursor = i + n_needle;
+			g_free (needle);
+
+			return TRUE;
+		}
+	}
+
+	g_free (needle);
+
+	return FALSE;
+}
+
+static void
+pdf_structure_add_content (PdfStructureContext     *ctx,
+			   PopplerStructureElement *content,
+			   PdfStructureAccum       *acc)
+{
+	gchar *text;
+	gint   start, end, i;
+
+	text = poppler_structure_element_get_text (content, POPPLER_STRUCTURE_GET_TEXT_NONE);
+	if (!text || !*text) {
+		g_free (text);
+		return;
+	}
+
+	pdf_structure_accum_text (acc, text);
+	if (pdf_structure_find_text (ctx, text, &start, &end)) {
+		pdf_structure_accum_range (acc, start, end);
+
+		for (i = start; i < end && i < ctx->n_rects; i++) {
+			PopplerRectangle *rect = ctx->rects + i;
+			EvRectangle area;
+
+			if (rect->x2 <= rect->x1 || rect->y2 <= rect->y1)
+				continue;
+
+			area.x1 = rect->x1;
+			area.y1 = rect->y1;
+			area.x2 = rect->x2;
+			area.y2 = rect->y2;
+			pdf_structure_accum_area (acc, &area);
+		}
+	}
+
+	g_free (text);
+}
+
+static GList *pdf_structure_process_level (PdfStructureContext         *ctx,
+					   PopplerStructureElementIter *iter,
+					   PdfStructureAccum           *acc);
+
+static EvStructureElement *
+pdf_structure_build_element (PdfStructureContext         *ctx,
+			     PopplerStructureElementIter *iter,
+			     PopplerStructureElement     *poppler_element,
+			     PdfStructureAccum           *parent_acc)
+{
+	PopplerStructureElementIter *child_iter;
+	PdfStructureAccum            acc = { 0, };
+	EvStructureElement          *element;
+	EvStructureElementKind       kind;
+	GList                       *children = NULL;
+	GList                       *l;
+	gchar                       *str;
+	gint                         level;
+
+	acc.text = g_string_new (NULL);
+	child_iter = poppler_structure_element_iter_get_child (iter);
+	if (child_iter) {
+		children = pdf_structure_process_level (ctx, child_iter, &acc);
+		poppler_structure_element_iter_free (child_iter);
+	}
+
+	if (acc.has_content)
+		parent_acc->has_content = TRUE;
+
+	if (!acc.on_page && !children &&
+	    (acc.has_content || poppler_structure_element_get_page (poppler_element) != ctx->page_index)) {
+		g_string_free (acc.text, TRUE);
+		return NULL;
+	}
+
+	kind = pdf_structure_element_kind (poppler_structure_element_get_kind (poppler_element), &level);
+	element = ev_structure_element_new (kind);
+	ev_structure_element_set_page (element, ctx->page_index);
+	ev_structure_element_set_heading_level (element, level);
+
+	str = poppler_structure_element_get_alt_text (poppler_element);
+	ev_structure_element_set_alt_text (element, str);
+	g_free (str);
+	str = poppler_structure_element_get_actual_text (poppler_element);
+	ev_structure_element_set_actual_text (element, str);
+	g_free (str);
+	str = poppler_structure_element_get_language (poppler_element);
+	ev_structure_element_set_language (element, str);
+	g_free (str);
+
+	if (acc.text->len > 0)
+		ev_structure_element_set_text (element, acc.text->str);
+	if (acc.has_range)
+		ev_structure_element_set_text_range (element, acc.start, acc.end);
+	if (acc.has_area)
+		ev_structure_element_set_area (element, &acc.area);
+	else if (kind == EV_STRUCTURE_ELEMENT_KIND_FIGURE)
+		ctx->figures = g_list_prepend (ctx->figures, element);
+
+	for (l = children; l; l = l->next)
+		ev_structure_element_append_child (element, l->data);
+	g_list_free_full (children, g_object_unref);
+
+	parent_acc->on_page = TRUE;
+	pdf_structure_accum_text (parent_acc, acc.text->str);
+	if (acc.has_range)
+		pdf_structure_accum_range (parent_acc, acc.start, acc.end);
+	if (acc.has_area)
+		pdf_structure_accum_area (parent_acc, &acc.area);
+	g_string_free (acc.text, TRUE);
+
+	return element;
+}
+
+static GList *
+pdf_structure_process_level (PdfStructureContext         *ctx,
+			     PopplerStructureElementIter *iter,
+			     PdfStructureAccum           *acc)
+{
+	GList *elements = NULL;
+
+	do {
+		PopplerStructureElement *poppler_element;
+
+		poppler_element = poppler_structure_element_iter_get_element (iter);
+		if (!poppler_element)
+			continue;
+
+		if (poppler_structure_element_is_content (poppler_element)) {
+			acc->has_content = TRUE;
+			if (poppler_structure_element_get_page (poppler_element) == ctx->page_index) {
+				acc->on_page = TRUE;
+				if (poppler_structure_element_get_kind (poppler_element) == POPPLER_STRUCTURE_ELEMENT_CONTENT)
+					pdf_structure_add_content (ctx, poppler_element, acc);
+			}
+		} else {
+			EvStructureElement *element;
+
+			element = pdf_structure_build_element (ctx, iter, poppler_element, acc);
+			if (element)
+				elements = g_list_prepend (elements, element);
+		}
+
+		g_object_unref (poppler_element);
+	} while (poppler_structure_element_iter_next (iter));
+
+	return g_list_reverse (elements);
+}
+
+static void
+pdf_structure_assign_figure_areas (PdfStructureContext *ctx)
+{
+	GList *images, *l, *f;
+
+	if (!ctx->figures)
+		return;
+
+	/* Figures have no text to locate them: match them with the
+	 * images of the page, but only when there is one image per figure.
+	 */
+	images = poppler_page_get_image_mapping (ctx->page);
+	if (g_list_length (images) == g_list_length (ctx->figures)) {
+		ctx->figures = g_list_reverse (ctx->figures);
+		for (l = images, f = ctx->figures; l && f; l = l->next, f = f->next) {
+			PopplerImageMapping *mapping = l->data;
+			EvRectangle area;
+
+			area.x1 = mapping->area.x1;
+			area.y1 = mapping->area.y1;
+			area.x2 = mapping->area.x2;
+			area.y2 = mapping->area.y2;
+			ev_structure_element_set_area (f->data, &area);
+		}
+	}
+	poppler_page_free_image_mapping (images);
+}
+
+static gboolean
+pdf_document_structure_has_structure (EvDocumentStructure *document_structure)
+{
+	PdfDocument *pdf_document = PDF_DOCUMENT (document_structure);
+	PopplerStructureElementIter *iter;
+
+	iter = poppler_structure_element_iter_new (pdf_document->document);
+	if (!iter)
+		return FALSE;
+
+	poppler_structure_element_iter_free (iter);
+
+	return TRUE;
+}
+
+static GList *
+pdf_document_structure_get_page_elements (EvDocumentStructure *document_structure,
+					  EvPage              *page)
+{
+	PdfDocument *pdf_document = PDF_DOCUMENT (document_structure);
+	PopplerStructureElementIter *iter;
+	PdfStructureContext ctx = { 0, };
+	PdfStructureAccum acc = { 0, };
+	GList *elements;
+	gchar *text;
+	const gchar *p;
+	gint offset;
+
+	g_return_val_if_fail (POPPLER_IS_PAGE (page->backend_page), NULL);
+
+	iter = poppler_structure_element_iter_new (pdf_document->document);
+	if (!iter)
+		return NULL;
+
+	ctx.page = POPPLER_PAGE (page->backend_page);
+	ctx.page_index = page->index;
+
+	text = poppler_page_get_text (ctx.page);
+	if (text) {
+		ctx.chars = g_new (gunichar, g_utf8_strlen (text, -1) + 1);
+		ctx.offsets = g_new (gint, g_utf8_strlen (text, -1) + 1);
+		for (p = text, offset = 0; *p; p = g_utf8_next_char (p), offset++) {
+			gunichar c = g_utf8_get_char (p);
+
+			if (g_unichar_isspace (c))
+				continue;
+			ctx.chars[ctx.n_chars] = c;
+			ctx.offsets[ctx.n_chars] = offset;
+			ctx.n_chars++;
+		}
+		g_free (text);
+	}
+	poppler_page_get_text_layout (ctx.page, &ctx.rects, &ctx.n_rects);
+
+	acc.text = g_string_new (NULL);
+	elements = pdf_structure_process_level (&ctx, iter, &acc);
+	g_string_free (acc.text, TRUE);
+	poppler_structure_element_iter_free (iter);
+
+	pdf_structure_assign_figure_areas (&ctx);
+
+	g_list_free (ctx.figures);
+	g_free (ctx.chars);
+	g_free (ctx.offsets);
+	g_free (ctx.rects);
+
+	return elements;
+}
+
+static void
+pdf_document_structure_iface_init (EvDocumentStructureInterface *iface)
+{
+	iface->has_structure = pdf_document_structure_has_structure;
+	iface->get_page_elements = pdf_document_structure_get_page_elements;
 }
 
 /* Page Transitions */
