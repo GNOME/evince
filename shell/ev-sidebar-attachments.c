@@ -66,6 +66,7 @@ static guint signals[N_SIGNALS];
 struct _EvSidebarAttachmentsPrivate {
 	GtkWidget      *icon_view;
 	GtkListStore   *model;
+	EvJob          *job;
 };
 
 #define GET_PRIVATE(t) (ev_sidebar_attachments_get_instance_private (t))
@@ -398,6 +399,32 @@ ev_sidebar_attachments_set_property (GObject      *object,
 	}
 }
 
+static void job_finished_callback (EvJobAttachments     *job,
+				   EvSidebarAttachments *ev_attachbar);
+
+static void
+ev_sidebar_attachments_clear_job (EvSidebarAttachments *ev_attachbar)
+{
+	EvSidebarAttachmentsPrivate *priv = GET_PRIVATE (ev_attachbar);
+
+	if (priv->job == NULL)
+		return;
+
+	g_signal_handlers_disconnect_by_func (priv->job,
+					      job_finished_callback,
+					      ev_attachbar);
+	ev_job_cancel (priv->job);
+	g_clear_object (&priv->job);
+}
+
+static void
+ev_sidebar_attachments_dispose (GObject *object)
+{
+	ev_sidebar_attachments_clear_job (EV_SIDEBAR_ATTACHMENTS (object));
+
+	G_OBJECT_CLASS (ev_sidebar_attachments_parent_class)->dispose (object);
+}
+
 static void
 ev_sidebar_attachments_class_init (EvSidebarAttachmentsClass *ev_attachbar_class)
 {
@@ -414,6 +441,7 @@ ev_sidebar_attachments_class_init (EvSidebarAttachmentsClass *ev_attachbar_class
 	gtk_widget_class_bind_template_callback (widget_class, ev_sidebar_attachments_drag_prepare);
 	gtk_widget_class_bind_template_callback (widget_class, ev_sidebar_attachments_drop_cb);
 
+	g_object_class->dispose = ev_sidebar_attachments_dispose;
 	g_object_class->get_property = ev_sidebar_attachments_get_property;
 	g_object_class->set_property = ev_sidebar_attachments_set_property;
 
@@ -488,7 +516,7 @@ job_finished_callback (EvJobAttachments     *job,
 		g_free (description);
 	}
 
-	g_object_unref (job);
+	g_clear_object (&priv->job);
 }
 
 
@@ -501,6 +529,8 @@ ev_sidebar_attachments_document_changed_cb (EvDocumentModel      *model,
 	EvSidebarAttachmentsPrivate *priv = GET_PRIVATE (ev_attachbar);
 	EvJob *job;
 
+	ev_sidebar_attachments_clear_job (ev_attachbar);
+
 	if (!EV_IS_DOCUMENT_ATTACHMENTS (document))
 		return;
 
@@ -510,12 +540,10 @@ ev_sidebar_attachments_document_changed_cb (EvDocumentModel      *model,
 	gtk_list_store_clear (priv->model);
 
 	job = ev_job_attachments_new (document);
+	priv->job = job;
 	g_signal_connect (job, "finished",
 			  G_CALLBACK (job_finished_callback),
 			  ev_attachbar);
-	g_signal_connect (job, "cancelled",
-			  G_CALLBACK (g_object_unref),
-			  NULL);
 	/* The priority doesn't matter for this job */
 	ev_job_scheduler_push_job (job, EV_JOB_PRIORITY_NONE);
 }
