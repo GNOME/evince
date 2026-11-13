@@ -336,9 +336,8 @@ gd_two_lines_renderer_render (GtkCellRenderer      *cell,
 
       gtk_style_context_save (context);
 
-      apply_subtitle_style_to_layout (context, layout_two, flags);
-
       state = gtk_cell_renderer_get_state (cell, widget, flags);
+      apply_subtitle_style_to_layout (context, layout_two, state);
       gtk_style_context_set_state (context, state);
 
       pango_layout_get_pixel_extents (layout_two, NULL, &layout_rect);
