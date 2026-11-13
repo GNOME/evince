@@ -121,7 +121,7 @@ static char *parse_epsf_special(EpsfBox *box, char **ret,
 	buff_add(&buffer, "@beginspecial ", 0);
 
 	while(*ptr) {
-		const char *keyname;
+		char	*keyname;
 		char	*val;
 		char	*p;
 
