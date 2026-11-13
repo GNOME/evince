@@ -363,6 +363,8 @@ ev_link_accessible_action_get_description (AtkAction *atk_action,
 
 	if (!priv->description) {
 		view = ev_page_accessible_get_view (priv->page);
+		if (!view || !view->document)
+			return NULL;
 		priv->description = _ev_view_get_link_description (view, priv->link);
 	}
 

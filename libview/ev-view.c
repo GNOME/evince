@@ -3894,6 +3894,17 @@ void
 _ev_view_activate_annotation (EvView       *view,
 			      EvAnnotation *annot)
 {
+	EvMappingList *annots;
+
+	if (!view->document || !view->page_cache)
+		return;
+
+	/* The annotation might have been removed */
+	annots = ev_page_cache_get_annot_mapping (view->page_cache,
+						  ev_annotation_get_page_index (annot));
+	if (!annots || !ev_mapping_list_find (annots, annot))
+		return;
+
 	ev_view_handle_annotation (view, annot, 0, 0, GDK_CURRENT_TIME);
 }
 

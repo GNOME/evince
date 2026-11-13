@@ -695,11 +695,14 @@ ev_form_field_text_accessible_update_text (EvFormFieldTextAccessible *self)
 
 	old_len = g_utf8_strlen (self->text, -1);
 	new_len = g_utf8_strlen (new_text, -1);
+
+	/* Emitted before replacing the text, so the deleted text can be retrieved */
+	if (old_len > 0)
+		g_signal_emit_by_name (self, "text-changed::delete", 0, (gint) old_len);
+
 	g_free (self->text);
 	self->text = new_text;
 
-	if (old_len > 0)
-		g_signal_emit_by_name (self, "text-changed::delete", 0, (gint) old_len);
 	if (new_len > 0)
 		g_signal_emit_by_name (self, "text-changed::insert", 0, (gint) new_len);
 }
