@@ -603,9 +603,8 @@ ev_document_model_set_rotation (EvDocumentModel *model,
 {
 	g_return_if_fail (EV_IS_DOCUMENT_MODEL (model));
 
-	if (rotation >= 360)
-		rotation -= 360;
-	else if (rotation < 0)
+	rotation %= 360;
+	if (rotation < 0)
 		rotation += 360;
 
 	if (rotation == model->rotation)

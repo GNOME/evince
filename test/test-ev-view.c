@@ -249,16 +249,15 @@ static void
 test_model_rotation_normalized (void)
 {
 	EvDocumentModel *model = ev_document_model_new ();
-	gint rotation;
 
-	/* Only one turn is removed: 720 becomes 360 and -450 becomes -90 */
 	ev_document_model_set_rotation (model, 720);
-	rotation = ev_document_model_get_rotation (model);
-	ev_document_model_set_rotation (model, -450);
+	g_assert_cmpint (ev_document_model_get_rotation (model), ==, 0);
 
-	if (rotation != 0 || ev_document_model_get_rotation (model) != 270)
-		g_test_incomplete ("ev_document_model_set_rotation() only normalizes "
-				   "angles within one turn");
+	ev_document_model_set_rotation (model, -450);
+	g_assert_cmpint (ev_document_model_get_rotation (model), ==, 270);
+
+	ev_document_model_set_rotation (model, 810);
+	g_assert_cmpint (ev_document_model_get_rotation (model), ==, 90);
 
 	g_object_unref (model);
 }
