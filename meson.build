@@ -505,6 +505,7 @@ endif
 subdir('test')
 
 subdir('data')
+subdir('test/a11y')
 
 headers = files(
   'evince-document.h',

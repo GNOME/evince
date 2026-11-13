@@ -1,0 +1,31 @@
+Test documents for the accessibility tests
+
+tagged.pdf and untagged.pdf are written by generate-fixtures.py, a
+self-contained Python 3 script with no dependencies:
+
+    ./generate-fixtures.py [output-directory]
+
+Both have two pages with the same contents: a title, a paragraph, a
+figure (a one-pixel red image scaled up), a section heading, a list of
+two items, a paragraph with a link to https://example.org/, and, on the
+second page, a paragraph, a heading and a one-row table.
+
+tagged.pdf also has a structure tree:
+
+    Document (Lang en-US)
+      H1 "Tagged Title"                      page 1
+      P "First paragraph of text."           page 1
+      Figure, Alt "A red square"             page 1
+      Sect                                   pages 1 and 2
+        H2 "Second Section"
+        L
+          LI > LBody "Item one"
+          LI > LBody "Item two"
+        P > Link "Visit example" (+ link annotation)
+        P "Second page paragraph."           page 2
+      H2 "Appendix"                          page 2
+      Table > TR > TH "Name", TD "Value"     page 2
+
+untagged.pdf has no structure tree and no marked content.
+
+If you change the generator, regenerate both files and commit them.
