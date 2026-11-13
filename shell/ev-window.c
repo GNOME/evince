@@ -198,6 +198,7 @@ typedef struct {
 	gboolean in_reload;
 	EvFileMonitor *monitor;
 	guint setup_document_idle;
+	guint find_idle;
 
 	EvDocument *document;
 	EvHistory *history;
@@ -4557,6 +4558,9 @@ ev_window_find_next (EvWindow *ev_window)
 static gboolean
 find_next_idle_cb (EvWindow *ev_window)
 {
+	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
+
+	priv->find_idle = 0;
 	ev_window_find_next (ev_window);
 	return G_SOURCE_REMOVE;
 }
@@ -4577,8 +4581,11 @@ ev_window_cmd_edit_find_next (GSimpleAction *action,
 	ev_window_show_find_bar (ev_window, FALSE);
 
 	/* Use idle to make sure view allocation happens before find */
-	if (!search_mode_enabled)
-		g_idle_add ((GSourceFunc)find_next_idle_cb, ev_window);
+	if (!search_mode_enabled) {
+		if (priv->find_idle > 0)
+			g_source_remove (priv->find_idle);
+		priv->find_idle = g_idle_add ((GSourceFunc)find_next_idle_cb, ev_window);
+	}
 	else
 		ev_window_find_next (ev_window);
 }
@@ -4586,6 +4593,9 @@ ev_window_cmd_edit_find_next (GSimpleAction *action,
 static gboolean
 find_previous_idle_cb (EvWindow *ev_window)
 {
+	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
+
+	priv->find_idle = 0;
 	ev_window_find_previous (ev_window);
 	return G_SOURCE_REMOVE;
 }
@@ -4606,8 +4616,11 @@ ev_window_cmd_edit_find_previous (GSimpleAction *action,
 	ev_window_show_find_bar (ev_window, FALSE);
 
 	/* Use idle to make sure view allocation happens before find */
-	if (!search_mode_enabled)
-		g_idle_add ((GSourceFunc)find_previous_idle_cb, ev_window);
+	if (!search_mode_enabled) {
+		if (priv->find_idle > 0)
+			g_source_remove (priv->find_idle);
+		priv->find_idle = g_idle_add ((GSourceFunc)find_previous_idle_cb, ev_window);
+	}
 	else
 		ev_window_find_previous (ev_window);
 }
@@ -6156,6 +6169,11 @@ ev_window_dispose (GObject *object)
 	if (priv->loading_message_timeout) {
 		g_source_remove (priv->loading_message_timeout);
 		priv->loading_message_timeout = 0;
+	}
+
+	if (priv->find_idle > 0) {
+		g_source_remove (priv->find_idle);
+		priv->find_idle = 0;
 	}
 
 	g_clear_object (&priv->monitor);
