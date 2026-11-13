@@ -240,7 +240,7 @@ comics_document_list (ComicsDocument  *comics_document,
 	}
 
 out:
-	if (array->len == 0) {
+	if (array != NULL && array->len == 0) {
 		g_ptr_array_free (array, TRUE);
 		array = NULL;
 
