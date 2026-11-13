@@ -66,7 +66,7 @@ static const BadTitleEntry bad_prefixes[] = {
 static void
 ev_window_title_sanitize_title (EvWindowTitle *window_title, char **title) {
 	const gchar *backend;
-	int i;
+	guint i;
 
 	backend = G_OBJECT_TYPE_NAME (window_title->document);
 

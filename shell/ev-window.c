@@ -3422,7 +3422,7 @@ ev_window_save_print_settings (EvWindow         *window,
 {
 	EvWindowPrivate *priv = GET_PRIVATE (window);
 	GKeyFile *key_file;
-	gint      i;
+	guint     i;
 
 	key_file = get_print_settings_file ();
 	gtk_print_settings_to_key_file (print_settings, key_file, EV_PRINT_SETTINGS_GROUP);
@@ -3496,7 +3496,7 @@ ev_window_load_print_settings_from_metadata (EvWindow         *window,
 					     GtkPrintSettings *print_settings)
 {
 	EvWindowPrivate *priv = GET_PRIVATE (window);
-	gint i;
+	guint i;
 
 	if (!priv->metadata)
 		return;
