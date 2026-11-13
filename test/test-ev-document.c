@@ -249,9 +249,12 @@ test_security (void)
 	info = ev_document_get_info (document);
 	g_assert_true (info->fields_mask & EV_DOCUMENT_INFO_SECURITY);
 
-	if (!ev_document_security_has_document_security (EV_DOCUMENT_SECURITY (document)))
-		g_test_incomplete ("The PDF backend never reports document security");
+	g_assert_true (ev_document_security_has_document_security (EV_DOCUMENT_SECURITY (document)));
 
+	g_object_unref (document);
+
+	document = ev_test_load_document_or_fail ("shapes.pdf");
+	g_assert_false (ev_document_security_has_document_security (EV_DOCUMENT_SECURITY (document)));
 	g_object_unref (document);
 }
 
