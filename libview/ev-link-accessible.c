@@ -34,6 +34,7 @@ struct _EvLinkAccessiblePrivate {
         EvHyperlink      *hyperlink;
 
         gchar      *name;
+        gchar      *description;
         gint        start_index;
         gint        end_index;
 };
@@ -279,6 +280,7 @@ ev_link_accessible_finalize (GObject *object)
         g_clear_object (&link->priv->hyperlink);
         g_clear_object (&link->priv->link);
         g_free (link->priv->name);
+        g_free (link->priv->description);
 
         G_OBJECT_CLASS (ev_link_accessible_parent_class)->finalize (object);
 }
@@ -353,8 +355,18 @@ static const gchar *
 ev_link_accessible_action_get_description (AtkAction *atk_action,
 					   gint      i)
 {
-	/* TODO */
-	return NULL;
+	EvLinkAccessiblePrivate *priv = EV_LINK_ACCESSIBLE (atk_action)->priv;
+	EvView *view;
+
+	if (i != 0)
+		return NULL;
+
+	if (!priv->description) {
+		view = ev_page_accessible_get_view (priv->page);
+		priv->description = _ev_view_get_link_description (view, priv->link);
+	}
+
+	return priv->description;
 }
 
 static const gchar *

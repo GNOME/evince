@@ -2272,6 +2272,13 @@ tip_from_link (EvView *view, EvLink *link)
 	return msg;
 }
 
+gchar *
+_ev_view_get_link_description (EvView *view,
+			       EvLink *link)
+{
+	return tip_from_link (view, link);
+}
+
 gboolean
 ev_view_current_event_is_type (EvView *view, GdkEventType type)
 {
