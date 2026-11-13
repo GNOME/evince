@@ -600,7 +600,7 @@ ev_document_load_fd (EvDocument         *document,
         }
 
         if (fstat(fd, &statbuf) == -1 ||
-            (fd_flags = fcntl (fd, F_GETFL, &flags)) == -1) {
+            (fd_flags = fcntl (fd, F_GETFL)) == -1) {
                 int errsv = errno;
                 g_set_error_literal (error, G_FILE_ERROR,
                                      g_file_error_from_errno (errsv),
@@ -864,7 +864,7 @@ ev_document_get_page_size (EvDocument *document,
 	EvDocumentPrivate *priv;
 
 	g_return_if_fail (EV_IS_DOCUMENT (document));
-	g_return_if_fail (page_index >= 0 || page_index < document->priv->n_pages);
+	g_return_if_fail (page_index >= 0 && page_index < document->priv->n_pages);
 
 	priv = document->priv;
 

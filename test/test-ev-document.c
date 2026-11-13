@@ -95,6 +95,66 @@ test_page_label_out_of_range (void)
 }
 
 static void
+test_page_size_out_of_range (void)
+{
+	EvDocument *document;
+	gdouble width = -1, height = -1;
+
+	if (g_test_subprocess ()) {
+		document = ev_test_load_document_or_fail ("test-page-labels.pdf");
+
+		g_test_expect_message ("EvinceDocument", G_LOG_LEVEL_CRITICAL, "*page_index*");
+		ev_document_get_page_size (document, ev_document_get_n_pages (document),
+					   &width, &height);
+		g_test_assert_expected_messages ();
+		g_assert_cmpfloat (width, ==, -1);
+		g_assert_cmpfloat (height, ==, -1);
+
+		g_object_unref (document);
+		return;
+	}
+
+	g_test_trap_subprocess (NULL, 0, 0);
+	g_test_trap_assert_passed ();
+}
+
+static void
+test_link_dest_properties (void)
+{
+	EvLinkDest *dest = ev_link_dest_new_fitr (2, 10.0, 20.0, 30.0, 40.0);
+	gdouble left, bottom, right, top;
+
+	g_object_get (dest,
+		      "left", &left,
+		      "bottom", &bottom,
+		      "right", &right,
+		      "top", &top,
+		      NULL);
+	g_assert_cmpfloat (left, ==, 10.0);
+	g_assert_cmpfloat (bottom, ==, 20.0);
+	g_assert_cmpfloat (right, ==, 30.0);
+	g_assert_cmpfloat (top, ==, 40.0);
+	g_assert_cmpfloat (ev_link_dest_get_right (dest), ==, 30.0);
+
+	g_object_unref (dest);
+}
+
+static void
+test_transition_effect_properties (void)
+{
+	EvTransitionEffect *effect;
+	gboolean rectangular = FALSE;
+
+	effect = ev_transition_effect_new (EV_TRANSITION_EFFECT_FLY,
+					   "rectangular", TRUE,
+					   NULL);
+	g_object_get (effect, "rectangular", &rectangular, NULL);
+	g_assert_true (rectangular);
+
+	g_object_unref (effect);
+}
+
+static void
 test_links (void)
 {
 	EvDocument *document = ev_test_load_document_or_fail ("test-links.pdf");
@@ -560,6 +620,9 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libdocument/pdf/page-text", test_page_text);
 	g_test_add_func ("/libdocument/pdf/page-labels", test_page_labels);
 	g_test_add_func ("/libdocument/pdf/page-label-out-of-range", test_page_label_out_of_range);
+	g_test_add_func ("/libdocument/pdf/page-size-out-of-range", test_page_size_out_of_range);
+	g_test_add_func ("/libdocument/link-dest/properties", test_link_dest_properties);
+	g_test_add_func ("/libdocument/transition-effect/properties", test_transition_effect_properties);
 	g_test_add_func ("/libdocument/pdf/links", test_links);
 	g_test_add_func ("/libdocument/pdf/encrypted", test_encrypted);
 	g_test_add_func ("/libdocument/pdf/password", test_password);

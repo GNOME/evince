@@ -179,7 +179,7 @@ ev_link_dest_get_property (GObject    *object,
 			g_value_set_double (value, self->priv->bottom);
 			break;
 	        case PROP_RIGHT:
-			g_value_set_double (value, self->priv->left);
+			g_value_set_double (value, self->priv->right);
 			break;
 	        case PROP_ZOOM:
 			g_value_set_double (value, self->priv->zoom);
