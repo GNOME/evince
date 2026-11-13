@@ -2742,6 +2742,17 @@ ev_view_form_field_text_save (EvView    *view,
 		ev_document_forms_form_field_text_set_text (EV_DOCUMENT_FORMS (view->document),
 							    field, field_text->text);
 		field->changed = FALSE;
+
+		if (view->accessible) {
+			EvMappingList *forms_mapping;
+
+			forms_mapping = ev_page_cache_get_form_field_mapping (view->page_cache,
+									      field->page->index);
+			ev_view_accessible_update_element_state (EV_VIEW_ACCESSIBLE (view->accessible),
+								 ev_mapping_list_find (forms_mapping, field),
+								 field->page->index);
+		}
+
 		ev_view_reload_page (view, field->page->index, field_region);
 		cairo_region_destroy (field_region);
 	}
@@ -3182,6 +3193,18 @@ ev_view_handle_form_field (EvView      *view,
 	if (EV_IS_FORM_FIELD_BUTTON (field))
 		ev_view_form_field_button_toggle (view, field);
 
+}
+
+gboolean
+_ev_view_activate_form_field (EvView      *view,
+			      EvFormField *field)
+{
+	if (!view->document || field->is_read_only)
+		return FALSE;
+
+	ev_view_handle_form_field (view, field);
+
+	return TRUE;
 }
 
 /* Media */

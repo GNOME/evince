@@ -21,6 +21,7 @@
 
 #include <config.h>
 
+#include <glib/gi18n-lib.h>
 #include "ev-form-field-accessible.h"
 #include "ev-view-private.h"
 
@@ -36,11 +37,34 @@ struct _EvFormFieldAccessiblePrivate {
 	AtkStateSet      *saved_states;
 };
 
+typedef struct {
+	EvFormFieldAccessible parent;
+
+	gchar *text;
+} EvFormFieldTextAccessible;
+
+typedef struct {
+	EvFormFieldAccessibleClass parent_class;
+} EvFormFieldTextAccessibleClass;
+
+#define EV_TYPE_FORM_FIELD_TEXT_ACCESSIBLE    (ev_form_field_text_accessible_get_type ())
+#define EV_FORM_FIELD_TEXT_ACCESSIBLE(obj)    (G_TYPE_CHECK_INSTANCE_CAST ((obj), EV_TYPE_FORM_FIELD_TEXT_ACCESSIBLE, EvFormFieldTextAccessible))
+#define EV_IS_FORM_FIELD_TEXT_ACCESSIBLE(obj) (G_TYPE_CHECK_INSTANCE_TYPE ((obj), EV_TYPE_FORM_FIELD_TEXT_ACCESSIBLE))
+
+static GType ev_form_field_text_accessible_get_type (void);
+
 static void ev_form_field_accessible_component_iface_init (AtkComponentIface *iface);
+static void ev_form_field_accessible_action_iface_init (AtkActionIface *iface);
+static void ev_form_field_text_accessible_text_iface_init (AtkTextIface *iface);
+static void ev_form_field_text_accessible_update_text (EvFormFieldTextAccessible *self);
 
 G_DEFINE_TYPE_WITH_CODE (EvFormFieldAccessible, ev_form_field_accessible, ATK_TYPE_OBJECT,
 			 G_ADD_PRIVATE (EvFormFieldAccessible)
-			 G_IMPLEMENT_INTERFACE (ATK_TYPE_COMPONENT, ev_form_field_accessible_component_iface_init))
+			 G_IMPLEMENT_INTERFACE (ATK_TYPE_COMPONENT, ev_form_field_accessible_component_iface_init)
+			 G_IMPLEMENT_INTERFACE (ATK_TYPE_ACTION, ev_form_field_accessible_action_iface_init))
+
+G_DEFINE_TYPE_WITH_CODE (EvFormFieldTextAccessible, ev_form_field_text_accessible, EV_TYPE_FORM_FIELD_ACCESSIBLE,
+			 G_IMPLEMENT_INTERFACE (ATK_TYPE_TEXT, ev_form_field_text_accessible_text_iface_init))
 
 static void
 ev_form_field_accessible_get_extents (AtkComponent *atk_component,
@@ -86,6 +110,99 @@ ev_form_field_accessible_component_iface_init (AtkComponentIface *iface)
 {
 	iface->get_extents = ev_form_field_accessible_get_extents;
 	iface->grab_focus = ev_form_field_accessible_grab_focus;
+}
+
+static gboolean
+form_field_is_actionable (EvFormField *field)
+{
+	if (field->is_read_only || EV_IS_FORM_FIELD_SIGNATURE (field))
+		return FALSE;
+
+	return EV_IS_FORM_FIELD_BUTTON (field) ||
+	       EV_IS_FORM_FIELD_TEXT (field) ||
+	       EV_IS_FORM_FIELD_CHOICE (field);
+}
+
+static gboolean
+ev_form_field_accessible_action_do_action (AtkAction *atk_action,
+					   gint       i)
+{
+	EvFormFieldAccessiblePrivate *priv = EV_FORM_FIELD_ACCESSIBLE (atk_action)->priv;
+	EvView *view;
+
+	if (i != 0 || !form_field_is_actionable (priv->form_field))
+		return FALSE;
+
+	view = ev_page_accessible_get_view (priv->page);
+	if (!view)
+		return FALSE;
+
+	return _ev_view_activate_form_field (view, priv->form_field);
+}
+
+static gint
+ev_form_field_accessible_action_get_n_actions (AtkAction *atk_action)
+{
+	EvFormFieldAccessiblePrivate *priv = EV_FORM_FIELD_ACCESSIBLE (atk_action)->priv;
+
+	return form_field_is_actionable (priv->form_field) ? 1 : 0;
+}
+
+static const gchar *
+ev_form_field_accessible_action_get_name (AtkAction *atk_action,
+					  gint       i)
+{
+	EvFormFieldAccessiblePrivate *priv = EV_FORM_FIELD_ACCESSIBLE (atk_action)->priv;
+	EvFormField *field = priv->form_field;
+
+	if (i != 0 || !form_field_is_actionable (field))
+		return NULL;
+
+	if (EV_IS_FORM_FIELD_BUTTON (field)) {
+		if (EV_FORM_FIELD_BUTTON (field)->type == EV_FORM_FIELD_BUTTON_PUSH)
+			return "press";
+		return "toggle";
+	}
+
+	return "activate";
+}
+
+static const gchar *
+ev_form_field_accessible_action_get_description (AtkAction *atk_action,
+						 gint       i)
+{
+	EvFormFieldAccessiblePrivate *priv = EV_FORM_FIELD_ACCESSIBLE (atk_action)->priv;
+	EvFormField *field = priv->form_field;
+
+	if (i != 0 || !form_field_is_actionable (field))
+		return NULL;
+
+	if (EV_IS_FORM_FIELD_BUTTON (field)) {
+		switch (EV_FORM_FIELD_BUTTON (field)->type) {
+		case EV_FORM_FIELD_BUTTON_PUSH:
+			return _("Presses the button");
+		case EV_FORM_FIELD_BUTTON_CHECK:
+			return _("Toggles the check box");
+		case EV_FORM_FIELD_BUTTON_RADIO:
+			return _("Selects the radio button");
+		default:
+			return NULL;
+		}
+	}
+
+	if (EV_IS_FORM_FIELD_TEXT (field))
+		return _("Edits the text field");
+
+	return _("Opens the choice field");
+}
+
+static void
+ev_form_field_accessible_action_iface_init (AtkActionIface *iface)
+{
+	iface->do_action = ev_form_field_accessible_action_do_action;
+	iface->get_n_actions = ev_form_field_accessible_action_get_n_actions;
+	iface->get_description = ev_form_field_accessible_action_get_description;
+	iface->get_name = ev_form_field_accessible_action_get_name;
 }
 
 static gboolean
@@ -323,6 +440,9 @@ ev_form_field_accessible_update_state (EvFormFieldAccessible *accessible)
 	gint i;
 
 	atk_object = ATK_OBJECT (accessible);
+	if (EV_IS_FORM_FIELD_TEXT_ACCESSIBLE (accessible))
+		ev_form_field_text_accessible_update_text (EV_FORM_FIELD_TEXT_ACCESSIBLE (accessible));
+
 	states = ev_form_field_accessible_ref_state_set (atk_object);
 	changed_states = atk_state_set_xor_sets (accessible->priv->saved_states, states);
 	if (changed_states && !atk_state_set_is_empty (accessible->priv->saved_states)) {
@@ -371,6 +491,238 @@ ev_form_field_accessible_init (EvFormFieldAccessible *accessible)
 	accessible->priv->end_index = -1;
 }
 
+static gchar *
+form_field_text_dup_contents (EvFormFieldTextAccessible *self)
+{
+	EvFormField *field = EV_FORM_FIELD_ACCESSIBLE (self)->priv->form_field;
+	EvFormFieldText *field_text = EV_FORM_FIELD_TEXT (field);
+	const gchar *text = field_text->text;
+	GString *masked;
+	glong i, len;
+
+	if (!text || !g_utf8_validate (text, -1, NULL))
+		return g_strdup ("");
+
+	if (!field_text->is_password)
+		return g_strdup (text);
+
+	len = g_utf8_strlen (text, -1);
+	masked = g_string_sized_new (len * 3);
+	for (i = 0; i < len; i++)
+		g_string_append_unichar (masked, 0x25CF);
+
+	return g_string_free (masked, FALSE);
+}
+
+static const gchar *
+form_field_text_get_contents (EvFormFieldTextAccessible *self)
+{
+	if (!self->text)
+		self->text = form_field_text_dup_contents (self);
+
+	return self->text;
+}
+
+static gint
+ev_form_field_text_accessible_get_character_count (AtkText *text)
+{
+	EvFormFieldTextAccessible *self = EV_FORM_FIELD_TEXT_ACCESSIBLE (text);
+
+	return g_utf8_strlen (form_field_text_get_contents (self), -1);
+}
+
+static gchar *
+ev_form_field_text_accessible_get_text (AtkText *text,
+					gint     start_offset,
+					gint     end_offset)
+{
+	EvFormFieldTextAccessible *self = EV_FORM_FIELD_TEXT_ACCESSIBLE (text);
+	const gchar *contents = form_field_text_get_contents (self);
+	glong len = g_utf8_strlen (contents, -1);
+
+	if (end_offset < 0 || end_offset > len)
+		end_offset = len;
+	start_offset = CLAMP (start_offset, 0, end_offset);
+
+	return g_utf8_substring (contents, start_offset, end_offset);
+}
+
+static gunichar
+ev_form_field_text_accessible_get_character_at_offset (AtkText *text,
+						       gint     offset)
+{
+	EvFormFieldTextAccessible *self = EV_FORM_FIELD_TEXT_ACCESSIBLE (text);
+	const gchar *contents = form_field_text_get_contents (self);
+
+	if (offset < 0 || offset >= g_utf8_strlen (contents, -1))
+		return 0;
+
+	return g_utf8_get_char (g_utf8_offset_to_pointer (contents, offset));
+}
+
+static gint
+ev_form_field_text_accessible_get_caret_offset (AtkText *text)
+{
+	return 0;
+}
+
+static gboolean
+is_boundary (const PangoLogAttr *attr,
+	     AtkTextGranularity  granularity,
+	     gboolean            start)
+{
+	switch (granularity) {
+	case ATK_TEXT_GRANULARITY_CHAR:
+		return attr->is_cursor_position;
+	case ATK_TEXT_GRANULARITY_WORD:
+		return start ? attr->is_word_start : attr->is_word_end;
+	case ATK_TEXT_GRANULARITY_SENTENCE:
+		return start ? attr->is_sentence_start : attr->is_sentence_end;
+	case ATK_TEXT_GRANULARITY_LINE:
+	case ATK_TEXT_GRANULARITY_PARAGRAPH:
+		return attr->is_mandatory_break;
+	default:
+		return FALSE;
+	}
+}
+
+static gchar *
+ev_form_field_text_accessible_get_string_at_offset (AtkText            *text,
+						    gint                offset,
+						    AtkTextGranularity  granularity,
+						    gint               *start_offset,
+						    gint               *end_offset)
+{
+	EvFormFieldTextAccessible *self = EV_FORM_FIELD_TEXT_ACCESSIBLE (text);
+	const gchar *contents = form_field_text_get_contents (self);
+	PangoLogAttr *attrs;
+	gint len, start, end;
+
+	len = g_utf8_strlen (contents, -1);
+	*start_offset = *end_offset = -1;
+	if (offset < 0 || offset > len)
+		return NULL;
+
+	if (len == 0) {
+		*start_offset = *end_offset = 0;
+		return g_strdup ("");
+	}
+
+	offset = MIN (offset, len - 1);
+	attrs = g_new0 (PangoLogAttr, len + 1);
+	pango_get_log_attrs (contents, -1, -1, pango_language_get_default (), attrs, len + 1);
+
+	if (granularity == ATK_TEXT_GRANULARITY_CHAR) {
+		start = offset;
+		end = offset + 1;
+		while (end < len && !attrs[end].is_cursor_position)
+			end++;
+	} else {
+		start = offset;
+		while (start > 0 && !is_boundary (&attrs[start], granularity, TRUE))
+			start--;
+		end = offset + 1;
+		while (end < len && !is_boundary (&attrs[end], granularity,
+						  granularity == ATK_TEXT_GRANULARITY_LINE ||
+						  granularity == ATK_TEXT_GRANULARITY_PARAGRAPH))
+			end++;
+	}
+	g_free (attrs);
+
+	*start_offset = start;
+	*end_offset = end;
+
+	return g_utf8_substring (contents, start, end);
+}
+
+static gchar *
+ev_form_field_text_accessible_get_text_at_offset (AtkText         *text,
+						  gint             offset,
+						  AtkTextBoundary  boundary_type,
+						  gint            *start_offset,
+						  gint            *end_offset)
+{
+	AtkTextGranularity granularity;
+
+	switch (boundary_type) {
+	case ATK_TEXT_BOUNDARY_CHAR:
+		granularity = ATK_TEXT_GRANULARITY_CHAR;
+		break;
+	case ATK_TEXT_BOUNDARY_WORD_START:
+	case ATK_TEXT_BOUNDARY_WORD_END:
+		granularity = ATK_TEXT_GRANULARITY_WORD;
+		break;
+	case ATK_TEXT_BOUNDARY_SENTENCE_START:
+	case ATK_TEXT_BOUNDARY_SENTENCE_END:
+		granularity = ATK_TEXT_GRANULARITY_SENTENCE;
+		break;
+	case ATK_TEXT_BOUNDARY_LINE_START:
+	case ATK_TEXT_BOUNDARY_LINE_END:
+	default:
+		granularity = ATK_TEXT_GRANULARITY_LINE;
+		break;
+	}
+
+	return ev_form_field_text_accessible_get_string_at_offset (text, offset, granularity,
+								   start_offset, end_offset);
+}
+
+static void
+ev_form_field_text_accessible_text_iface_init (AtkTextIface *iface)
+{
+	iface->get_text = ev_form_field_text_accessible_get_text;
+	iface->get_character_count = ev_form_field_text_accessible_get_character_count;
+	iface->get_character_at_offset = ev_form_field_text_accessible_get_character_at_offset;
+	iface->get_caret_offset = ev_form_field_text_accessible_get_caret_offset;
+	iface->get_text_at_offset = ev_form_field_text_accessible_get_text_at_offset;
+	iface->get_string_at_offset = ev_form_field_text_accessible_get_string_at_offset;
+}
+
+static void
+ev_form_field_text_accessible_update_text (EvFormFieldTextAccessible *self)
+{
+	gchar *new_text;
+	glong old_len, new_len;
+
+	if (!self->text)
+		return;
+
+	new_text = form_field_text_dup_contents (self);
+	if (g_strcmp0 (new_text, self->text) == 0) {
+		g_free (new_text);
+		return;
+	}
+
+	old_len = g_utf8_strlen (self->text, -1);
+	new_len = g_utf8_strlen (new_text, -1);
+	g_free (self->text);
+	self->text = new_text;
+
+	if (old_len > 0)
+		g_signal_emit_by_name (self, "text-changed::delete", 0, (gint) old_len);
+	if (new_len > 0)
+		g_signal_emit_by_name (self, "text-changed::insert", 0, (gint) new_len);
+}
+
+static void
+ev_form_field_text_accessible_finalize (GObject *object)
+{
+	g_free (EV_FORM_FIELD_TEXT_ACCESSIBLE (object)->text);
+
+	G_OBJECT_CLASS (ev_form_field_text_accessible_parent_class)->finalize (object);
+}
+
+static void
+ev_form_field_text_accessible_class_init (EvFormFieldTextAccessibleClass *klass)
+{
+	G_OBJECT_CLASS (klass)->finalize = ev_form_field_text_accessible_finalize;
+}
+
+static void
+ev_form_field_text_accessible_init (EvFormFieldTextAccessible *accessible)
+{
+}
+
 EvFormFieldAccessible*
 ev_form_field_accessible_new (EvPageAccessible *page,
 			      EvFormField      *form_field,
@@ -378,7 +730,10 @@ ev_form_field_accessible_new (EvPageAccessible *page,
 {
 	EvFormFieldAccessible *atk_form_field;
 
-	atk_form_field = g_object_new (EV_TYPE_FORM_FIELD_ACCESSIBLE, NULL);
+	atk_form_field = g_object_new (EV_IS_FORM_FIELD_TEXT (form_field) ?
+				       EV_TYPE_FORM_FIELD_TEXT_ACCESSIBLE :
+				       EV_TYPE_FORM_FIELD_ACCESSIBLE,
+				       NULL);
 	atk_form_field->priv->page = page;
 	atk_form_field->priv->form_field = g_object_ref (form_field);
 	atk_form_field->priv->area = *area;
