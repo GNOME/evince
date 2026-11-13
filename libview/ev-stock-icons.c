@@ -109,6 +109,7 @@ ev_stock_icons_init (void)
 		ev_icons_path = g_build_filename (g_getenv ("EV_ICONS_DIR"), NULL);
 #endif
 
+G_GNUC_BEGIN_IGNORE_DEPRECATIONS
         factory = gtk_icon_factory_new ();
         gtk_icon_factory_add_default (factory);
 
@@ -127,6 +128,7 @@ ev_stock_icons_init (void)
 	}
 
 	gtk_icon_source_free (source);
+G_GNUC_END_IGNORE_DEPRECATIONS
 
 	g_object_unref (G_OBJECT (factory));
 
