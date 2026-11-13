@@ -93,6 +93,8 @@ struct _EvViewPresentation
 	EvJob *prev_job;
 	EvJob *curr_job;
 	EvJob *next_job;
+
+	guint init_idle_id;
 };
 
 struct _EvViewPresentationClass
@@ -975,6 +977,11 @@ ev_view_presentation_dispose (GObject *object)
 {
 	EvViewPresentation *pview = EV_VIEW_PRESENTATION (object);
 
+	if (pview->init_idle_id > 0) {
+		g_source_remove (pview->init_idle_id);
+		pview->init_idle_id = 0;
+	}
+
 	g_clear_object (&pview->document);
 
 	ev_view_presentation_animation_cancel (pview);
@@ -1282,6 +1289,7 @@ init_presentation (GtkWidget *widget)
 {
 	EvViewPresentation *pview = EV_VIEW_PRESENTATION (widget);
 
+	pview->init_idle_id = 0;
 	ev_view_presentation_update_monitor_geometry (pview);
 
 	ev_view_presentation_update_current_page (pview, pview->current_page);
@@ -1326,7 +1334,9 @@ ev_view_presentation_realize (GtkWidget *widget)
 	gdk_window_set_user_data (window, widget);
 	gtk_widget_set_window (widget, window);
 
-	g_idle_add ((GSourceFunc)init_presentation, widget);
+	if (EV_VIEW_PRESENTATION (widget)->init_idle_id == 0)
+		EV_VIEW_PRESENTATION (widget)->init_idle_id =
+			g_idle_add ((GSourceFunc)init_presentation, widget);
 }
 
 static void
