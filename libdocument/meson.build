@@ -21,6 +21,7 @@ headers = files(
   'ev-document-misc.h',
   'ev-document-print.h',
   'ev-document-security.h',
+  'ev-document-structure.h',
   'ev-document-text.h',
   'ev-document-transition.h',
   'ev-document.h',
@@ -40,6 +41,7 @@ headers = files(
   'ev-portal.h',
   'ev-render-context.h',
   'ev-selection.h',
+  'ev-structure-element.h',
   'ev-transition-effect.h',
 )
 
@@ -69,6 +71,7 @@ sources = files(
   'ev-document-misc.c',
   'ev-document-print.c',
   'ev-document-security.c',
+  'ev-document-structure.c',
   'ev-document-text.c',
   'ev-document-transition.c',
   'ev-file-exporter.c',
@@ -87,6 +90,7 @@ sources = files(
   'ev-portal.c',
   'ev-render-context.c',
   'ev-selection.c',
+  'ev-structure-element.c',
   'ev-transition-effect.c',
   'ev-xmp.c',
   'ev-xmp.h',
