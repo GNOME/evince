@@ -128,7 +128,9 @@ ev_document_model_set_property (GObject      *object,
 		ev_document_model_set_page_layout (model, g_value_get_enum (value));
 		break;
 	case PROP_DUAL_PAGE:
+G_GNUC_BEGIN_IGNORE_DEPRECATIONS
 		ev_document_model_set_dual_page (model, g_value_get_boolean (value));
+G_GNUC_END_IGNORE_DEPRECATIONS
 		break;
 	case PROP_DUAL_PAGE_ODD_LEFT:
 		ev_document_model_set_dual_page_odd_pages_left (model, g_value_get_boolean (value));
@@ -184,7 +186,9 @@ ev_document_model_get_property (GObject    *object,
 		g_value_set_enum (value, model->page_layout);
 		break;
 	case PROP_DUAL_PAGE:
+G_GNUC_BEGIN_IGNORE_DEPRECATIONS
 		g_value_set_boolean (value, ev_document_model_get_dual_page (model));
+G_GNUC_END_IGNORE_DEPRECATIONS
 		break;
 	case PROP_DUAL_PAGE_ODD_LEFT:
 		g_value_set_boolean (value, ev_document_model_get_dual_page_odd_pages_left (model));
