@@ -175,6 +175,7 @@ typedef struct {
 	gboolean in_reload;
 	EvFileMonitor *monitor;
 	guint setup_document_idle;
+	guint find_idle;
 
 	EvDocument *document;
 	EvHistory *history;
@@ -4382,6 +4383,15 @@ ev_window_find_next (EvWindow *ev_window)
 }
 
 static void
+find_next_idle_cb (EvWindow *ev_window)
+{
+	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
+
+	priv->find_idle = 0;
+	ev_window_find_next (ev_window);
+}
+
+static void
 ev_window_cmd_edit_find_next (GSimpleAction *action,
 			      GVariant      *parameter,
 			      gpointer       user_data)
@@ -4397,10 +4407,20 @@ ev_window_cmd_edit_find_next (GSimpleAction *action,
 	ev_window_show_find_bar (ev_window, FALSE);
 
 	/* Use idle to make sure view allocation happens before find */
-	if (!search_mode_enabled)
-		g_idle_add_once ((GSourceOnceFunc)ev_window_find_next, ev_window);
-	else
+	if (!search_mode_enabled) {
+		g_clear_handle_id (&priv->find_idle, g_source_remove);
+		priv->find_idle = g_idle_add_once ((GSourceOnceFunc)find_next_idle_cb, ev_window);
+	} else
 		ev_window_find_next (ev_window);
+}
+
+static void
+find_previous_idle_cb (EvWindow *ev_window)
+{
+	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
+
+	priv->find_idle = 0;
+	ev_window_find_previous (ev_window);
 }
 
 static void
@@ -4419,9 +4439,10 @@ ev_window_cmd_edit_find_previous (GSimpleAction *action,
 	ev_window_show_find_bar (ev_window, FALSE);
 
 	/* Use idle to make sure view allocation happens before find */
-	if (!search_mode_enabled)
-		g_idle_add_once ((GSourceOnceFunc)ev_window_find_previous, ev_window);
-	else
+	if (!search_mode_enabled) {
+		g_clear_handle_id (&priv->find_idle, g_source_remove);
+		priv->find_idle = g_idle_add_once ((GSourceOnceFunc)find_previous_idle_cb, ev_window);
+	} else
 		ev_window_find_previous (ev_window);
 }
 
@@ -5872,6 +5893,7 @@ ev_window_dispose (GObject *object)
 
 	g_clear_handle_id (&priv->setup_document_idle, g_source_remove);
 	g_clear_handle_id (&priv->loading_message_timeout, g_source_remove);
+	g_clear_handle_id (&priv->find_idle, g_source_remove);
 
 	g_clear_object (&priv->monitor);
 	g_clear_pointer (&priv->title, ev_window_title_free);
