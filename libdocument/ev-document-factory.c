@@ -200,8 +200,10 @@ new_document_for_uri (const char        *uri,
 		return NULL;
 
 	document = ev_document_factory_new_document_for_mime_type (mime_type, error);
-	if (document == NULL)
+	if (document == NULL) {
+		g_free (mime_type);
                 return NULL;
+	}
 
 	*compression = get_compression_from_mime_type (mime_type);
 
@@ -462,6 +464,7 @@ ev_document_factory_get_document_for_gfile (GFile *file,
         if (content_type == NULL) {
                 g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_FAILED,
                                      "Failed to query file mime type");
+                g_object_unref (file_info);
                 return NULL;
         }
 
