@@ -1118,6 +1118,7 @@ ev_annotation_text_set_is_open (EvAnnotationText *text,
 {
 	g_return_val_if_fail (EV_IS_ANNOTATION_TEXT (text), FALSE);
 
+	is_open = !!is_open;
 	if (text->is_open == is_open)
 		return FALSE;
 
