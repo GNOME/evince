@@ -237,12 +237,14 @@ ev_annotation_accessible_get_description (AtkObject *atk_object)
 static AtkAttributeSet *
 ev_annotation_accessible_get_attributes (AtkObject *atk_object)
 {
+	AtkObjectClass *parent_class = ATK_OBJECT_CLASS (ev_annotation_accessible_parent_class);
+	AtkAttributeSet *attributes = NULL;
 	EvAnnotationAccessiblePrivate *priv = EV_ANNOTATION_ACCESSIBLE (atk_object)->priv;
-	AtkAttributeSet *attributes;
 	AtkAttribute *attr;
 	const gchar *modified;
 
-	attributes = ATK_OBJECT_CLASS (ev_annotation_accessible_parent_class)->get_attributes (atk_object);
+	if (parent_class->get_attributes)
+		attributes = parent_class->get_attributes (atk_object);
 
 	attr = g_new (AtkAttribute, 1);
 	attr->name = g_strdup ("annotation-type");

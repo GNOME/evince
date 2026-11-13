@@ -500,11 +500,13 @@ ev_structure_accessible_get_description (AtkObject *atk_object)
 static AtkAttributeSet *
 ev_structure_accessible_get_attributes (AtkObject *atk_object)
 {
+	AtkObjectClass *parent_class = ATK_OBJECT_CLASS (ev_structure_accessible_parent_class);
+	AtkAttributeSet *attributes = NULL;
 	EvStructureAccessiblePrivate *priv = EV_STRUCTURE_ACCESSIBLE (atk_object)->priv;
-	AtkAttributeSet *attributes;
 	gint level;
 
-	attributes = ATK_OBJECT_CLASS (ev_structure_accessible_parent_class)->get_attributes (atk_object);
+	if (parent_class->get_attributes)
+		attributes = parent_class->get_attributes (atk_object);
 
 	level = ev_structure_element_get_heading_level (priv->element);
 	if (ev_structure_element_get_kind (priv->element) == EV_STRUCTURE_ELEMENT_KIND_HEADING && level > 0) {
