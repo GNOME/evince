@@ -36,6 +36,9 @@ struct _EvAnnotation {
 	gchar           *modified;
 	GdkRGBA          rgba;
         EvRectangle      area;
+
+	/* Storage for the deprecated "color" property getter */
+	GdkColor         color;
 };
 
 struct _EvAnnotationClass {
@@ -216,13 +219,10 @@ ev_annotation_get_property (GObject    *object,
 	case PROP_ANNOT_MODIFIED:
 		g_value_set_string (value, ev_annotation_get_modified (annot));
 		break;
-	case PROP_ANNOT_COLOR: {
-                GdkColor color;
-
-                ev_annotation_get_color (annot, &color);
-		g_value_set_pointer (value, &color);
+	case PROP_ANNOT_COLOR:
+                ev_annotation_get_color (annot, &annot->color);
+		g_value_set_pointer (value, &annot->color);
 		break;
-        }
         case PROP_ANNOT_RGBA:
                 g_value_set_boxed (value, &annot->rgba);
                 break;
