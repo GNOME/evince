@@ -5836,13 +5836,21 @@ ev_view_button_press_event (GtkWidget      *widget,
 }
 
 static void
-ev_view_remove_all (EvView *view)
+destroy_child (GtkWidget *widget,
+	       gpointer   data)
 {
-	gtk_container_foreach (GTK_CONTAINER (view), (GtkCallback) gtk_widget_destroy, NULL);
+	gtk_widget_destroy (widget);
 }
 
 static void
-destroy_child_if_form_widget (GtkWidget *widget)
+ev_view_remove_all (EvView *view)
+{
+	gtk_container_foreach (GTK_CONTAINER (view), destroy_child, NULL);
+}
+
+static void
+destroy_child_if_form_widget (GtkWidget *widget,
+			      gpointer   data)
 {
 	if (g_object_get_data (G_OBJECT (widget), "form-field"))
 		gtk_widget_destroy (widget);
@@ -5851,7 +5859,7 @@ destroy_child_if_form_widget (GtkWidget *widget)
 static void
 ev_view_remove_all_form_fields (EvView *view)
 {
-	gtk_container_foreach (GTK_CONTAINER (view), (GtkCallback)destroy_child_if_form_widget, NULL);
+	gtk_container_foreach (GTK_CONTAINER (view), destroy_child_if_form_widget, NULL);
 }
 
 /*** Drag and Drop ***/
