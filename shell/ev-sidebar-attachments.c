@@ -74,6 +74,7 @@ static guint signals[N_SIGNALS];
 struct _EvSidebarAttachmentsPrivate {
 	GtkWidget      *icon_view;
 	GtkListStore   *model;
+	EvJob          *job;
 
 	/* Icons */
 	GtkIconTheme   *icon_theme;
@@ -654,10 +655,30 @@ ev_sidebar_attachments_get_property (GObject    *object,
 	}
 }
 
+static void job_finished_callback (EvJobAttachments     *job,
+				   EvSidebarAttachments *ev_attachbar);
+
+static void
+ev_sidebar_attachments_clear_job (EvSidebarAttachments *ev_attachbar)
+{
+	EvSidebarAttachmentsPrivate *priv = ev_attachbar->priv;
+
+	if (priv->job == NULL)
+		return;
+
+	g_signal_handlers_disconnect_by_func (priv->job,
+					      job_finished_callback,
+					      ev_attachbar);
+	ev_job_cancel (priv->job);
+	g_clear_object (&priv->job);
+}
+
 static void
 ev_sidebar_attachments_dispose (GObject *object)
 {
 	EvSidebarAttachments *ev_attachbar = EV_SIDEBAR_ATTACHMENTS (object);
+
+	ev_sidebar_attachments_clear_job (ev_attachbar);
 
 	if (ev_attachbar->priv->icon_theme) {
 		g_signal_handlers_disconnect_by_func (
@@ -827,7 +848,7 @@ job_finished_callback (EvJobAttachments     *job,
 		g_free (description);
 	}
 
-	g_object_unref (job);
+	g_clear_object (&ev_attachbar->priv->job);
 }
 
 
@@ -838,6 +859,8 @@ ev_sidebar_attachments_document_changed_cb (EvDocumentModel      *model,
 {
 	EvDocument *document = ev_document_model_get_document (model);
 	EvJob *job;
+
+	ev_sidebar_attachments_clear_job (ev_attachbar);
 
 	if (!EV_IS_DOCUMENT_ATTACHMENTS (document))
 		return;
@@ -859,12 +882,10 @@ ev_sidebar_attachments_document_changed_cb (EvDocumentModel      *model,
 	gtk_list_store_clear (ev_attachbar->priv->model);
 
 	job = ev_job_attachments_new (document);
+	ev_attachbar->priv->job = job;
 	g_signal_connect (job, "finished",
 			  G_CALLBACK (job_finished_callback),
 			  ev_attachbar);
-	g_signal_connect (job, "cancelled",
-			  G_CALLBACK (g_object_unref),
-			  NULL);
 	/* The priority doesn't matter for this job */
 	ev_job_scheduler_push_job (job, EV_JOB_PRIORITY_NONE);
 }
