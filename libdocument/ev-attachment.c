@@ -38,8 +38,10 @@ enum
 typedef struct {
 	gchar                   *name;
 	gchar                   *description;
+G_GNUC_BEGIN_IGNORE_DEPRECATIONS
 	GTime                    mtime;
 	GTime                    ctime;
+G_GNUC_END_IGNORE_DEPRECATIONS
 	gsize                    size;
 	gchar                   *data;
 	gchar                   *mime_type;
@@ -212,6 +214,7 @@ ev_attachment_init (EvAttachment *attachment)
 	priv->tmp_file = NULL;
 }
 
+G_GNUC_BEGIN_IGNORE_DEPRECATIONS
 EvAttachment *
 ev_attachment_new (const gchar *name,
 		   const gchar *description,
@@ -233,6 +236,7 @@ ev_attachment_new (const gchar *name,
 
 	return attachment;
 }
+G_GNUC_END_IGNORE_DEPRECATIONS
 
 const gchar *
 ev_attachment_get_name (EvAttachment *attachment)
@@ -258,6 +262,7 @@ ev_attachment_get_description (EvAttachment *attachment)
 	return priv->description;
 }
 
+G_GNUC_BEGIN_IGNORE_DEPRECATIONS
 GTime
 ev_attachment_get_modification_date (EvAttachment *attachment)
 {
@@ -281,6 +286,7 @@ ev_attachment_get_creation_date (EvAttachment *attachment)
 
 	return priv->ctime;
 }
+G_GNUC_END_IGNORE_DEPRECATIONS
 
 const gchar *
 ev_attachment_get_mime_type (EvAttachment *attachment)

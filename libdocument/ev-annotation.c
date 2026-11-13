@@ -188,7 +188,9 @@ ev_annotation_set_property (GObject      *object,
 		ev_annotation_set_modified (annot, g_value_get_string (value));
 		break;
 	case PROP_ANNOT_COLOR:
+G_GNUC_BEGIN_IGNORE_DEPRECATIONS
 		ev_annotation_set_color (annot, g_value_get_pointer (value));
+G_GNUC_END_IGNORE_DEPRECATIONS
 		break;
         case PROP_ANNOT_RGBA:
                 ev_annotation_set_rgba (annot, g_value_get_boxed (value));
@@ -220,7 +222,9 @@ ev_annotation_get_property (GObject    *object,
 		g_value_set_string (value, ev_annotation_get_modified (annot));
 		break;
 	case PROP_ANNOT_COLOR:
+G_GNUC_BEGIN_IGNORE_DEPRECATIONS
                 ev_annotation_get_color (annot, &annot->color);
+G_GNUC_END_IGNORE_DEPRECATIONS
 		g_value_set_pointer (value, &annot->color);
 		break;
         case PROP_ANNOT_RGBA:

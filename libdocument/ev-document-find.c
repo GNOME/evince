@@ -74,7 +74,9 @@ ev_document_find_find_text_with_options (EvDocumentFind *document_find,
 	if (iface->find_text_with_options)
 		return iface->find_text_with_options (document_find, page, text, options);
 
+G_GNUC_BEGIN_IGNORE_DEPRECATIONS
 	return ev_document_find_find_text (document_find, page, text, options & EV_FIND_CASE_SENSITIVE);
+G_GNUC_END_IGNORE_DEPRECATIONS
 }
 
 /**
