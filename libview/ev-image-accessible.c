@@ -205,3 +205,9 @@ ev_image_accessible_new (EvPageAccessible *page,
 
 	return EV_IMAGE_ACCESSIBLE (atk_image);
 }
+
+const EvRectangle *
+ev_image_accessible_get_area (EvImageAccessible *accessible)
+{
+	return &accessible->priv->area;
+}

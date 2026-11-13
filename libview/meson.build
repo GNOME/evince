@@ -28,6 +28,7 @@ sources = files(
   'ev-job-scheduler.c',
   'ev-link-accessible.c',
   'ev-page-accessible.c',
+  'ev-structure-accessible.c',
   'ev-page-cache.c',
   'ev-pixbuf-cache.c',
   'ev-print-operation.c',

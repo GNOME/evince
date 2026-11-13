@@ -50,3 +50,4 @@ GType ev_image_accessible_get_type (void);
 EvImageAccessible *ev_image_accessible_new (EvPageAccessible *page,
 					    EvImage          *image,
 					    EvRectangle      *area);
+const EvRectangle *ev_image_accessible_get_area (EvImageAccessible *accessible);

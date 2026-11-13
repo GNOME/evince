@@ -28,6 +28,8 @@
 #include "ev-form-field-accessible.h"
 #include "ev-image-accessible.h"
 #include "ev-link-accessible.h"
+#include "ev-structure-accessible.h"
+#include "ev-document-structure.h"
 #include "ev-view-private.h"
 
 struct _EvPageAccessiblePrivate {
@@ -36,7 +38,14 @@ struct _EvPageAccessiblePrivate {
 	GHashTable       *links;
 	GPtrArray        *children;
 	gboolean          children_initialized;
+	gboolean          structure_requested;
 };
+
+typedef struct {
+	EvViewAccessible *view_accessible;
+	EvDocument       *document;
+	gint              page;
+} StructureData;
 
 
 enum {
@@ -97,6 +106,191 @@ compare_mappings (EvMapping *a, EvMapping *b)
 }
 
 static void
+structure_data_free (StructureData *data)
+{
+	if (data->view_accessible)
+		g_object_remove_weak_pointer (G_OBJECT (data->view_accessible),
+					      (gpointer *) &data->view_accessible);
+	g_object_unref (data->document);
+	g_free (data);
+}
+
+static void
+free_structure_elements (GList *elements)
+{
+	g_list_free_full (elements, g_object_unref);
+}
+
+static void
+load_structure_thread (GTask        *task,
+		       gpointer      source_object,
+		       gpointer      task_data,
+		       GCancellable *cancellable)
+{
+	StructureData *data = task_data;
+	EvDocumentStructure *document_structure = EV_DOCUMENT_STRUCTURE (data->document);
+	GList *elements = NULL;
+
+	ev_document_doc_mutex_lock ();
+	if (ev_document_structure_has_structure (document_structure)) {
+		EvPage *page = ev_document_get_page (data->document, data->page);
+
+		elements = ev_document_structure_get_page_elements (document_structure, page);
+		g_object_unref (page);
+	}
+	ev_document_doc_mutex_unlock ();
+
+	g_task_return_pointer (task, elements, (GDestroyNotify) free_structure_elements);
+}
+
+static void
+collect_figure_areas (GList  *elements,
+		      GArray *areas)
+{
+	GList *l;
+
+	for (l = elements; l; l = l->next) {
+		EvStructureElement *element = l->data;
+		EvRectangle area;
+
+		if (ev_structure_element_get_kind (element) == EV_STRUCTURE_ELEMENT_KIND_FIGURE &&
+		    ev_structure_element_get_area (element, &area))
+			g_array_append_val (areas, area);
+
+		collect_figure_areas (ev_structure_element_get_children (element), areas);
+	}
+}
+
+static gboolean
+areas_overlap (const EvRectangle *a,
+	       const EvRectangle *b)
+{
+	gdouble width, height, smaller;
+
+	width = MIN (a->x2, b->x2) - MAX (a->x1, b->x1);
+	height = MIN (a->y2, b->y2) - MAX (a->y1, b->y1);
+	if (width <= 0 || height <= 0)
+		return FALSE;
+
+	smaller = MIN ((a->x2 - a->x1) * (a->y2 - a->y1),
+		       (b->x2 - b->x1) * (b->y2 - b->y1));
+
+	return width * height >= smaller / 2;
+}
+
+/* Figures replace the images they describe, so remove those images */
+static void
+remove_images_described_by_figures (EvPageAccessible *self,
+				    GList            *elements)
+{
+	GArray *areas;
+	gint i;
+	guint j;
+
+	if (!self->priv->children)
+		return;
+
+	areas = g_array_new (FALSE, FALSE, sizeof (EvRectangle));
+	collect_figure_areas (elements, areas);
+
+	for (i = self->priv->children->len - 1; i >= 0 && areas->len > 0; i--) {
+		AtkObject *child = g_ptr_array_index (self->priv->children, i);
+		const EvRectangle *image_area;
+
+		if (!EV_IS_IMAGE_ACCESSIBLE (child))
+			continue;
+
+		image_area = ev_image_accessible_get_area (EV_IMAGE_ACCESSIBLE (child));
+		for (j = 0; j < areas->len; j++) {
+			if (!areas_overlap (image_area, &g_array_index (areas, EvRectangle, j)))
+				continue;
+
+			g_object_ref (child);
+			g_ptr_array_remove_index (self->priv->children, i);
+			g_signal_emit_by_name (self, "children-changed::remove", i, child);
+			atk_object_notify_state_change (child, ATK_STATE_DEFUNCT, TRUE);
+			g_object_unref (child);
+			break;
+		}
+	}
+
+	g_array_unref (areas);
+}
+
+static void
+structure_loaded_cb (GObject      *source_object,
+		     GAsyncResult *result,
+		     gpointer      user_data)
+{
+	EvPageAccessible *self = EV_PAGE_ACCESSIBLE (source_object);
+	StructureData *data = g_task_get_task_data (G_TASK (result));
+	GPtrArray *structure;
+	GList *elements;
+	EvView *view;
+	guint i;
+
+	elements = g_task_propagate_pointer (G_TASK (result), NULL);
+	if (!elements)
+		return;
+
+	/* The view accessible might be gone while the structure was loaded */
+	view = data->view_accessible ? ev_page_accessible_get_view (self) : NULL;
+	if (!view || view->document != data->document) {
+		free_structure_elements (elements);
+		return;
+	}
+
+	structure = g_ptr_array_new ();
+	ev_structure_accessible_build (self, ATK_OBJECT (self), elements, structure);
+	if (structure->len > 0) {
+		remove_images_described_by_figures (self, elements);
+
+		if (!self->priv->children)
+			self->priv->children = g_ptr_array_new_full (structure->len, (GDestroyNotify) g_object_unref);
+
+		for (i = 0; i < structure->len; i++) {
+			AtkObject *child = g_ptr_array_index (structure, i);
+
+			g_ptr_array_insert (self->priv->children, i, child);
+			g_signal_emit_by_name (self, "children-changed::add", i, child);
+		}
+	}
+
+	g_ptr_array_unref (structure);
+	free_structure_elements (elements);
+}
+
+static void
+ev_page_accessible_request_structure (EvPageAccessible *self)
+{
+	EvView *view;
+	StructureData *data;
+	GTask *task;
+
+	if (self->priv->structure_requested)
+		return;
+
+	view = ev_page_accessible_get_view (self);
+	if (!view || !EV_IS_DOCUMENT_STRUCTURE (view->document))
+		return;
+
+	self->priv->structure_requested = TRUE;
+
+	data = g_new (StructureData, 1);
+	data->view_accessible = self->priv->view_accessible;
+	g_object_add_weak_pointer (G_OBJECT (data->view_accessible),
+				   (gpointer *) &data->view_accessible);
+	data->document = g_object_ref (view->document);
+	data->page = self->priv->page;
+
+	task = g_task_new (self, NULL, structure_loaded_cb, NULL);
+	g_task_set_source_tag (task, ev_page_accessible_request_structure);
+	g_task_set_task_data (task, data, (GDestroyNotify) structure_data_free);
+	g_task_run_in_thread (task, load_structure_thread);
+	g_object_unref (task);
+}
+
+static void
 ev_page_accessible_initialize_children (EvPageAccessible *self)
 {
 	EvView *view;
@@ -115,6 +309,7 @@ ev_page_accessible_initialize_children (EvPageAccessible *self)
 		return;
 
 	self->priv->children_initialized = TRUE;
+	ev_page_accessible_request_structure (self);
 
 	links = ev_page_cache_get_link_mapping (view->page_cache, self->priv->page);
 	images = ev_page_cache_get_image_mapping (view->page_cache, self->priv->page);
@@ -166,7 +361,10 @@ clear_children (EvPageAccessible *self)
 
 	for (i = 0; i < self->priv->children->len; i++) {
 		child = g_ptr_array_index (self->priv->children, i);
-		atk_object_notify_state_change (child, ATK_STATE_DEFUNCT, TRUE);
+		if (EV_IS_STRUCTURE_ACCESSIBLE (child))
+			ev_structure_accessible_set_defunct (EV_STRUCTURE_ACCESSIBLE (child));
+		else
+			atk_object_notify_state_change (child, ATK_STATE_DEFUNCT, TRUE);
 	}
 
 	g_clear_pointer (&self->priv->children, g_ptr_array_unref);
@@ -354,7 +552,8 @@ ev_page_accessible_ref_child (AtkObject *accessible,
 
        self = EV_PAGE_ACCESSIBLE (accessible);
 
-       g_return_val_if_fail (i >= 0 && i < ev_page_accessible_get_n_children (accessible), NULL);
+       if (!self->priv->children || i < 0 || i >= self->priv->children->len)
+               return NULL;
 
        return g_object_ref (g_ptr_array_index (self->priv->children, i));
 }
