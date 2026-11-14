@@ -33,7 +33,10 @@ libdocument_tests = {
 }
 
 if enable_pdf
-  libdocument_tests += {'test-ev-document': []}
+  libdocument_tests += {
+    'test-ev-document': [],
+    'test-ev-pdf': test_backend_cflags,
+  }
 endif
 
 foreach name, cflags: libdocument_tests

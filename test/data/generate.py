@@ -372,10 +372,96 @@ def make_features_pdf():
     w.write(out('test-features.pdf'), catalog)
 
 
+def make_more_pdf():
+    w = PDFWriter()
+    catalog = w.reserve()
+    pages = w.reserve()
+    page1 = w.reserve()
+    page2 = w.reserve()
+    font = w.add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica '
+                 '/Encoding /WinAnsiEncoding >>')
+    # 2x2 pixels: red, green / blue, white
+    image = w.stream('/Type /XObject /Subtype /Image /Width 2 /Height 2 '
+                     '/ColorSpace /DeviceRGB /BitsPerComponent 8',
+                     b'\xff\x00\x00\x00\xff\x00\x00\x00\xff\xff\xff\xff')
+    ocg_on = w.add('<< /Type /OCG /Name (Visible layer) >>')
+    ocg_off = w.add('<< /Type /OCG /Name (Hidden layer) >>')
+
+    content1 = w.stream('', 'BT /F1 12 Tf 20 270 Td (Fonts and forms) Tj ET\n'
+                            'q 50 0 0 50 130 200 cm /Im1 Do Q\n'
+                            '/OC /OC1 BDC 0 0 1 rg 20 20 40 40 re f EMC\n'
+                            '/OC /OC2 BDC 1 0 0 rg 80 20 40 40 re f EMC')
+    content2 = w.stream('', 'BT /F1 12 Tf 20 100 Td (Second page) Tj ET')
+
+    def field(body):
+        return w.add('<< /Type /Annot /Subtype /Widget /F 4 /P %d 0 R '
+                     '/DA (/F1 10 Tf 0 g) %s >>' % (page1, body))
+
+    fields = [
+        # Editable combo box
+        field('/FT /Ch /Ff 393216 /T (colour) /Opt [(Red) (Green) (Blue)] '
+              '/V (Green) /Rect [20 230 100 245]'),
+        # Multiple selection list box
+        field('/FT /Ch /Ff 2097152 /T (fruits) '
+              '/Opt [(Apple) (Banana) (Cherry)] /V [(Apple) (Cherry)] '
+              '/I [0 2] /Rect [110 200 180 245]'),
+        # Multi-line text field with a maximum length and a tooltip
+        field('/FT /Tx /Ff 4096 /T (comment) /TU (Comment field) '
+              '/MaxLen 40 /V (Hello) /Rect [20 170 100 190]'),
+        field('/FT /Tx /Ff 8192 /T (secret) /Rect [20 150 100 165]'),
+        field('/FT /Tx /Ff 1 /T (fixed) /V (Fixed) /Rect [20 130 100 145]'),
+        # Push button that resets the comment field
+        field('/FT /Btn /Ff 65536 /T (reset) /Rect [110 150 180 165] '
+              '/A << /S /ResetForm /Fields [(comment)] /Flags 0 >>'),
+    ]
+
+    def link(rect, action):
+        return w.add('<< /Type /Annot /Subtype /Link /Border [0 0 0] '
+                     '/Rect [%s] %s >>' % (rect, action))
+
+    links = [
+        link('20 100 60 110', '/A << /S /URI /URI (https://www.gnome.org/) >>'),
+        link('70 100 110 110', '/A << /S /Launch /F (run.sh) >>'),
+        link('120 100 160 110', '/A << /S /Named /N /NextPage >>'),
+        link('20 85 60 95', '/A << /S /GoToR /F (other.pdf) /D [0 /Fit] >>'),
+        link('70 85 110 95', '/Dest [%d 0 R /XYZ 10 150 2]' % page2),
+        link('120 85 160 95', '/Dest [%d 0 R /FitH 100]' % page2),
+        link('20 70 60 80', '/Dest [%d 0 R /FitR 10 20 110 120]' % page2),
+        link('70 70 110 80', '/A << /S /SetOCGState /State [/Toggle %d 0 R] >>'
+             % ocg_off),
+        link('120 70 160 80', '/Dest [%d 0 R /FitV 30]' % page1),
+    ]
+
+    annots = ' '.join('%d 0 R' % n for n in fields + links)
+    w.set(page1, '<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %d %d] '
+                 '/Resources << /Font << /F1 %d 0 R >> '
+                 '/XObject << /Im1 %d 0 R >> '
+                 '/Properties << /OC1 %d 0 R /OC2 %d 0 R >> >> '
+                 '/Contents %d 0 R /Annots [%s] /Dur 3 '
+                 '/Trans << /Type /Trans /S /Wipe /D 1.5 /Di 90 >> >>'
+                 % (pages, WIDTH, HEIGHT, font, image, ocg_on, ocg_off,
+                    content1, annots))
+    w.set(page2, '<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %d %d] '
+                 '/Resources << /Font << /F1 %d 0 R >> >> /Contents %d 0 R '
+                 '/Trans << /Type /Trans /S /Split /Dm /V /M /O /D 2 >> >>'
+                 % (pages, HEIGHT, WIDTH, font, content2))
+    w.set(pages, '<< /Type /Pages /Kids [%d 0 R %d 0 R] /Count 2 >>'
+          % (page1, page2))
+    w.set(catalog, '<< /Type /Catalog /Pages %d 0 R '
+                   '/OCProperties << /OCGs [%d 0 R %d 0 R] '
+                   '/D << /Order [%d 0 R %d 0 R] /OFF [%d 0 R] >> >> '
+                   '/AcroForm << /Fields [%s] /DR << /Font << /F1 %d 0 R >> >> '
+                   '/DA (/F1 10 Tf 0 g) >> >>'
+                   % (pages, ocg_on, ocg_off, ocg_on, ocg_off, ocg_off,
+                      ' '.join('%d 0 R' % n for n in fields), font))
+    w.write(out('test-more.pdf'), catalog)
+
+
 def main():
     make_pdf()
     make_password_pdf()
     make_features_pdf()
+    make_more_pdf()
     make_ps()
     make_tiff()
     make_cbz()

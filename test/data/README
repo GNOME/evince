@@ -46,3 +46,18 @@ test-features.pdf
 	One page with a text annotation, a square annotation, a text field
 	("name" = "Evince"), a check box ("agree", checked) and an attached
 	file (hello.txt).
+
+test-more.pdf
+	Two pages, the first of 200x300 points and the second of 300x200
+	points (so page sizes are not uniform), using the non-embedded
+	Helvetica font.  Page one has a 2x2 pixel image (red, green, blue,
+	white) drawn at (130, 50)-(180, 100) from the top left, two optional
+	content groups ("Visible layer" with a blue square at (20, 240) and
+	"Hidden layer", off by default, with a red square at (80, 240)), form
+	fields (an editable combo box "colour", a multiple selection list
+	box "fruits", a multi-line text field "comment" with a maximum
+	length and a tooltip, a password field "secret", a read-only field
+	"fixed" and a push button that resets "comment"), links of every
+	kind (URI, Launch, Named, GoToR, GoTo with XYZ, FitH, FitR and FitV
+	destinations, and SetOCGState) and a 3 second Wipe transition.  Page
+	two has a Split transition.
