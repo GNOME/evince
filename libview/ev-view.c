@@ -2235,7 +2235,7 @@ handle_cursor_over_link (EvView *view, EvLink *link, gint x, gint y)
 	GtkWidget       *popover, *spinner;
 	GdkEvent        *event;
 	cairo_surface_t *page_surface = NULL;
-	guint            link_dest_page;
+	gint             link_dest_page;
 	EvPoint          link_dest_doc;
 	GdkPoint         link_dest_view;
 	gint             device_scale = 1;
@@ -2271,6 +2271,18 @@ handle_cursor_over_link (EvView *view, EvLink *link, gint x, gint y)
 	if (type == EV_LINK_DEST_TYPE_NAMED) {
 		dest = ev_document_links_find_link_dest (EV_DOCUMENT_LINKS (view->document),
 							 ev_link_dest_get_named_dest (dest));
+		if (!dest)
+			return;
+	}
+
+	/* Named destinations that cannot be resolved and page labels
+	 * have no valid page */
+	link_dest_page = ev_link_dest_get_page (dest);
+	if (link_dest_page < 0 ||
+	    link_dest_page >= ev_document_get_n_pages (view->document)) {
+		if (type == EV_LINK_DEST_TYPE_NAMED)
+			g_object_unref (dest);
+		return;
 	}
 
 	ev_view_link_preview_popover_cleanup (view);
@@ -2290,7 +2302,6 @@ handle_cursor_over_link (EvView *view, EvLink *link, gint x, gint y)
 	gtk_widget_show (spinner);
 
 	/* Start thumbnailing job async */
-	link_dest_page = ev_link_dest_get_page (dest);
 #ifdef HAVE_HIDPI_SUPPORT
 	device_scale = gtk_widget_get_scale_factor (GTK_WIDGET (view));
 #endif

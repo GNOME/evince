@@ -572,11 +572,35 @@ def make_links_xps():
                        % (WIDTH, HEIGHT, '\n'.join(paths)))
 
 
+def make_bad_links_pdf():
+    w = PDFWriter()
+    catalog = w.reserve()
+    pages = w.reserve()
+    page = w.reserve()
+    content = w.stream('', '')
+    # A named destination that does not exist
+    missing = w.add('<< /Type /Annot /Subtype /Link /Rect [0 0 100 %d] '
+                    '/Border [0 0 0] /Dest (missing) >>' % HEIGHT)
+    # An explicit destination to an object that is not a page
+    not_page = w.add('<< /Type /Annot /Subtype /Link /Rect [100 0 %d %d] '
+                     '/Border [0 0 0] /Dest [%d 0 R /XYZ 0 0 0] >>'
+                     % (WIDTH, HEIGHT, content))
+    w.set(page, '<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %d %d] '
+                '/Contents %d 0 R /Annots [%d 0 R %d 0 R] >>'
+                % (pages, WIDTH, HEIGHT, content, missing, not_page))
+    w.set(pages, '<< /Type /Pages /Kids [%d 0 R] /Count 1 >>' % page)
+    w.set(catalog, '<< /Type /Catalog /Pages %d 0 R '
+                   '/Names << /Dests << /Names [(present) [%d 0 R /Fit]] >> >> '
+                   '>>' % (pages, page))
+    w.write(out('test-bad-links.pdf'), catalog)
+
+
 def main():
     make_pdf()
     make_password_pdf()
     make_features_pdf()
     make_more_pdf()
+    make_bad_links_pdf()
     make_ps()
     make_tiff()
     make_cbz()

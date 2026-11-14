@@ -1454,6 +1454,68 @@ test_view_focus_document_changed (void)
 	g_log_set_always_fatal (fatal_mask);
 }
 
+static void
+motion_at (GtkWidget *view,
+	   gdouble    x,
+	   gdouble    y)
+{
+	GdkEvent *event;
+	GdkSeat  *seat;
+
+	seat = gdk_display_get_default_seat (gtk_widget_get_display (view));
+	event = gdk_event_new (GDK_MOTION_NOTIFY);
+	event->motion.window = g_object_ref (gtk_widget_get_window (view));
+	event->motion.time = GDK_CURRENT_TIME;
+	event->motion.x = x;
+	event->motion.y = y;
+	gdk_event_set_device (event, gdk_seat_get_pointer (seat));
+	gtk_main_do_event (event);
+	gdk_event_free (event);
+}
+
+/* Issue #2124: the link preview read the page offsets of page -1 for links
+ * whose destination has no valid page.
+ */
+static void
+test_view_link_preview_invalid_dest (void)
+{
+	EvDocument *document;
+	EvDocumentModel *model;
+	GtkWidget *window;
+	GtkWidget *view;
+	GdkRectangle page_area;
+	GtkBorder border;
+
+	if (!gtk_init_check (NULL, NULL)) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+#if EV_TEST_HAVE_PDF
+	document = ev_test_load_document_or_fail ("test-bad-links.pdf");
+#else
+	g_test_skip ("PDF backend not built");
+	return;
+#endif
+
+	model = ev_document_model_new_with_document (document);
+	ev_document_model_set_sizing_mode (model, EV_SIZING_FREE);
+	ev_document_model_set_scale (model, 1.0);
+	window = create_view_window (model, &view);
+	g_assert_true (wait_for_page_accessible (view));
+
+	g_assert_true (ev_view_get_page_extents (EV_VIEW (view), 0, &page_area, &border));
+
+	/* Named destination that does not exist */
+	motion_at (view, page_area.x + border.left + 50, page_area.y + border.top + 150);
+	/* Explicit destination to an object that is not a page */
+	motion_at (view, page_area.x + border.left + 150, page_area.y + border.top + 150);
+
+	gtk_widget_destroy (window);
+	g_object_unref (model);
+	g_object_unref (document);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -1499,6 +1561,8 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/print-operation/properties", test_print_operation);
 	g_test_add_func ("/libview/view/focus-document-changed",
 			 test_view_focus_document_changed);
+	g_test_add_func ("/libview/view/link-preview-invalid-dest",
+			 test_view_link_preview_invalid_dest);
 
 	result = g_test_run ();
 

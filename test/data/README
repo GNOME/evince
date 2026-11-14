@@ -90,3 +90,8 @@ test-links.xps
 	(20, 60)-(80, 80); page two has the anchor "second", a grey square
 	at (50, 100)-(150, 200), and a link to the document itself, without
 	an anchor, at (20, 250)-(80, 270).
+
+test-bad-links.pdf
+	One page with two links whose destination has no valid page: a
+	named destination that does not exist and an explicit destination
+	to an object that is not a page.
