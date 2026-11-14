@@ -3328,8 +3328,11 @@ ev_view_remove_window_child_for_annot (EvView       *view,
 		}
 		wannot = ev_annotation_window_get_annotation (EV_ANNOTATION_WINDOW (child->window));
 		if (ev_annotation_equal (wannot, annot)) {
+			if (view->window_child_focus == child)
+				view->window_child_focus = NULL;
 			gtk_widget_destroy (child->window);
 			view->window_children = g_list_delete_link (view->window_children, children);
+			g_free (child);
 			break;
 		}
 		children = children->next;
