@@ -595,12 +595,35 @@ def make_bad_links_pdf():
     w.write(out('test-bad-links.pdf'), catalog)
 
 
+def make_bad_xmp_pdf():
+    w = PDFWriter()
+    catalog = w.reserve()
+    pages = w.reserve()
+    page = w.reserve()
+    content = w.stream('', '')
+    # The value of pdf:Producer is not quoted, as in issue #2126
+    xmp = ("<?xpacket begin='' id='W5M0MpCehiHzreSzNTczkc9d'?>\n"
+           "<x:xmpmeta xmlns:x='adobe:ns:meta/'>\n"
+           "<rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>\n"
+           "<rdf:Description rdf:about='' "
+           "xmlns:pdf='http://ns.adobe.com/pdf/1.3/' pdf:Producer=Evince/>\n"
+           "</rdf:RDF>\n</x:xmpmeta>\n<?xpacket end='r'?>")
+    metadata = w.stream('/Type /Metadata /Subtype /XML', xmp)
+    w.set(page, '<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %d %d] '
+                '/Contents %d 0 R >>' % (pages, WIDTH, HEIGHT, content))
+    w.set(pages, '<< /Type /Pages /Kids [%d 0 R] /Count 1 >>' % page)
+    w.set(catalog, '<< /Type /Catalog /Pages %d 0 R /Metadata %d 0 R >>'
+                   % (pages, metadata))
+    w.write(out('test-bad-xmp.pdf'), catalog)
+
+
 def main():
     make_pdf()
     make_password_pdf()
     make_features_pdf()
     make_more_pdf()
     make_bad_links_pdf()
+    make_bad_xmp_pdf()
     make_ps()
     make_tiff()
     make_cbz()

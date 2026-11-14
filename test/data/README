@@ -95,3 +95,7 @@ test-bad-links.pdf
 	One page with two links whose destination has no valid page: a
 	named destination that does not exist and an explicit destination
 	to an object that is not a page.
+
+test-bad-xmp.pdf
+	One empty page and XMP metadata that is not well-formed XML (an
+	attribute value without quotes).

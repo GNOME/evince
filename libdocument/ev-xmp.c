@@ -407,7 +407,10 @@ ev_xmp_parse (const char    *metadata,
         GDateTime         *metadata_datetime = NULL;
         GDateTime         *datetime;
 
-        doc = xmlParseMemory (metadata, size);
+        /* The metadata comes from the document: do not print parser
+         * errors of malformed metadata, nor access the network */
+        doc = xmlReadMemory (metadata, size, NULL, NULL,
+                             XML_PARSE_NOERROR | XML_PARSE_NOWARNING | XML_PARSE_NONET);
         if (doc == NULL)
                 return FALSE; /* invalid xml metadata */
 

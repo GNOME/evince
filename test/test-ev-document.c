@@ -784,6 +784,26 @@ test_forms (void)
 	g_object_unref (document);
 }
 
+/* Issue #2126: libxml2 printed parser errors for malformed XMP metadata */
+static void
+test_bad_xmp (void)
+{
+	if (g_test_subprocess ()) {
+		EvDocument *document;
+		const EvDocumentInfo *info;
+
+		document = ev_test_load_document_or_fail ("test-bad-xmp.pdf");
+		info = ev_document_get_info (document);
+		g_assert_nonnull (info);
+		g_object_unref (document);
+		return;
+	}
+
+	g_test_trap_subprocess (NULL, 0, 0);
+	g_test_trap_assert_passed ();
+	g_test_trap_assert_stderr_unmatched ("*parser error*");
+}
+
 static void
 test_missing_file (void)
 {
@@ -821,6 +841,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libdocument/pdf/password-stream", test_password_stream);
 	g_test_add_func ("/libdocument/pdf/info", test_info);
 	g_test_add_func ("/libdocument/info-copy", test_info_copy);
+	g_test_add_func ("/libdocument/pdf/bad-xmp", test_bad_xmp);
 	g_test_add_func ("/libdocument/pdf/find", test_find);
 	g_test_add_func ("/libdocument/find/fallback", test_find_fallback);
 	g_test_add_func ("/libdocument/pdf/outline", test_outline);
