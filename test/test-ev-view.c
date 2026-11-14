@@ -1334,6 +1334,126 @@ test_print_operation (void)
 	g_object_unref (document);
 }
 
+static gboolean
+timeout_cb (gpointer user_data)
+{
+	gboolean *timed_out = user_data;
+
+	*timed_out = TRUE;
+
+	return G_SOURCE_REMOVE;
+}
+
+static GtkWidget *
+create_view_window (EvDocumentModel *model,
+		    GtkWidget      **view)
+{
+	GtkWidget *window;
+	GtkWidget *scrolled_window;
+
+	window = gtk_window_new (GTK_WINDOW_TOPLEVEL);
+	gtk_window_set_default_size (GTK_WINDOW (window), 600, 800);
+	scrolled_window = gtk_scrolled_window_new (NULL, NULL);
+	*view = ev_view_new ();
+	ev_view_set_model (EV_VIEW (*view), model);
+	gtk_container_add (GTK_CONTAINER (scrolled_window), *view);
+	gtk_container_add (GTK_CONTAINER (window), scrolled_window);
+	gtk_widget_show_all (window);
+
+	return window;
+}
+
+/* The accessible of the page has children once the page data is loaded */
+static gboolean
+wait_for_page_accessible (GtkWidget *view)
+{
+	AtkObject *page;
+	gboolean   timed_out = FALSE;
+	guint      timeout_id;
+
+	page = atk_object_ref_accessible_child (gtk_widget_get_accessible (view), 0);
+	timeout_id = g_timeout_add_seconds (10, timeout_cb, &timed_out);
+	while (!timed_out) {
+		if (atk_object_get_n_accessible_children (page) > 0) {
+			g_source_remove (timeout_id);
+			break;
+		}
+		g_main_context_iteration (NULL, TRUE);
+	}
+	g_object_unref (page);
+
+	return !timed_out;
+}
+
+/* The form fields of the page are loaded in a thread, so keep trying */
+static gboolean
+focus_next_form_field (GtkWidget *view)
+{
+	gboolean timed_out = FALSE;
+	guint    timeout_id;
+
+	timeout_id = g_timeout_add_seconds (10, timeout_cb, &timed_out);
+	while (!timed_out) {
+		if (gtk_widget_child_focus (view, GTK_DIR_TAB_FORWARD)) {
+			g_source_remove (timeout_id);
+			return TRUE;
+		}
+		g_main_context_iteration (NULL, TRUE);
+	}
+
+	return FALSE;
+}
+
+/* Issues #2124, #2128 and #1948: after the document changed (e.g. on
+ * reload), the view and its accessible kept pointers to the focused element
+ * of the previous document.
+ */
+static void
+test_view_focus_document_changed (void)
+{
+	EvDocument *document;
+	EvDocument *other;
+	EvDocumentModel *model;
+	GtkWidget *window;
+	GtkWidget *view;
+	GLogLevelFlags fatal_mask;
+
+	if (!gtk_init_check (NULL, NULL)) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+#if EV_TEST_HAVE_PDF
+	document = ev_test_load_document_or_fail ("test-features.pdf");
+	other = ev_test_load_document_or_fail ("test-features.pdf");
+#else
+	g_test_skip ("PDF backend not built");
+	return;
+#endif
+
+	/* The square annotation of test-features.pdf is not implemented */
+	fatal_mask = g_log_set_always_fatal (G_LOG_FATAL_MASK | G_LOG_LEVEL_CRITICAL);
+
+	model = ev_document_model_new_with_document (document);
+	window = create_view_window (model, &view);
+	g_assert_true (wait_for_page_accessible (view));
+	g_assert_true (focus_next_form_field (view));
+
+	ev_document_model_set_document (model, other);
+
+	/* Activating uses the focused element of the view, and moving the
+	 * focus the one of the accessible */
+	g_signal_emit_by_name (view, "activate");
+	g_assert_true (focus_next_form_field (view));
+
+	gtk_widget_destroy (window);
+	g_object_unref (model);
+	g_object_unref (other);
+	g_object_unref (document);
+
+	g_log_set_always_fatal (fatal_mask);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -1377,6 +1497,8 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/view/caret", test_view_caret);
 	g_test_add_func ("/libview/view/misc", test_view_misc);
 	g_test_add_func ("/libview/print-operation/properties", test_print_operation);
+	g_test_add_func ("/libview/view/focus-document-changed",
+			 test_view_focus_document_changed);
 
 	result = g_test_run ();
 
