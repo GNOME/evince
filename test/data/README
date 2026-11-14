@@ -61,3 +61,32 @@ test-more.pdf
 	kind (URI, Launch, Named, GoToR, GoTo with XYZ, FitH, FitR and FitV
 	destinations, and SetOCGState) and a 3 second Wipe transition.  Page
 	two has a Split transition.
+
+test-links.djvu
+	shapes.djvu with hyperlinks and an outline added with djvused.  Page
+	one links "#+1" at (40, 400)-(140, 440) pixels from the bottom left,
+	https://www.gnome.org/ at (240, 400)-(340, 440) and the page label
+	"#2" with a polygon around (40, 100)-(140, 160); page two links
+	"#-1".  The outline has "Chapter 1" (#1), "Chapter 2" (#2) with a
+	child "Section" (#+1), and "No link" without a destination.
+
+shapes-aniso.tiff
+	Page one of shapes.tiff scaled to 200x150 pixels and stored at 72x36
+	dpi, so it is shown as a 200x300 page.
+
+test-order.cbz, test-order.cbt
+	The same entries as a ZIP and a tar archive, in this order:
+	img/p10.png (blue), img/p2.png (green), img/._p4.png (an AppleDouble
+	file), readme.txt, img/p1.png (red) and img/p3.PNG (grey, 40x60).
+	Other pages are 20x30 pixels.  The natural order of the pages is
+	p1, p2, p3, p10.
+
+test-no-pages.cbz
+	A ZIP archive with only readme.txt.
+
+test-links.xps
+	Two 200x300 pages.  Page one has a link to https://www.gnome.org/
+	at (20, 20)-(80, 40) and a link to the anchor "second" at
+	(20, 60)-(80, 80); page two has the anchor "second", a grey square
+	at (50, 100)-(150, 200), and a link to the document itself, without
+	an anchor, at (20, 250)-(80, 270).

@@ -8,7 +8,7 @@
 #   python3 test/data/generate.py
 #
 # Requirements: pycairo, Pillow, qpdf, DjVuLibre (c44, djvm, djvused),
-# TeX (tex) and Python's zipfile module.
+# TeX (tex) and Python's zipfile and tarfile modules.
 #
 # Every "shapes" document has the same first page, of 200x300 points:
 # a white background with a red square at the top left, a green square
@@ -19,6 +19,7 @@ import io
 import os
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import zipfile
 
@@ -457,6 +458,120 @@ def make_more_pdf():
     w.write(out('test-more.pdf'), catalog)
 
 
+DJVU_PAGE_ANT = [
+    # Pages are 400x600 pixels at 144 dpi; areas are (x y width height)
+    # from the bottom left
+    '(maparea "#+1" "Next page" (rect 40 400 100 40))\n'
+    '(maparea "https://www.gnome.org/" "GNOME" (rect 240 400 100 40))\n'
+    '(maparea "#2" "Page labelled 2" (poly 40 100 140 100 140 160 40 160))\n',
+    '(maparea "#-1" "Previous page" (rect 40 400 100 40))\n',
+]
+
+DJVU_OUTLINE = ('(bookmarks ("Chapter 1" "#1") '
+                '("Chapter 2" "#2" ("Section" "#+1")) ("No link" ""))\n')
+
+
+def make_links_djvu():
+    tmp = tempfile.mkdtemp()
+    try:
+        target = out('test-links.djvu')
+        shutil.copy(out('shapes.djvu'), target)
+        script = []
+        for index, ant in enumerate(DJVU_PAGE_ANT):
+            name = os.path.join(tmp, 'ant%d.txt' % index)
+            with open(name, 'w') as f:
+                f.write(ant)
+            script.append('select %d; set-ant %s' % (index + 1, name))
+        outline = os.path.join(tmp, 'outline.txt')
+        with open(outline, 'w') as f:
+            f.write(DJVU_OUTLINE)
+        script.append('select; set-outline %s' % outline)
+        subprocess.run(['djvused', target, '-e', '; '.join(script), '-s'],
+                       check=True)
+    finally:
+        shutil.rmtree(tmp)
+
+
+def make_aniso_tiff():
+    # Half the vertical resolution: 200x150 pixels at 72x36 dpi are
+    # shown as a 200x300 page
+    page = pil_page(0).resize((WIDTH, HEIGHT // 2), Image.NEAREST)
+    page.save(out('shapes-aniso.tiff'), compression='tiff_adobe_deflate',
+              dpi=(72, 36))
+
+
+def solid_png(colour, size=(20, 30)):
+    buf = io.BytesIO()
+    Image.new('RGB', size, colour).convert('P', palette=Image.ADAPTIVE,
+                                           colors=2).save(buf, 'PNG')
+    return buf.getvalue()
+
+
+def make_comics():
+    # Pages in natural order: p1 (red), p2 (green), p3 (grey, upper-case
+    # extension, larger) and p10 (blue).  AppleDouble files and other
+    # files are ignored.
+    entries = [
+        ('img/p10.png', solid_png(BLUE)),
+        ('img/p2.png', solid_png(GREEN)),
+        ('img/._p4.png', b'AppleDouble'),
+        ('readme.txt', b'Not a page\n'),
+        ('img/p1.png', solid_png(RED)),
+        ('img/p3.PNG', solid_png(GREY, (40, 60))),
+    ]
+    with zipfile.ZipFile(out('test-order.cbz'), 'w', zipfile.ZIP_STORED) as z:
+        for name, data in entries:
+            info = zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0))
+            z.writestr(info, data)
+
+    with tarfile.open(out('test-order.cbt'), 'w', format=tarfile.USTAR_FORMAT) as t:
+        for name, data in entries:
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            info.mtime = 1767225600
+            t.addfile(info, io.BytesIO(data))
+
+    with zipfile.ZipFile(out('test-no-pages.cbz'), 'w', zipfile.ZIP_STORED) as z:
+        info = zipfile.ZipInfo('readme.txt', (2026, 1, 1, 0, 0, 0))
+        z.writestr(info, b'Not a page\n')
+
+
+XPS_LINKS_FDOC = """<?xml version="1.0" encoding="UTF-8"?>
+<FixedDocument xmlns="http://schemas.microsoft.com/xps/2005/06">
+<PageContent Source="/Documents/1/Pages/1.fpage"/>
+<PageContent Source="/Documents/1/Pages/2.fpage">
+<PageContent.LinkTargets><LinkTarget Name="second"/></PageContent.LinkTargets>
+</PageContent>
+</FixedDocument>"""
+
+
+def make_links_xps():
+    def link(box, uri):
+        x0, y0, x1, y1 = box
+        return ('<Path Fill="#FF000000" FixedPage.NavigateUri="%s" '
+                'Data="M %d,%d L %d,%d %d,%d %d,%d Z"/>'
+                % (uri, x0, y0, x1, y0, x1, y1, x0, y1))
+
+    pages = [
+        [link((20, 20, 80, 40), 'https://www.gnome.org/'),
+         link((20, 60, 80, 80), '/Documents/1/Pages/2.fpage#second')],
+        ['<Path Name="second" Fill="#FF808080" '
+         'Data="M 50,100 L 150,100 150,200 50,200 Z"/>',
+         link((20, 250, 80, 270), '/Documents/1/FixedDoc.fdoc')],
+    ]
+    with zipfile.ZipFile(out('test-links.xps'), 'w', zipfile.ZIP_DEFLATED) as z:
+        z.writestr('[Content_Types].xml', XPS_CONTENT_TYPES)
+        z.writestr('_rels/.rels', XPS_RELS)
+        z.writestr('FixedDocSeq.fdseq', XPS_FDSEQ)
+        z.writestr('Documents/1/FixedDoc.fdoc', XPS_LINKS_FDOC)
+        for index, paths in enumerate(pages):
+            z.writestr('Documents/1/Pages/%d.fpage' % (index + 1),
+                       '<?xml version="1.0" encoding="UTF-8"?>\n'
+                       '<FixedPage xmlns="http://schemas.microsoft.com/xps/2005/06" '
+                       'Width="%d" Height="%d" xml:lang="en">\n%s\n</FixedPage>'
+                       % (WIDTH, HEIGHT, '\n'.join(paths)))
+
+
 def main():
     make_pdf()
     make_password_pdf()
@@ -468,6 +583,10 @@ def main():
     make_djvu()
     make_dvi()
     make_xps()
+    make_links_djvu()
+    make_aniso_tiff()
+    make_comics()
+    make_links_xps()
 
 
 if __name__ == '__main__':

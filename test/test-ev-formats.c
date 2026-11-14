@@ -1,0 +1,694 @@
+/*
+ * Copyright (C) 2026 Germán Poo-Caamaño <gpoo@gnome.org>
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2, or (at your option)
+ * any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
+ */
+
+/* Behaviour specific to each backend, see data/README for the documents */
+
+#include <string.h>
+#include <unistd.h>
+#include <glib/gstdio.h>
+
+#include "ev-test-utils.h"
+
+#define RED   0xff0000
+#define GREEN 0x00ff00
+#define BLUE  0x0000ff
+#define GREY  0x808080
+#define WHITE 0xffffff
+
+static gboolean
+skip_unless (gboolean     built,
+	     const gchar *backend)
+{
+	if (!built)
+		g_test_skip_printf ("%s backend not built", backend);
+
+	return built;
+}
+
+static gchar *
+tmp_filename (const gchar *template)
+{
+	g_autoptr(GError) error = NULL;
+	gchar *filename = NULL;
+	gint fd;
+
+	fd = g_file_open_tmp (template, &filename, &error);
+	g_assert_no_error (error);
+	close (fd);
+
+	return filename;
+}
+
+static void
+export_pages (EvDocument           *document,
+	      EvFileExporterFormat  format,
+	      const gchar          *filename)
+{
+	EvFileExporter *exporter = EV_FILE_EXPORTER (document);
+	EvFileExporterContext fc = { format, filename, 0,
+				     ev_document_get_n_pages (document) - 1,
+				     200, 300, FALSE, 1 };
+	gint i;
+
+	ev_document_doc_mutex_lock ();
+	ev_file_exporter_begin (exporter, &fc);
+	for (i = fc.first_page; i <= fc.last_page; i++) {
+		EvPage *page = ev_document_get_page (document, i);
+		EvRenderContext *rc = ev_render_context_new (page, 0, 1.0);
+
+		ev_file_exporter_begin_page (exporter);
+		ev_file_exporter_do_page (exporter, rc);
+		ev_file_exporter_end_page (exporter);
+
+		g_object_unref (rc);
+		g_object_unref (page);
+	}
+	ev_file_exporter_end (exporter);
+	ev_document_doc_mutex_unlock ();
+}
+
+/* Exports @filename to PostScript and loads the result with the PS backend */
+static void
+assert_exports_to_ps (const gchar *filename,
+		      gint         n_pages)
+{
+	EvDocument *document = ev_test_load_document_or_fail (filename);
+	g_autofree gchar *output = tmp_filename ("test-ev-formats-XXXXXX.ps");
+	g_autofree gchar *uri = g_filename_to_uri (output, NULL, NULL);
+	g_autoptr(GError) error = NULL;
+	EvFileExporterCapabilities caps;
+	EvDocument *exported;
+
+	g_assert_true (EV_IS_FILE_EXPORTER (document));
+	caps = ev_file_exporter_get_capabilities (EV_FILE_EXPORTER (document));
+	g_assert_true (caps & EV_FILE_EXPORTER_CAN_GENERATE_PS);
+
+	export_pages (document, EV_FILE_FORMAT_PS, output);
+	g_object_unref (document);
+
+	exported = ev_document_factory_get_document (uri, &error);
+	g_assert_no_error (error);
+	g_assert_cmpint (ev_document_get_n_pages (exported), ==, n_pages);
+	g_object_unref (exported);
+	g_unlink (output);
+}
+
+/* Comics */
+
+static void
+assert_comics_order (const gchar *filename)
+{
+	EvDocument *document = ev_test_load_document_or_fail (filename);
+	const guint32 colours[] = { RED, GREEN, GREY, BLUE };
+	gdouble width, height;
+	gint i;
+
+	/* Natural order; AppleDouble and non-image files are ignored */
+	g_assert_cmpint (ev_document_get_n_pages (document), ==, G_N_ELEMENTS (colours));
+	g_assert_false (ev_document_is_page_size_uniform (document));
+
+	for (i = 0; i < (gint) G_N_ELEMENTS (colours); i++) {
+		cairo_surface_t *surface = ev_test_render_page (document, i, 0, 1.0);
+
+		ev_test_assert_pixel (surface, 5, 5, colours[i]);
+		cairo_surface_destroy (surface);
+	}
+
+	ev_document_get_page_size (document, 2, &width, &height);
+	g_assert_cmpfloat (width, ==, 40);
+	g_assert_cmpfloat (height, ==, 60);
+	ev_document_get_page_size (document, 3, &width, &height);
+	g_assert_cmpfloat (width, ==, 20);
+	g_assert_cmpfloat (height, ==, 30);
+
+	/* Going back to an earlier page reopens the archive */
+	for (i = G_N_ELEMENTS (colours) - 1; i >= 0; i--) {
+		cairo_surface_t *surface = ev_test_render_page (document, i, 0, 0.5);
+
+		ev_test_assert_pixel (surface, 2, 2, colours[i]);
+		cairo_surface_destroy (surface);
+	}
+
+	g_object_unref (document);
+}
+
+static void
+test_comics_zip_order (void)
+{
+	if (skip_unless (EV_TEST_HAVE_COMICS, "Comics"))
+		assert_comics_order ("test-order.cbz");
+}
+
+static void
+test_comics_tar_order (void)
+{
+	if (skip_unless (EV_TEST_HAVE_COMICS, "Comics"))
+		assert_comics_order ("test-order.cbt");
+}
+
+static void
+test_comics_rotated (void)
+{
+	EvDocument *document;
+	cairo_surface_t *surface;
+
+	if (!skip_unless (EV_TEST_HAVE_COMICS, "Comics"))
+		return;
+
+	document = ev_test_load_document_or_fail ("test-order.cbz");
+	surface = ev_test_render_page (document, 2, 90, 0.5);
+	g_assert_cmpint (cairo_image_surface_get_width (surface), ==, 30);
+	g_assert_cmpint (cairo_image_surface_get_height (surface), ==, 20);
+	ev_test_assert_pixel (surface, 15, 10, GREY);
+	cairo_surface_destroy (surface);
+	g_object_unref (document);
+}
+
+static void
+test_comics_no_pages (void)
+{
+	g_autoptr(GError) error = NULL;
+	EvDocument *document;
+
+	if (!skip_unless (EV_TEST_HAVE_COMICS, "Comics"))
+		return;
+
+	document = ev_test_load_document ("test-no-pages.cbz", &error);
+	g_assert_null (document);
+	g_assert_error (error, EV_DOCUMENT_ERROR, EV_DOCUMENT_ERROR_INVALID);
+}
+
+/* TIFF */
+
+static void
+test_tiff_resolution (void)
+{
+	EvDocument *document;
+	cairo_surface_t *surface;
+	gdouble width, height;
+
+	if (!skip_unless (EV_TEST_HAVE_TIFF, "TIFF"))
+		return;
+
+	/* 200x150 pixels at 72x36 dpi are shown as a 200x300 page */
+	document = ev_test_load_document_or_fail ("shapes-aniso.tiff");
+	ev_document_get_page_size (document, 0, &width, &height);
+	g_assert_cmpfloat (width, ==, 200);
+	g_assert_cmpfloat (height, ==, 300);
+
+	surface = ev_test_render_page (document, 0, 0, 1.0);
+	g_assert_cmpint (cairo_image_surface_get_height (surface), ==, 300);
+	ev_test_assert_pixel (surface, 50, 50, RED);
+	ev_test_assert_pixel (surface, 150, 250, BLUE);
+	ev_test_assert_pixel (surface, 50, 250, WHITE);
+	cairo_surface_destroy (surface);
+
+	g_object_unref (document);
+}
+
+static void
+test_tiff_thumbnail (void)
+{
+	EvDocument *document;
+	EvPage *page;
+	EvRenderContext *rc;
+	GdkPixbuf *pixbuf;
+
+	if (!skip_unless (EV_TEST_HAVE_TIFF, "TIFF"))
+		return;
+
+	document = ev_test_load_document_or_fail ("shapes.tiff");
+	page = ev_document_get_page (document, 1);
+	rc = ev_render_context_new (page, 180, 0.5);
+	ev_document_doc_mutex_lock ();
+	pixbuf = ev_document_get_thumbnail (document, rc);
+	ev_document_doc_mutex_unlock ();
+	g_assert_nonnull (pixbuf);
+	g_assert_cmpint (gdk_pixbuf_get_width (pixbuf), ==, 100);
+	g_assert_cmpint (gdk_pixbuf_get_height (pixbuf), ==, 150);
+	g_object_unref (pixbuf);
+	g_object_unref (rc);
+	g_object_unref (page);
+	g_object_unref (document);
+}
+
+static void
+test_tiff_export (void)
+{
+	if (!skip_unless (EV_TEST_HAVE_TIFF && EV_TEST_HAVE_PS, "TIFF or PostScript"))
+		return;
+
+	assert_exports_to_ps ("shapes.tiff", 2);
+}
+
+/* DjVu */
+
+static void
+test_djvu_find (void)
+{
+	EvDocument *document;
+	EvPage *page;
+	GList *matches;
+	EvFindRectangle *rect;
+
+	if (!skip_unless (EV_TEST_HAVE_DJVU, "DjVu"))
+		return;
+
+	document = ev_test_load_document_or_fail ("shapes.djvu");
+	g_assert_true (EV_IS_DOCUMENT_FIND (document));
+
+	page = ev_document_get_page (document, 0);
+	matches = ev_document_find_find_text_extended (EV_DOCUMENT_FIND (document), page,
+						       "page", EV_FIND_DEFAULT);
+	g_assert_cmpuint (g_list_length (matches), ==, 1);
+	rect = matches->data;
+	/* The words are at y = 280..304 pixels from the bottom, at 144 dpi */
+	g_assert_cmpfloat (rect->y1, <, rect->y2);
+	g_assert_cmpfloat_with_epsilon (rect->y1, 300 - 152, 2);
+	g_assert_cmpfloat_with_epsilon (rect->y2, 300 - 140, 2);
+	g_list_free_full (matches, (GDestroyNotify) ev_find_rectangle_free);
+
+	matches = ev_document_find_find_text_extended (EV_DOCUMENT_FIND (document), page,
+						       "PAGE", EV_FIND_CASE_SENSITIVE);
+	g_assert_null (matches);
+
+	matches = ev_document_find_find_text_with_options (EV_DOCUMENT_FIND (document), page,
+							   "evince", EV_FIND_DEFAULT);
+	g_assert_cmpuint (g_list_length (matches), ==, 1);
+	g_list_free_full (matches, (GDestroyNotify) ev_rectangle_free);
+	g_object_unref (page);
+
+	page = ev_document_get_page (document, 1);
+	matches = ev_document_find_find_text_extended (EV_DOCUMENT_FIND (document), page,
+						       "one", EV_FIND_DEFAULT);
+	g_assert_null (matches);
+	g_object_unref (page);
+
+	g_object_unref (document);
+}
+
+static void
+test_djvu_text (void)
+{
+	EvDocument *document;
+	EvPage *page;
+	cairo_region_t *region;
+	EvRectangle points = { 10, 150, 190, 156 };
+	gchar *text;
+
+	if (!skip_unless (EV_TEST_HAVE_DJVU, "DjVu"))
+		return;
+
+	document = ev_test_load_document_or_fail ("shapes.djvu");
+	page = ev_document_get_page (document, 0);
+
+	region = ev_document_text_get_text_mapping (EV_DOCUMENT_TEXT (document), page);
+	g_assert_nonnull (region);
+	/* The words are 24 pixels high from y = 280 at 144 dpi, that is
+	 * 148..160 points from the top */
+	g_assert_true (cairo_region_contains_point (region, 30, 154));
+	g_assert_false (cairo_region_contains_point (region, 30, 50));
+	cairo_region_destroy (region);
+
+	text = ev_selection_get_selected_text (EV_SELECTION (document), page,
+					       EV_SELECTION_STYLE_GLYPH, &points);
+	g_assert_nonnull (text);
+	g_assert_nonnull (strstr (text, "Evince"));
+	g_free (text);
+
+	g_object_unref (page);
+	g_object_unref (document);
+}
+
+static EvLinkAction *
+get_link_action (EvMappingList *list,
+		 gdouble        x,
+		 gdouble        y)
+{
+	EvLink *link = ev_mapping_list_get_data (list, x, y);
+
+	g_assert_true (EV_IS_LINK (link));
+
+	return ev_link_get_action (link);
+}
+
+static void
+test_djvu_outline (void)
+{
+	EvDocument *document;
+	EvDocumentLinks *links;
+	GtkTreeModel *model;
+	GtkTreeIter iter, child;
+	EvLink *link = NULL;
+	g_autofree gchar *markup = NULL;
+	EvLinkDest *dest;
+
+	if (!skip_unless (EV_TEST_HAVE_DJVU, "DjVu"))
+		return;
+
+	document = ev_test_load_document_or_fail ("test-links.djvu");
+	links = EV_DOCUMENT_LINKS (document);
+	g_assert_true (ev_document_links_has_document_links (links));
+
+	model = ev_document_links_get_links_model (links);
+	g_assert_nonnull (model);
+	g_assert_cmpint (gtk_tree_model_iter_n_children (model, NULL), ==, 3);
+
+	/* "#2" is a page label, as djview does */
+	g_assert_true (gtk_tree_model_iter_nth_child (model, &iter, NULL, 1));
+	gtk_tree_model_get (model, &iter,
+			    EV_DOCUMENT_LINKS_COLUMN_MARKUP, &markup,
+			    EV_DOCUMENT_LINKS_COLUMN_LINK, &link,
+			    -1);
+	g_assert_cmpstr (markup, ==, "Chapter 2");
+	dest = ev_link_action_get_dest (ev_link_get_action (link));
+	g_assert_cmpint (ev_link_dest_get_dest_type (dest), ==, EV_LINK_DEST_TYPE_PAGE_LABEL);
+	g_assert_cmpstr (ev_link_dest_get_page_label (dest), ==, "2");
+	g_assert_cmpint (ev_document_links_get_link_page (links, link), ==, 1);
+	g_object_unref (link);
+	link = NULL;
+
+	g_assert_true (gtk_tree_model_iter_children (model, &child, &iter));
+	g_clear_pointer (&markup, g_free);
+	gtk_tree_model_get (model, &child, EV_DOCUMENT_LINKS_COLUMN_MARKUP, &markup, -1);
+	g_assert_cmpstr (markup, ==, "Section");
+
+	/* An entry without a destination has no link */
+	g_assert_true (gtk_tree_model_iter_nth_child (model, &iter, NULL, 2));
+	gtk_tree_model_get (model, &iter, EV_DOCUMENT_LINKS_COLUMN_LINK, &link, -1);
+	g_assert_null (link);
+
+	g_assert_cmpint (ev_document_links_find_link_page (links, "#2"), ==, 1);
+
+	g_object_unref (model);
+	g_object_unref (document);
+}
+
+static void
+test_djvu_links (void)
+{
+	EvDocument *document;
+	EvDocumentLinks *links;
+	EvMappingList *list;
+	EvLinkAction *action;
+	EvLinkDest *dest;
+	EvPage *page;
+
+	if (!skip_unless (EV_TEST_HAVE_DJVU, "DjVu"))
+		return;
+
+	document = ev_test_load_document_or_fail ("test-links.djvu");
+	links = EV_DOCUMENT_LINKS (document);
+
+	page = ev_document_get_page (document, 0);
+	list = ev_document_links_get_links (links, page);
+	g_object_unref (page);
+	g_assert_cmpuint (ev_mapping_list_length (list), ==, 3);
+
+	/* Areas are converted to points from the top left: (240, 400) and
+	 * 100x40 pixels at 144 dpi become (120, 80)-(170, 100) */
+	action = get_link_action (list, 145, 90);
+	g_assert_cmpint (ev_link_action_get_action_type (action), ==, EV_LINK_ACTION_TYPE_EXTERNAL_URI);
+	g_assert_cmpstr (ev_link_action_get_uri (action), ==, "https://www.gnome.org/");
+
+	/* Polygons use their bounding box */
+	dest = ev_link_action_get_dest (get_link_action (list, 45, 235));
+	g_assert_cmpint (ev_link_dest_get_dest_type (dest), ==, EV_LINK_DEST_TYPE_PAGE_LABEL);
+	g_assert_cmpstr (ev_link_dest_get_page_label (dest), ==, "2");
+
+	/* "#+1" on the first page goes to the second one */
+	dest = ev_link_action_get_dest (get_link_action (list, 45, 90));
+	g_assert_cmpint (ev_link_dest_get_dest_type (dest), ==, EV_LINK_DEST_TYPE_PAGE);
+	g_assert_cmpint (ev_link_dest_get_page (dest), ==, 1);
+	ev_mapping_list_unref (list);
+
+	page = ev_document_get_page (document, 1);
+	list = ev_document_links_get_links (links, page);
+	g_object_unref (page);
+	dest = ev_link_action_get_dest (get_link_action (list, 45, 90));
+	g_assert_cmpint (ev_link_dest_get_dest_type (dest), ==, EV_LINK_DEST_TYPE_PAGE);
+	g_assert_cmpint (ev_link_dest_get_page (dest), ==, 0);
+	ev_mapping_list_unref (list);
+
+	g_object_unref (document);
+}
+
+static void
+test_djvu_no_outline (void)
+{
+	EvDocument *document;
+
+	if (!skip_unless (EV_TEST_HAVE_DJVU, "DjVu"))
+		return;
+
+	document = ev_test_load_document_or_fail ("shapes.djvu");
+	g_assert_false (ev_document_links_has_document_links (EV_DOCUMENT_LINKS (document)));
+	g_assert_null (ev_document_links_get_links_model (EV_DOCUMENT_LINKS (document)));
+	g_object_unref (document);
+}
+
+static void
+test_djvu_export (void)
+{
+	if (!skip_unless (EV_TEST_HAVE_DJVU && EV_TEST_HAVE_PS, "DjVu or PostScript"))
+		return;
+
+	assert_exports_to_ps ("shapes.djvu", 2);
+}
+
+/* PostScript */
+
+static void
+test_ps_info (void)
+{
+	EvDocument *document;
+	EvDocumentInfo *info;
+	EvDocumentBackendInfo backend = { NULL, NULL };
+
+	if (!skip_unless (EV_TEST_HAVE_PS, "PostScript"))
+		return;
+
+	document = ev_test_load_document_or_fail ("shapes.ps");
+	info = ev_document_get_info (document);
+	g_assert_cmpstr (info->title, ==, "Evince test document");
+	g_assert_cmpint (info->n_pages, ==, 2);
+	/* The format is the version from the %!PS-Adobe header */
+	g_assert_nonnull (strstr (info->format, "PS-Adobe-3.0"));
+	g_assert_cmpfloat_with_epsilon (info->paper_width, 200 * 25.4 / 72, 0.5);
+	g_assert_cmpfloat_with_epsilon (info->paper_height, 300 * 25.4 / 72, 0.5);
+
+	g_assert_true (ev_document_get_backend_info (document, &backend));
+	g_assert_cmpstr (backend.name, ==, "libspectre");
+
+	g_object_unref (document);
+}
+
+static void
+test_ps_export (void)
+{
+	EvDocument *document;
+	g_autofree gchar *output = NULL;
+	g_autofree gchar *uri = NULL;
+	g_autoptr(GError) error = NULL;
+	EvDocument *exported;
+
+	if (!skip_unless (EV_TEST_HAVE_PS, "PostScript"))
+		return;
+
+	assert_exports_to_ps ("shapes.ps", 2);
+
+	if (!EV_TEST_HAVE_PDF)
+		return;
+
+	/* Exporting to PDF uses Ghostscript */
+	document = ev_test_load_document_or_fail ("shapes.ps");
+	g_assert_true (ev_file_exporter_get_capabilities (EV_FILE_EXPORTER (document)) &
+		       EV_FILE_EXPORTER_CAN_GENERATE_PDF);
+	output = tmp_filename ("test-ev-formats-XXXXXX.pdf");
+	export_pages (document, EV_FILE_FORMAT_PDF, output);
+	g_object_unref (document);
+
+	uri = g_filename_to_uri (output, NULL, NULL);
+	exported = ev_document_factory_get_document (uri, &error);
+	g_assert_no_error (error);
+	g_assert_cmpint (ev_document_get_n_pages (exported), ==, 2);
+	g_object_unref (exported);
+	g_unlink (output);
+}
+
+/* XPS */
+
+static void
+test_xps_links (void)
+{
+	EvDocument *document;
+	EvDocumentLinks *links;
+	EvMappingList *list;
+	EvLinkAction *action;
+	EvLinkDest *dest;
+	EvPage *page;
+
+	if (!skip_unless (EV_TEST_HAVE_XPS, "XPS"))
+		return;
+
+	document = ev_test_load_document_or_fail ("test-links.xps");
+	links = EV_DOCUMENT_LINKS (document);
+	g_assert_false (ev_document_links_has_document_links (links));
+	g_assert_null (ev_document_links_get_links_model (links));
+
+	page = ev_document_get_page (document, 0);
+	list = ev_document_links_get_links (links, page);
+	g_object_unref (page);
+	g_assert_cmpuint (ev_mapping_list_length (list), ==, 2);
+
+	action = get_link_action (list, 50, 70);
+	g_assert_cmpint (ev_link_action_get_action_type (action), ==, EV_LINK_ACTION_TYPE_GOTO_DEST);
+	dest = ev_link_action_get_dest (action);
+	g_assert_cmpint (ev_link_dest_get_dest_type (dest), ==, EV_LINK_DEST_TYPE_NAMED);
+	g_assert_cmpstr (ev_link_dest_get_named_dest (dest), ==, "second");
+	g_assert_cmpint (ev_document_links_get_dest_page (links, dest), ==, 1);
+	g_assert_cmpint (ev_document_links_find_link_page (links, "second"), ==, 1);
+
+	dest = ev_document_links_find_link_dest (links, "second");
+	g_assert_nonnull (dest);
+	g_assert_cmpint (ev_link_dest_get_page (dest), ==, 1);
+	g_assert_cmpfloat (ev_link_dest_get_left (dest, NULL), ==, 50);
+	g_assert_cmpfloat (ev_link_dest_get_top (dest, NULL), ==, 100);
+	g_object_unref (dest);
+	g_assert_null (ev_document_links_find_link_dest (links, "missing"));
+
+	action = get_link_action (list, 50, 30);
+	g_assert_cmpint (ev_link_action_get_action_type (action), ==, EV_LINK_ACTION_TYPE_EXTERNAL_URI);
+	if (g_strcmp0 (ev_link_action_get_uri (action), "https://www.gnome.org/") != 0)
+		g_test_incomplete ("libgxps resolves external URIs as paths relative to the "
+				   "page, giving \"/Documents/1/Pages/https:/www.gnome.org\"");
+
+	ev_mapping_list_unref (list);
+	g_object_unref (document);
+}
+
+static void
+test_xps_link_without_anchor (void)
+{
+	if (!skip_unless (EV_TEST_HAVE_XPS, "XPS"))
+		return;
+
+	if (g_test_subprocess ()) {
+		EvDocument *document = ev_test_load_document_or_fail ("test-links.xps");
+		EvPage *page = ev_document_get_page (document, 1);
+		EvMappingList *list;
+
+		/* A link to the document itself, without an anchor */
+		list = ev_document_links_get_links (EV_DOCUMENT_LINKS (document), page);
+		g_assert_cmpuint (ev_mapping_list_length (list), ==, 1);
+
+		ev_mapping_list_unref (list);
+		g_object_unref (page);
+		g_object_unref (document);
+		return;
+	}
+
+	g_test_trap_subprocess (NULL, 0, 0);
+	g_test_trap_assert_passed ();
+	g_test_trap_assert_stderr_unmatched ("*CRITICAL*");
+}
+
+static void
+test_xps_print (void)
+{
+	EvDocument *document;
+	EvPage *page;
+	cairo_surface_t *surface;
+	cairo_t *cr;
+
+	if (!skip_unless (EV_TEST_HAVE_XPS, "XPS"))
+		return;
+
+	document = ev_test_load_document_or_fail ("shapes.xps");
+	g_assert_true (EV_IS_DOCUMENT_PRINT (document));
+
+	surface = cairo_image_surface_create (CAIRO_FORMAT_RGB24, 200, 300);
+	cr = cairo_create (surface);
+	page = ev_document_get_page (document, 0);
+	ev_document_doc_mutex_lock ();
+	ev_document_print_print_page (EV_DOCUMENT_PRINT (document), page, cr);
+	ev_document_doc_mutex_unlock ();
+	cairo_destroy (cr);
+
+	ev_test_assert_pixel (surface, 50, 50, RED);
+	ev_test_assert_pixel (surface, 150, 50, GREEN);
+	cairo_surface_destroy (surface);
+
+	g_object_unref (page);
+	g_object_unref (document);
+}
+
+/* DVI */
+
+static void
+test_dvi_info (void)
+{
+	EvDocument *document;
+	EvDocumentInfo *info;
+
+	if (!skip_unless (EV_TEST_HAVE_DVI, "DVI"))
+		return;
+
+	document = ev_test_load_document_or_fail ("shapes.dvi");
+	info = ev_document_get_info (document);
+	g_assert_nonnull (info);
+	g_assert_true (EV_IS_FILE_EXPORTER (document));
+	g_object_unref (document);
+}
+
+int
+main (int argc, char *argv[])
+{
+	int result;
+
+	g_test_init (&argc, &argv, NULL);
+
+	if (!ev_init ())
+		g_error ("No document backends found");
+
+	g_test_add_func ("/backends/comics/zip-order", test_comics_zip_order);
+	g_test_add_func ("/backends/comics/tar-order", test_comics_tar_order);
+	g_test_add_func ("/backends/comics/rotated", test_comics_rotated);
+	g_test_add_func ("/backends/comics/no-pages", test_comics_no_pages);
+	g_test_add_func ("/backends/tiff/resolution", test_tiff_resolution);
+	g_test_add_func ("/backends/tiff/thumbnail", test_tiff_thumbnail);
+	g_test_add_func ("/backends/tiff/export", test_tiff_export);
+	g_test_add_func ("/backends/djvu/find", test_djvu_find);
+	g_test_add_func ("/backends/djvu/text", test_djvu_text);
+	g_test_add_func ("/backends/djvu/outline", test_djvu_outline);
+	g_test_add_func ("/backends/djvu/links", test_djvu_links);
+	g_test_add_func ("/backends/djvu/no-outline", test_djvu_no_outline);
+	g_test_add_func ("/backends/djvu/export", test_djvu_export);
+	g_test_add_func ("/backends/ps/info", test_ps_info);
+	g_test_add_func ("/backends/ps/export", test_ps_export);
+	g_test_add_func ("/backends/xps/links", test_xps_links);
+	g_test_add_func ("/backends/xps/link-without-anchor", test_xps_link_without_anchor);
+	g_test_add_func ("/backends/xps/print", test_xps_print);
+	g_test_add_func ("/backends/dvi/info", test_dvi_info);
+
+	result = g_test_run ();
+
+	ev_shutdown ();
+
+	return result;
+}

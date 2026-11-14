@@ -30,6 +30,7 @@ libdocument_tests = {
   'test-ev-link': [],
   'test-ev-misc': [],
   'test-ev-annotation': test_backend_cflags,
+  'test-ev-formats': test_backend_cflags,
 }
 
 if enable_pdf
