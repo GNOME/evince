@@ -18,6 +18,7 @@
 
 
 #include <glib/gstdio.h>
+#include <sys/stat.h>
 
 #include "ev-test-utils.h"
 
@@ -118,6 +119,39 @@ test_missing_file (void)
 	g_rmdir (dir);
 }
 
+/* Issue #2150: the time limit did not cover loading the document. Opening
+ * a FIFO without a writer blocks while loading, until the time limit, and
+ * the thumbnailer must then report a failure.
+ */
+static void
+test_load_time_limit (void)
+{
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *input = NULL;
+	g_autofree gchar *output = NULL;
+	g_autoptr(GError) error = NULL;
+	gint64 start;
+
+	if (!g_test_slow ()) {
+		g_test_skip ("Waits for the time limit of 15 seconds; use -m slow");
+		return;
+	}
+
+	dir = g_dir_make_tmp ("test-thumbnailer-XXXXXX", &error);
+	g_assert_no_error (error);
+	input = g_build_filename (dir, "document.pdf", NULL);
+	output = g_build_filename (dir, "thumbnail.png", NULL);
+	g_assert_cmpint (mkfifo (input, 0600), ==, 0);
+
+	start = g_get_monotonic_time ();
+	g_assert_false (run_thumbnailer (input, output));
+	g_assert_cmpint (g_get_monotonic_time () - start, <, 25 * G_USEC_PER_SEC);
+	g_assert_false (g_file_test (output, G_FILE_TEST_EXISTS));
+
+	g_unlink (input);
+	g_rmdir (dir);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -134,6 +168,7 @@ main (int argc, char *argv[])
 	}
 
 	g_test_add_func ("/thumbnailer/missing-file", test_missing_file);
+	g_test_add_func ("/thumbnailer/load-time-limit", test_load_time_limit);
 
 	return g_test_run ();
 }
