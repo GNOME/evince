@@ -62,6 +62,7 @@ struct _EvSidebarAnnotationsPrivate {
 
 	EvJob        *job;
 	guint         selection_changed_id;
+	guint         button_press_id;
 };
 
 #define GET_PRIVATE(o) ev_sidebar_annotations_get_instance_private (o)
@@ -364,9 +365,12 @@ job_finished_callback (EvJobAnnots          *job,
 					  G_CALLBACK (selection_changed_cb),
 					  sidebar_annots);
 	}
-	g_signal_connect (priv->tree_view, "button-press-event",
-			  G_CALLBACK (sidebar_tree_button_press_cb),
-			  sidebar_annots);
+	if (priv->button_press_id == 0) {
+		priv->button_press_id =
+			g_signal_connect (priv->tree_view, "button-press-event",
+					  G_CALLBACK (sidebar_tree_button_press_cb),
+					  sidebar_annots);
+	}
 
 	g_signal_handler_block (selection, priv->selection_changed_id);
 	gtk_tree_store_clear (model);
