@@ -223,6 +223,18 @@ ev_sidebar_annotations_annot_changed (EvSidebarAnnotations *sidebar_annots,
 void
 ev_sidebar_annotations_annot_removed (EvSidebarAnnotations *sidebar_annots)
 {
+	EvSidebarAnnotationsPrivate *priv = GET_PRIVATE (sidebar_annots);
+	GtkTreeSelection *selection;
+
+	/* The model points to the mapping of the removed annotation, which
+	 * is already freed, so do not keep it until the job finishes */
+	selection = gtk_tree_view_get_selection (GTK_TREE_VIEW (priv->tree_view));
+	if (priv->selection_changed_id != 0)
+		g_signal_handler_block (selection, priv->selection_changed_id);
+	gtk_tree_store_clear (priv->tree_model);
+	if (priv->selection_changed_id != 0)
+		g_signal_handler_unblock (selection, priv->selection_changed_id);
+
 	ev_sidebar_annotations_load (sidebar_annots);
 }
 
