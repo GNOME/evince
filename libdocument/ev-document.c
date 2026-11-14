@@ -802,7 +802,9 @@ _ev_document_get_size_gfile (GFile *file)
 	GFileInfo *info = g_file_query_info (file, G_FILE_ATTRIBUTE_STANDARD_SIZE,
                                              G_FILE_QUERY_INFO_NONE, NULL, NULL);
 	if (info) {
-		size = g_file_info_get_size (info);
+		/* Some GVfs backends do not provide the size */
+		if (g_file_info_has_attribute (info, G_FILE_ATTRIBUTE_STANDARD_SIZE))
+			size = g_file_info_get_size (info);
 
 		g_object_unref (info);
 	}
