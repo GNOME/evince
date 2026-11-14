@@ -86,6 +86,9 @@ clear_children (EvViewAccessible *self)
 	gint i;
 	AtkObject *child;
 
+	/* The focused element is a child of one of the pages */
+	self->priv->focused_element = NULL;
+
 	if (self->priv->children == NULL)
 		return;
 
