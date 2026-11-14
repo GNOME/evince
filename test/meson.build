@@ -28,6 +28,7 @@ libevtest_dep = declare_dependency(
 libdocument_tests = {
   'test-ev-backends': test_backend_cflags,
   'test-ev-link': [],
+  'test-ev-misc': [],
 }
 
 if enable_pdf

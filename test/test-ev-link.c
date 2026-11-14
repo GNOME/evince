@@ -140,6 +140,32 @@ test_dest_fit (void)
 }
 
 static void
+test_dest_properties (void)
+{
+	EvLinkDest *dest = ev_link_dest_new_fitr (2, 1, 2, 3, 4);
+	EvLinkDestType type;
+	gint page;
+	gdouble left, bottom, right, top;
+
+	g_object_get (dest,
+		      "type", &type,
+		      "page", &page,
+		      "left", &left,
+		      "bottom", &bottom,
+		      "right", &right,
+		      "top", &top,
+		      NULL);
+	g_assert_cmpint (type, ==, EV_LINK_DEST_TYPE_FITR);
+	g_assert_cmpint (page, ==, 2);
+	g_assert_cmpfloat (left, ==, 1);
+	g_assert_cmpfloat (bottom, ==, 2);
+	g_assert_cmpfloat (right, ==, 3);
+	g_assert_cmpfloat (top, ==, 4);
+
+	g_object_unref (dest);
+}
+
+static void
 test_dest_named (void)
 {
 	EvLinkDest *named = ev_link_dest_new_named ("chapter");
@@ -466,6 +492,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libdocument/link-dest/page", test_dest_page);
 	g_test_add_func ("/libdocument/link-dest/xyz", test_dest_xyz);
 	g_test_add_func ("/libdocument/link-dest/fit", test_dest_fit);
+	g_test_add_func ("/libdocument/link-dest/properties", test_dest_properties);
 	g_test_add_func ("/libdocument/link-dest/named", test_dest_named);
 	g_test_add_func ("/libdocument/link-action/dest", test_action_dest);
 	g_test_add_func ("/libdocument/link-action/uri", test_action_uri);
