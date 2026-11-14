@@ -24,7 +24,9 @@
 typedef struct _EvSchedulerJob {
 	EvJob         *job;
 	EvJobPriority  priority;
+	EvJobRunMode   run_mode;
 	GSList        *job_link;
+	gint           ref_count;
 } EvSchedulerJob;
 
 G_LOCK_DEFINE_STATIC(job_list);
@@ -115,22 +117,21 @@ ev_scheduler_job_list_remove (EvSchedulerJob *job)
 	G_UNLOCK (job_list);
 }
 
+static EvSchedulerJob *
+ev_scheduler_job_ref (EvSchedulerJob *job)
+{
+	g_atomic_int_inc (&job->ref_count);
+
+	return job;
+}
+
 static void
-ev_scheduler_job_destroy (EvSchedulerJob *job)
+ev_scheduler_job_unref (EvSchedulerJob *job)
 {
 	EvJob *ev_job;
 
-	ev_debug_message (DEBUG_JOBS, "%s", EV_GET_TYPE_NAME (job->job));
-
-	if (job->job->run_mode == EV_JOB_RUN_MAIN_LOOP) {
-		g_signal_handlers_disconnect_by_func (job->job,
-						      G_CALLBACK (ev_scheduler_job_destroy),
-						      job);
-	} else {
-		g_signal_handlers_disconnect_by_func (job->job->cancellable,
-						      G_CALLBACK (ev_scheduler_thread_job_cancelled),
-						      job);
-	}
+	if (!g_atomic_int_dec_and_test (&job->ref_count))
+		return;
 
 	/* Release the job before it leaves the list: ev_job_scheduler_wait()
 	 * returns when the list is empty, and dropping the last reference to
@@ -142,6 +143,32 @@ ev_scheduler_job_destroy (EvSchedulerJob *job)
 
 	ev_scheduler_job_list_remove (job);
 	g_free (job);
+}
+
+static void
+ev_scheduler_job_closure_notify (gpointer  data,
+				 GClosure *closure)
+{
+	ev_scheduler_job_unref (data);
+}
+
+static void
+ev_scheduler_job_destroy (EvSchedulerJob *job)
+{
+	ev_debug_message (DEBUG_JOBS, "%s", EV_GET_TYPE_NAME (job->job));
+
+	/* Disconnect the handlers connected for the run mode at push time */
+	if (job->run_mode == EV_JOB_RUN_MAIN_LOOP) {
+		g_signal_handlers_disconnect_by_func (job->job,
+						      G_CALLBACK (ev_scheduler_job_destroy),
+						      job);
+	} else {
+		g_signal_handlers_disconnect_by_func (job->job->cancellable,
+						      G_CALLBACK (ev_scheduler_thread_job_cancelled),
+						      job);
+	}
+
+	ev_scheduler_job_unref (job);
 }
 
 static void
@@ -235,14 +262,22 @@ ev_job_scheduler_push_job (EvJob         *job,
 	s_job = g_new0 (EvSchedulerJob, 1);
 	s_job->job = g_object_ref (job);
 	s_job->priority = priority;
+	s_job->run_mode = ev_job_get_run_mode (job);
+	s_job->ref_count = 1;
 
 	ev_scheduler_job_list_add (s_job);
 
 	switch (ev_job_get_run_mode (job)) {
 	case EV_JOB_RUN_THREAD:
-		g_signal_connect_swapped (job->cancellable, "cancelled",
-					  G_CALLBACK (ev_scheduler_thread_job_cancelled),
-					  s_job);
+		/* The job may be cancelled in the main thread while the
+		 * scheduler thread destroys it, so the handler keeps its
+		 * own reference, released when the handler is finalized.
+		 */
+		g_signal_connect_data (job->cancellable, "cancelled",
+				       G_CALLBACK (ev_scheduler_thread_job_cancelled),
+				       ev_scheduler_job_ref (s_job),
+				       ev_scheduler_job_closure_notify,
+				       G_CONNECT_SWAPPED);
 		ev_job_queue_push (s_job, priority);
 		break;
 	case EV_JOB_RUN_MAIN_LOOP:
