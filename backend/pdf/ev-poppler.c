@@ -2956,6 +2956,10 @@ ev_annot_from_poppler_annot (PopplerAnnot *poppler_annot,
 				      NULL);
 
 			g_free (label);
+		} else if (EV_IS_ANNOTATION_MARKUP (ev_annot)) {
+			g_object_set (ev_annot,
+				      "has_popup", FALSE,
+				      NULL);
 		}
 	}
 
