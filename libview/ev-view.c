@@ -6241,6 +6241,9 @@ ev_view_button_release_event(GtkGestureClick		*self,
 			ev_annotation_get_area (priv->adding_annot_info.annot, &area);
 
 			if (area.x1 == 0 && area.y1 == 0 && area.x2 == 0 && area.y2 == 0) {
+				/* The document holds the only reference to the annotation */
+				guint annot_page = ev_annotation_get_page_index (priv->adding_annot_info.annot);
+
 				/* Do not create empty annots */
 				annot_added = FALSE;
 
@@ -6250,7 +6253,7 @@ ev_view_button_release_event(GtkGestureClick		*self,
 				ev_document_doc_mutex_unlock ();
 
 				ev_page_cache_mark_dirty (priv->page_cache,
-							  ev_annotation_get_page_index (priv->adding_annot_info.annot),
+							  annot_page,
 							  EV_PAGE_DATA_INCLUDE_ANNOTS);
 			} else {
 				popup_rect.x1 = area.x2;
