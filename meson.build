@@ -135,6 +135,20 @@ endif
 
 add_project_arguments(common_flags, language: 'c')
 
+# Clang's AddressSanitizer runtime looks up __cxa_throw when a program
+# starts. Evince is written in C, so libstdc++ is only loaded later, with
+# the backends that use C++ libraries (djvulibre, poppler), and the
+# program aborts as soon as one of them throws an exception. Load
+# libstdc++ at startup. GCC's runtime does not need it.
+if get_option('b_sanitize').contains('address') and cc.get_id() == 'clang'
+  stdcxx_link_args = cc.get_supported_link_arguments('-Wl,--push-state,--no-as-needed,-lstdc++,--pop-state')
+  if stdcxx_link_args.length() > 0
+    add_project_link_arguments(stdcxx_link_args, language: 'c')
+  else
+    warning('Cannot link libstdc++: with AddressSanitizer, programs may abort when a backend throws a C++ exception')
+  endif
+endif
+
 gnome = import('gnome')
 i18n = import('i18n')
 pkg = import('pkgconfig')
