@@ -188,6 +188,7 @@ pdf_document_dispose (GObject *object)
         g_clear_object (&pdf_document->document);
         g_clear_pointer (&pdf_document->font_info, poppler_font_info_free);
         g_clear_pointer (&pdf_document->fonts_iter, poppler_fonts_iter_free);
+        g_clear_pointer (&pdf_document->password, g_free);
 
 	G_OBJECT_CLASS (pdf_document_parent_class)->dispose (object);
 }
