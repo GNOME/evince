@@ -287,8 +287,6 @@ ev_job_scheduler_update_job (EvJob         *job,
 		}
 	}
 
-	G_UNLOCK (job_list);
-
 	if (need_resort) {
 		GList *list;
 
@@ -299,12 +297,15 @@ ev_job_scheduler_update_job (EvJob         *job,
 			ev_debug_message (DEBUG_JOBS, "Moving job %s from priority %d to %d",
 					  EV_GET_TYPE_NAME (job), s_job->priority, priority);
 			g_queue_delete_link (job_queue[s_job->priority], list);
+			s_job->priority = priority;
 			g_queue_push_tail (job_queue[priority], s_job);
 			g_cond_broadcast (&job_queue_cond);
 		}
 
 		g_mutex_unlock (&job_queue_mutex);
 	}
+
+	G_UNLOCK (job_list);
 }
 
 /**
