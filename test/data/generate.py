@@ -223,6 +223,38 @@ def make_dvi():
         shutil.rmtree(tmp)
 
 
+# Color specials without all their components, as in
+# \special{color push rgb}: the squares are dark red (rgb 0.5), black
+# (rgb), black (hsb) and white (cmyk)
+DVI_COLOR_TEX = r'''
+\nopagenumbers
+\hsize=200pt \vsize=300pt
+\parindent=0pt \topskip=0pt \parskip=0pt
+\baselineskip=0pt \lineskip=0pt \lineskiplimit=0pt
+\def\square#1#2#3{\special{color push #1}%
+  \rlap{\kern#2pt\lower#3pt\hbox{\vrule width 60pt height 0pt depth 60pt}}%
+  \special{color pop}}
+\shipout\vbox to 300pt{\hbox to 200pt{%
+  \square{rgb 0.5}{20}{20}\square{rgb}{120}{20}%
+  \square{hsb}{20}{220}\square{cmyk}{120}{220}\hfil}%
+  \vfil}
+\end
+'''
+
+
+def make_dvi_color_specials():
+    tmp = tempfile.mkdtemp()
+    try:
+        with open(os.path.join(tmp, 'color-specials.tex'), 'w') as f:
+            f.write(DVI_COLOR_TEX)
+        subprocess.run(['tex', '-interaction=nonstopmode', 'color-specials.tex'],
+                       cwd=tmp, check=True, stdout=subprocess.DEVNULL)
+        shutil.copy(os.path.join(tmp, 'color-specials.dvi'),
+                    out('color-specials.dvi'))
+    finally:
+        shutil.rmtree(tmp)
+
+
 XPS_CONTENT_TYPES = '''<?xml version="1.0" encoding="UTF-8"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
 <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
@@ -629,6 +661,7 @@ def main():
     make_cbz()
     make_djvu()
     make_dvi()
+    make_dvi_color_specials()
     make_xps()
     make_links_djvu()
     make_aniso_tiff()

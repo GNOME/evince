@@ -340,6 +340,30 @@ test_render_page_two (gconstpointer data)
 		      page_two_samples, G_N_ELEMENTS (page_two_samples));
 }
 
+/* See make_dvi_color_specials() in data/generate.py */
+static const BackendTest dvi_color_test = {
+	"dvi", "color-specials.dvi", EV_TEST_HAVE_DVI,
+	FALSE, FALSE, { "1", NULL }, 75 / 72.27, 75, NULL
+};
+
+static const Sample dvi_color_samples[] = {
+	{  50,  50, 0x7f0000 },
+	{ 150,  50, 0x000000 },
+	{  50, 250, 0x000000 },
+	{ 150, 250, WHITE },
+};
+
+/* Color specials missing their components must not be read past their end */
+static void
+test_dvi_color_specials (void)
+{
+	if (skip_if_not_built (&dvi_color_test))
+		return;
+
+	check_render (&dvi_color_test, 0, 0, 2.0,
+		      dvi_color_samples, G_N_ELEMENTS (dvi_color_samples));
+}
+
 static void
 add_backend_test (const BackendTest *test,
 		  const gchar       *name,
@@ -375,6 +399,8 @@ main (int argc, char *argv[])
 		add_backend_test (test, "shapes/render-rotated", test_render_rotated);
 		add_backend_test (test, "shapes/render-page-two", test_render_page_two);
 	}
+
+	g_test_add_func ("/libdocument/dvi/color-specials", test_dvi_color_specials);
 
 	result = g_test_run ();
 
