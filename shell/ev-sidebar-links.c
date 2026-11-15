@@ -1259,6 +1259,11 @@ job_finished_callback (EvJobLinks     *job,
 	gchar *index_expand = NULL;
 	gchar *index_collapse = NULL;
 
+	if (job->model == NULL) {
+		g_clear_object (&priv->job);
+		return;
+	}
+
 	ev_sidebar_links_set_links_model (sidebar_links, job->model);
 
 	gtk_tree_view_set_model (GTK_TREE_VIEW (priv->tree_view), job->model);
