@@ -3837,6 +3837,8 @@ pdf_document_attachments_get_attachments (EvDocumentAttachments *document)
 		g_object_unref (attachment);
 	}
 
+	g_list_free (attachments);
+
 	return g_list_reverse (retval);
 }
 
