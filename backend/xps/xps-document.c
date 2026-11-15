@@ -356,7 +356,7 @@ build_tree (XPSDocument     *xps_document,
 		title = g_markup_escape_text (gxps_outline_iter_get_description (iter), -1);
                 action = link_action_from_target (xps_document, target);
 		link = ev_link_new (title, action);
-                g_object_unref (action);
+                g_clear_object (&action);
 		gxps_link_target_free (target);
 
 		gtk_tree_store_append (GTK_TREE_STORE (model), &tree_iter, parent);
@@ -433,7 +433,7 @@ xps_document_links_get_links (EvDocumentLinks *document_links,
 
 		retval = g_list_prepend (retval, ev_link_mapping);
 		gxps_link_free (xps_link);
-                g_object_unref (action);
+                g_clear_object (&action);
 	}
 
 	g_list_free (mapping_list);
