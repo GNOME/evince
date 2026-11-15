@@ -364,6 +364,26 @@ test_dvi_color_specials (void)
 		      dvi_color_samples, G_N_ELEMENTS (dvi_color_samples));
 }
 
+/* A comic book that is sniffed as an archive but cannot be opened */
+static void
+test_comics_not_an_archive (void)
+{
+	g_autoptr(GError) error = NULL;
+	EvDocument *document;
+
+	if (!EV_TEST_HAVE_COMICS) {
+		g_test_skip ("Backend not built");
+		return;
+	}
+
+	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING,
+			       "Fatal error handling archive*");
+	document = ev_test_load_document ("not-an-archive.cbr", &error);
+	g_test_assert_expected_messages ();
+	g_assert_null (document);
+	g_assert_nonnull (error);
+}
+
 static void
 add_backend_test (const BackendTest *test,
 		  const gchar       *name,
@@ -401,6 +421,7 @@ main (int argc, char *argv[])
 	}
 
 	g_test_add_func ("/libdocument/dvi/color-specials", test_dvi_color_specials);
+	g_test_add_func ("/libdocument/comics/not-an-archive", test_comics_not_an_archive);
 
 	result = g_test_run ();
 

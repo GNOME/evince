@@ -43,6 +43,10 @@ color-specials.dvi
 	push ...} lacks components: "rgb 0.5" (dark red), "rgb" (black),
 	"hsb" (black) and "cmyk" (white).
 
+not-an-archive.cbr
+	"Rar!" followed by text: sniffed as a RAR archive, but libarchive
+	cannot open it.
+
 test-password.pdf
 	shapes.pdf encrypted with qpdf; user password "evince", owner
 	password "owner-evince".

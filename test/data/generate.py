@@ -255,6 +255,12 @@ def make_dvi_color_specials():
         shutil.rmtree(tmp)
 
 
+def make_not_an_archive_cbr():
+    # Sniffed as a RAR archive, but libarchive cannot open it
+    with open(out('not-an-archive.cbr'), 'wb') as f:
+        f.write(b'Rar!garbage-not-a-real-rar-archive-at-all')
+
+
 XPS_CONTENT_TYPES = '''<?xml version="1.0" encoding="UTF-8"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
 <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
@@ -662,6 +668,7 @@ def main():
     make_djvu()
     make_dvi()
     make_dvi_color_specials()
+    make_not_an_archive_cbr()
     make_xps()
     make_links_djvu()
     make_aniso_tiff()
