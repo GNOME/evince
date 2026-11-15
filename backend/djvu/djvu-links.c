@@ -74,11 +74,11 @@ get_djvu_link_page (const DjvuDocument *djvu_document, const gchar *link_name, i
 			if (g_hash_table_lookup_extended (djvu_document->file_ids, link_name + 1, NULL, &page)) {
 				return GPOINTER_TO_INT (page);
 			}
-		} else if (base_page > 0 && g_str_has_prefix (link_name + 1, "+")) {
+		} else if (base_page >= 0 && g_str_has_prefix (link_name + 1, "+")) {
 			if (number_from_string_10 (link_name + 2, &page_num)) {
 				return base_page + page_num;
 			}
-		} else if (base_page > 0 && g_str_has_prefix (link_name + 1, "-")) {
+		} else if (base_page >= 0 && g_str_has_prefix (link_name + 1, "-")) {
 			if (number_from_string_10 (link_name + 2, &page_num)) {
 				return base_page - page_num;
 			}
@@ -100,8 +100,8 @@ get_djvu_link_dest (const DjvuDocument *djvu_document, const gchar *link_name, i
 	/* #+pagenum #-pagenum #file_id.djvu */
 	if (g_str_has_prefix (link_name, "#")) {
 		if (g_str_has_suffix (link_name, ".djvu") ||
-		    (base_page > 0 && g_str_has_prefix (link_name + 1, "+")) ||
-		    (base_page > 0 && g_str_has_prefix (link_name + 1, "-"))) {
+		    (base_page >= 0 && g_str_has_prefix (link_name + 1, "+")) ||
+		    (base_page >= 0 && g_str_has_prefix (link_name + 1, "-"))) {
 			return ev_link_dest_new_page (get_djvu_link_page (djvu_document, link_name, base_page));
 		} else {
 			/* #pagenum #page_label: the djvu spec is not clear on whether #pagenum represents
