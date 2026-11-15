@@ -417,6 +417,12 @@ ev_attachment_open (EvAttachment	 *attachment,
                  */
                 basename = g_path_get_basename (ev_attachment_get_name (attachment));
                 temp_dir = g_dir_make_tmp ("evince.XXXXXX", error);
+                if (temp_dir == NULL) {
+                        g_free (basename);
+
+                        return FALSE;
+                }
+
                 file_path = g_build_filename (temp_dir, basename, NULL);
                 file = g_file_new_for_path (file_path);
 
