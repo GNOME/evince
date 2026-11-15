@@ -2328,13 +2328,10 @@ ev_job_find_get_progress (EvJobFind *job)
 	if (ev_job_is_finished (EV_JOB (job)))
 		return 1.0;
 
-	if (job->current_page > job->start_page) {
-		pages_done = job->current_page - job->start_page + 1;
-	} else if (job->current_page == job->start_page) {
-		pages_done = job->n_pages;
-	} else {
+	if (job->current_page >= job->start_page)
+		pages_done = job->current_page - job->start_page;
+	else
 		pages_done = job->n_pages - job->start_page + job->current_page;
-	}
 
 	return pages_done / (gdouble) job->n_pages;
 }
