@@ -18,6 +18,7 @@
 
 
 #include <errno.h>
+#include <glib/gstdio.h>
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -551,6 +552,173 @@ test_job_links_unlabelled_link (void)
 	g_assert_null (test_links_link);
 }
 
+/* A document whose save() always fails */
+typedef struct {
+	EvDocument parent;
+} TestFailDocument;
+
+typedef struct {
+	EvDocumentClass parent_class;
+} TestFailDocumentClass;
+
+GType test_fail_document_get_type (void);
+
+G_DEFINE_TYPE (TestFailDocument, test_fail_document, EV_TYPE_DOCUMENT)
+
+static gboolean
+test_fail_document_save (EvDocument  *document,
+			 const char  *uri,
+			 GError     **error)
+{
+	g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_FAILED, "Cannot save");
+
+	return FALSE;
+}
+
+static void
+test_fail_document_init (TestFailDocument *self)
+{
+}
+
+static void
+test_fail_document_class_init (TestFailDocumentClass *klass)
+{
+	EV_DOCUMENT_CLASS (klass)->save = test_fail_document_save;
+}
+
+static guint
+count_saved_copies (void)
+{
+	g_autofree gchar *probe = NULL;
+	g_autofree gchar *dirname = NULL;
+	const gchar *name;
+	GDir *dir;
+	guint n = 0;
+	int fd;
+
+	/* The temp directory of the library is not exported, find it */
+	fd = ev_mkstemp ("probe.XXXXXX", &probe, NULL);
+	g_assert_cmpint (fd, !=, -1);
+	close (fd);
+	g_unlink (probe);
+
+	dirname = g_path_get_dirname (probe);
+	dir = g_dir_open (dirname, 0, NULL);
+	g_assert_nonnull (dir);
+	while ((name = g_dir_read_name (dir)) != NULL) {
+		if (g_str_has_prefix (name, "saveacopy."))
+			n++;
+	}
+	g_dir_close (dir);
+
+	return n;
+}
+
+static void
+test_job_save_failure (void)
+{
+	g_autofree gchar *dest = g_build_filename (g_get_tmp_dir (), "test-ev-view-saved", NULL);
+	g_autofree gchar *dest_uri = g_filename_to_uri (dest, NULL, NULL);
+	EvDocument *document = g_object_new (test_fail_document_get_type (), NULL);
+	EvJob *job;
+
+	g_assert_cmpuint (count_saved_copies (), ==, 0);
+
+	job = ev_job_save_new (document, dest_uri, "file:///nonexistent/doc.pdf");
+	g_assert_false (ev_job_run (job));
+	while (g_main_context_iteration (NULL, FALSE));
+	g_assert_true (ev_job_is_failed (job));
+	g_assert_cmpuint (count_saved_copies (), ==, 0);
+
+	g_object_unref (job);
+	g_object_unref (document);
+}
+
+/* Saving a copy of a document opened from a compressed file compresses it again */
+static void
+test_job_save_compressed (const gchar *suffix,
+			  EvCompressionType type,
+			  const guchar *magic,
+			  gsize magic_len)
+{
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *src_uri = ev_test_get_uri ("shapes.pdf");
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *name = g_strconcat ("shapes.pdf", suffix, NULL);
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *uri = NULL;
+	g_autofree gchar *dest = NULL;
+	g_autofree gchar *dest_uri = NULL;
+	g_autofree gchar *contents = NULL;
+	g_autofree gchar *comp_uri = NULL;
+	g_autofree gchar *comp_path = NULL;
+	g_autofree gchar *comp_data = NULL;
+	gsize comp_len, len;
+	EvDocument *document;
+	EvJob *job;
+
+	comp_uri = ev_file_compress (src_uri, type, &error);
+	if (comp_uri == NULL) {
+		g_test_skip ("Cannot compress");
+		return;
+	}
+	comp_path = g_filename_from_uri (comp_uri, NULL, NULL);
+	g_assert_true (g_file_get_contents (comp_path, &comp_data, &comp_len, &error));
+	g_assert_no_error (error);
+	ev_tmp_uri_unlink (comp_uri);
+
+	dir = g_dir_make_tmp ("test-ev-view-XXXXXX", &error);
+	g_assert_no_error (error);
+	path = g_build_filename (dir, name, NULL);
+	dest = g_build_filename (dir, "copy", NULL);
+	g_assert_true (g_file_set_contents (path, comp_data, comp_len, &error));
+	g_assert_no_error (error);
+
+	uri = g_filename_to_uri (path, NULL, NULL);
+	dest_uri = g_filename_to_uri (dest, NULL, NULL);
+	document = ev_document_factory_get_document (uri, &error);
+	g_assert_no_error (error);
+	g_assert_nonnull (document);
+
+	job = ev_job_save_new (document, dest_uri, uri);
+	g_assert_false (ev_job_run (job));
+	while (g_main_context_iteration (NULL, FALSE));
+	g_assert_true (ev_job_is_finished (job));
+	g_assert_false (ev_job_is_failed (job));
+
+	g_assert_true (g_file_get_contents (dest, &contents, &len, &error));
+	g_assert_no_error (error);
+	g_assert_cmpuint (len, >, magic_len);
+	g_assert_cmpint (memcmp (contents, magic, magic_len), ==, 0);
+
+	g_object_unref (job);
+	g_object_unref (document);
+	g_unlink (path);
+	g_unlink (dest);
+	g_rmdir (dir);
+}
+
+static void
+test_job_save_xz (void)
+{
+	test_job_save_compressed (".xz", EV_COMPRESSION_LZMA,
+				  (const guchar *) "\xfd" "7zXZ\0", 6);
+}
+
+static void
+test_job_save_gz (void)
+{
+	test_job_save_compressed (".gz", EV_COMPRESSION_GZIP,
+				  (const guchar *) "\x1f\x8b", 2);
+}
+
+static void
+test_job_save_upper_case_extension (void)
+{
+	test_job_save_compressed (".GZ", EV_COMPRESSION_GZIP,
+				  (const guchar *) "\x1f\x8b", 2);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -574,6 +742,11 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/job/fonts-fc-busy", test_job_fonts_fc_busy);
 	g_test_add_func ("/libview/job/links-no-model", test_job_links_no_model);
 	g_test_add_func ("/libview/job/links-unlabelled-link", test_job_links_unlabelled_link);
+	g_test_add_func ("/libview/job/save-failure", test_job_save_failure);
+	g_test_add_func ("/libview/job/save-xz", test_job_save_xz);
+	g_test_add_func ("/libview/job/save-gz", test_job_save_gz);
+	g_test_add_func ("/libview/job/save-upper-case-extension",
+			 test_job_save_upper_case_extension);
 	g_test_add_func ("/libview/view/navigation", test_view_navigation);
 
 	result = g_test_run ();
