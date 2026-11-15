@@ -1800,6 +1800,8 @@ ev_job_save_run (EvJob *job)
 
 	if (error) {
 		g_free (local_uri);
+		g_unlink (tmp_filename);
+		g_free (tmp_filename);
 		ev_job_failed_from_error (job, error);
 		g_error_free (error);
 
