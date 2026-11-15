@@ -524,7 +524,8 @@ ev_document_factory_get_document_for_stream (GInputStream *stream,
                                                             cancellable,
                                                             error);
                 if (file_info != NULL) {
-                        content_type = g_file_info_get_content_type (file_info);
+                        content_type = g_file_info_has_attribute (file_info, G_FILE_ATTRIBUTE_STANDARD_CONTENT_TYPE) ?
+                                g_file_info_get_content_type (file_info) : NULL;
                         if (content_type)
                                 mime_type = mime = g_content_type_get_mime_type (content_type);
                         g_object_unref (file_info);
