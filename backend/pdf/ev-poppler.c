@@ -3907,7 +3907,7 @@ build_layers_tree (PdfDocument       *pdf_document,
 						 rb_group);
 			g_object_set_data_full (G_OBJECT (ev_layer),
 						"poppler-layer",
-						g_object_ref (layer),
+						layer,
 						(GDestroyNotify) g_object_unref);
 		} else {
 			gchar *title;
