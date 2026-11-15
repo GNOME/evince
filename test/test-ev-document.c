@@ -476,6 +476,79 @@ test_find (void)
 	g_object_unref (document);
 }
 
+#define TEST_TYPE_FIND (test_find_get_type ())
+G_DECLARE_FINAL_TYPE (TestFind, test_find, TEST, FIND, GObject)
+
+struct _TestFind {
+	GObject parent;
+};
+
+static void test_find_iface_init (EvDocumentFindInterface *iface);
+
+G_DEFINE_TYPE_WITH_CODE (TestFind, test_find, G_TYPE_OBJECT,
+			 G_IMPLEMENT_INTERFACE (EV_TYPE_DOCUMENT_FIND, test_find_iface_init))
+
+static void
+test_find_init (TestFind *self)
+{
+}
+
+static void
+test_find_class_init (TestFindClass *klass)
+{
+}
+
+static GList *
+test_find_find_text (EvDocumentFind *document_find,
+		     EvPage         *page,
+		     const gchar    *text,
+		     gboolean        case_sensitive)
+{
+	EvRectangle *rect;
+
+	if (case_sensitive)
+		return NULL;
+
+	rect = ev_rectangle_new ();
+	rect->x1 = 1;
+	rect->y1 = 2;
+	rect->x2 = 3;
+	rect->y2 = 4;
+
+	return g_list_append (NULL, rect);
+}
+
+static void
+test_find_iface_init (EvDocumentFindInterface *iface)
+{
+	iface->find_text = test_find_find_text;
+}
+
+/* A document that only implements the first version of the interface */
+static void
+test_find_fallback (void)
+{
+	EvDocumentFind *find = g_object_new (TEST_TYPE_FIND, NULL);
+	EvFindRectangle *rect;
+	GList *matches;
+
+	matches = ev_document_find_find_text_extended (find, NULL, "text", EV_FIND_DEFAULT);
+	g_assert_cmpuint (g_list_length (matches), ==, 1);
+	rect = matches->data;
+	g_assert_cmpfloat (rect->x1, ==, 1);
+	g_assert_cmpfloat (rect->y1, ==, 2);
+	g_assert_cmpfloat (rect->x2, ==, 3);
+	g_assert_cmpfloat (rect->y2, ==, 4);
+	g_assert_false (rect->next_line);
+	g_assert_false (rect->after_hyphen);
+	g_list_free_full (matches, (GDestroyNotify) ev_find_rectangle_free);
+
+	matches = ev_document_find_find_text_extended (find, NULL, "text", EV_FIND_CASE_SENSITIVE);
+	g_assert_null (matches);
+
+	g_object_unref (find);
+}
+
 static void
 test_outline (void)
 {
@@ -718,6 +791,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libdocument/pdf/info", test_info);
 	g_test_add_func ("/libdocument/info-copy", test_info_copy);
 	g_test_add_func ("/libdocument/pdf/find", test_find);
+	g_test_add_func ("/libdocument/find/fallback", test_find_fallback);
 	g_test_add_func ("/libdocument/pdf/outline", test_outline);
 	g_test_add_func ("/libdocument/pdf/named-dest", test_named_dest);
 	g_test_add_func ("/libdocument/pdf/annotations", test_annotations);
