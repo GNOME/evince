@@ -99,6 +99,19 @@ libevview_dep = declare_dependency(
   link_with: libevview,
 )
 
+test_ev_view_selection_scroll = executable(
+  'test-ev-view-selection-scroll',
+  'test-ev-view-selection-scroll.c',
+  include_directories: top_inc,
+  dependencies: libevview_dep,
+)
+
+test(
+  'test-ev-view-selection-scroll',
+  test_ev_view_selection_scroll,
+  env: {'EV_BACKENDS_DIR': meson.project_build_root() / 'backend'},
+)
+
 pkg.generate(
   libevview,
   filebase: 'evince-view-' + ev_api_version,
