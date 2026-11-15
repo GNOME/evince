@@ -102,15 +102,17 @@ endif
 test_env = environment()
 test_env.set('EV_BACKENDS_DIR', meson.project_build_root() / 'backend')
 
-test_ev_sidebar_annotations = executable(
-  'test-ev-sidebar-annotations',
-  sources: evince_sources + files('test-ev-sidebar-annotations.c'),
-  include_directories: top_inc,
-  dependencies: evince_deps,
-  c_args: evince_cflags,
-)
+foreach name: ['test-ev-sidebar-annotations', 'test-ev-sidebar-layers']
+  exe = executable(
+    name,
+    sources: evince_sources + files(name + '.c'),
+    include_directories: top_inc,
+    dependencies: evince_deps,
+    c_args: evince_cflags,
+  )
 
-test('test-ev-sidebar-annotations', test_ev_sidebar_annotations, env: test_env)
+  test(name, exe, env: test_env)
+endforeach
 
 if enable_dbus
   evinced_sources = files('ev-daemon.c')
