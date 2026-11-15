@@ -322,7 +322,7 @@ tiff_document_render (EvDocument      *document,
 		guint8 b = TIFFGetB(*pixel);
 		guint8 a = TIFFGetA(*pixel);
 
-		*pixel = (a << 24) | (r << 16) | (g << 8) | b;
+		*pixel = ((guint32) a << 24) | (r << 16) | (g << 8) | b;
 
 		p += 4;
 	}
