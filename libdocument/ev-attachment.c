@@ -327,6 +327,7 @@ ev_attachment_save (EvAttachment *attachment,
 			     ioerror->message);
 
 		g_output_stream_close (G_OUTPUT_STREAM (output_stream), NULL, NULL);
+		g_object_unref (output_stream);
 		g_error_free (ioerror);
 		g_free (uri);
 
@@ -334,6 +335,7 @@ ev_attachment_save (EvAttachment *attachment,
 	}
 
 	g_output_stream_close (G_OUTPUT_STREAM (output_stream), NULL, NULL);
+	g_object_unref (output_stream);
 
 	return TRUE;
 
