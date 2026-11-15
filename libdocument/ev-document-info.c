@@ -92,8 +92,10 @@ ev_document_info_copy (EvDocumentInfo *info)
 	copy->license = ev_document_license_copy (info->license);
 
         copy_ex->info.fields_mask |= info->fields_mask;
-        copy_ex->created_datetime = g_date_time_ref (info_ex->created_datetime);
-        copy_ex->modified_datetime = g_date_time_ref (info_ex->modified_datetime);
+        if (info_ex->created_datetime != NULL)
+                copy_ex->created_datetime = g_date_time_ref (info_ex->created_datetime);
+        if (info_ex->modified_datetime != NULL)
+                copy_ex->modified_datetime = g_date_time_ref (info_ex->modified_datetime);
 
         return &copy_ex->info;
 }
