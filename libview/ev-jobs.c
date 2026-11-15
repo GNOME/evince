@@ -2106,6 +2106,7 @@ ev_job_save_run (EvJob *job)
 
 	ev_xfer_uri_simple (local_uri, job_save->uri, &error);
 	ev_tmp_uri_unlink (local_uri);
+	g_free (local_uri);
 
         /* Copy the metadata from the original file */
         if (!error) {
