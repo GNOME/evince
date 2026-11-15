@@ -445,6 +445,112 @@ test_job_fonts_fc_busy (void)
 	g_object_unref (document);
 }
 
+/* A document with an outline that has a link without destination, or no outline */
+#define TEST_TYPE_LINKS_DOCUMENT (test_links_document_get_type ())
+
+typedef struct {
+	EvDocument parent;
+} TestLinksDocument;
+
+typedef struct {
+	EvDocumentClass parent_class;
+} TestLinksDocumentClass;
+
+GType test_links_document_get_type (void);
+
+static void test_links_document_links_init (EvDocumentLinksInterface *iface);
+
+G_DEFINE_TYPE_WITH_CODE (TestLinksDocument, test_links_document, EV_TYPE_DOCUMENT,
+			 G_IMPLEMENT_INTERFACE (EV_TYPE_DOCUMENT_LINKS,
+						test_links_document_links_init))
+
+static gboolean test_links_has_outline = FALSE;
+static EvLink *test_links_link = NULL;
+
+static void
+test_links_document_init (TestLinksDocument *self)
+{
+}
+
+static void
+test_links_document_class_init (TestLinksDocumentClass *klass)
+{
+}
+
+static gboolean
+test_links_has_document_links (EvDocumentLinks *links)
+{
+	return test_links_has_outline;
+}
+
+static GtkTreeModel *
+test_links_get_links_model (EvDocumentLinks *links)
+{
+	GtkTreeStore *store;
+	GtkTreeIter iter;
+	EvLink *link;
+
+	if (!test_links_has_outline)
+		return NULL;
+
+	store = gtk_tree_store_new (EV_DOCUMENT_LINKS_COLUMN_NUM_COLUMNS,
+				    G_TYPE_STRING,
+				    G_TYPE_OBJECT,
+				    G_TYPE_BOOLEAN,
+				    G_TYPE_STRING);
+	link = ev_link_new ("Without action", NULL);
+	g_object_add_weak_pointer (G_OBJECT (link), (gpointer *) &test_links_link);
+	test_links_link = link;
+
+	gtk_tree_store_append (store, &iter, NULL);
+	gtk_tree_store_set (store, &iter,
+			    EV_DOCUMENT_LINKS_COLUMN_MARKUP, "Without action",
+			    EV_DOCUMENT_LINKS_COLUMN_LINK, link,
+			    -1);
+	g_object_unref (link);
+
+	return GTK_TREE_MODEL (store);
+}
+
+static void
+test_links_document_links_init (EvDocumentLinksInterface *iface)
+{
+	iface->has_document_links = test_links_has_document_links;
+	iface->get_links_model = test_links_get_links_model;
+}
+
+static void
+run_links_job (gboolean has_outline)
+{
+	EvDocument *document = g_object_new (TEST_TYPE_LINKS_DOCUMENT, NULL);
+	EvJob *job;
+
+	test_links_has_outline = has_outline;
+	job = ev_job_links_new (document);
+
+	g_assert_false (ev_job_run (job));
+	while (g_main_context_iteration (NULL, FALSE));
+	g_assert_true (ev_job_is_finished (job));
+	g_assert_false (ev_job_is_failed (job));
+	g_assert_true ((ev_job_links_get_model (EV_JOB_LINKS (job)) != NULL) == has_outline);
+
+	g_object_unref (job);
+	g_object_unref (document);
+}
+
+static void
+test_job_links_no_model (void)
+{
+	run_links_job (FALSE);
+}
+
+static void
+test_job_links_unlabelled_link (void)
+{
+	run_links_job (TRUE);
+	g_assert_null (test_links_link);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -466,6 +572,8 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/document-model/flags", test_model_flags);
 	g_test_add_func ("/libview/job/load-fd-replace-fd", test_job_load_fd_replace_fd);
 	g_test_add_func ("/libview/job/fonts-fc-busy", test_job_fonts_fc_busy);
+	g_test_add_func ("/libview/job/links-no-model", test_job_links_no_model);
+	g_test_add_func ("/libview/job/links-unlabelled-link", test_job_links_unlabelled_link);
 	g_test_add_func ("/libview/view/navigation", test_view_navigation);
 
 	result = g_test_run ();
