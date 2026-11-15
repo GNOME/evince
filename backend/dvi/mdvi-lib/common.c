@@ -25,14 +25,14 @@
 
 long	fsgetn(FILE *p, size_t n)
 {
-	long	v;
+	Ulong	v;
 
 	v = fgetbyte(p);
 	if(v & 0x80)
-		v -= 0x100;
+		v |= ~0UL << 8;
 	while(--n > 0)
 		v = (v << 8) | fgetbyte(p);
-	return v;
+	return (long)v;
 }
 
 Ulong	fugetn(FILE *p, size_t n)
@@ -47,13 +47,13 @@ Ulong	fugetn(FILE *p, size_t n)
 
 long	msgetn(const Uchar *p, size_t n)
 {
-	long	v = (long)*p++;
+	Ulong	v = *p++;
 
 	if(v & 0x80)
-		v -= 0x100;
+		v |= ~0UL << 8;
 	while(--n > 0)
 		v = (v << 8) | *p++;
-	return v;
+	return (long)v;
 }
 
 Ulong	mugetn(const Uchar *p, size_t n)
