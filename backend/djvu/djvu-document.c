@@ -691,7 +691,7 @@ djvu_get_selection_region (DjvuDocument *djvu_document,
 		cairo_region_union_rectangle (region, &rect);
 		ev_rectangle_free (r);
 	}
-	g_list_free (l);
+	g_list_free (rects);
 
 	return region;
 }
