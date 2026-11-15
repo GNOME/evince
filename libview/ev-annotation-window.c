@@ -197,6 +197,7 @@ ev_annotation_window_dispose (GObject *object)
 
 	if (window->annotation) {
 		ev_annotation_window_sync_contents (window);
+		g_signal_handlers_disconnect_by_data (window->annotation, window);
 		g_clear_object (&window->annotation);
 	}
 
