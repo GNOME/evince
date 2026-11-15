@@ -719,6 +719,110 @@ test_job_save_upper_case_extension (void)
 				  (const guchar *) "\x1f\x8b", 2);
 }
 
+/* Jobs that record the order in which the scheduler runs them */
+typedef struct {
+	EvJob        parent;
+	const gchar *name;
+	gboolean     block;
+} TestOrderJob;
+
+typedef struct {
+	EvJobClass parent_class;
+} TestOrderJobClass;
+
+GType test_order_job_get_type (void);
+
+G_DEFINE_TYPE (TestOrderJob, test_order_job, EV_TYPE_JOB)
+
+static GMutex order_lock;
+static GCond order_cond;
+static gboolean order_blocked = FALSE;
+static gboolean order_released = FALSE;
+static GString *order = NULL;
+
+static gboolean
+test_order_job_run (EvJob *job)
+{
+	TestOrderJob *self = (TestOrderJob *) job;
+
+	g_mutex_lock (&order_lock);
+	if (self->block) {
+		order_blocked = TRUE;
+		g_cond_broadcast (&order_cond);
+		while (!order_released)
+			g_cond_wait (&order_cond, &order_lock);
+	} else {
+		g_string_append (order, self->name);
+	}
+	g_mutex_unlock (&order_lock);
+
+	ev_job_succeeded (job);
+
+	return FALSE;
+}
+
+static void
+test_order_job_init (TestOrderJob *self)
+{
+	EV_JOB (self)->run_mode = EV_JOB_RUN_THREAD;
+}
+
+static void
+test_order_job_class_init (TestOrderJobClass *klass)
+{
+	EV_JOB_CLASS (klass)->run = test_order_job_run;
+}
+
+static EvJob *
+test_order_job_new (const gchar *name,
+		    gboolean     block)
+{
+	TestOrderJob *job = g_object_new (test_order_job_get_type (), NULL);
+
+	job->name = name;
+	job->block = block;
+
+	return EV_JOB (job);
+}
+
+/* Changing the priority of a queued job back to the original one moves it */
+static void
+test_scheduler_update_job (void)
+{
+	EvJob *blocker = test_order_job_new ("blocker", TRUE);
+	EvJob *first = test_order_job_new ("1", FALSE);
+	EvJob *second = test_order_job_new ("2", FALSE);
+
+	order = g_string_new (NULL);
+	order_blocked = FALSE;
+	order_released = FALSE;
+
+	ev_job_scheduler_push_job (blocker, EV_JOB_PRIORITY_URGENT);
+	g_mutex_lock (&order_lock);
+	while (!order_blocked)
+		g_cond_wait (&order_cond, &order_lock);
+	g_mutex_unlock (&order_lock);
+
+	ev_job_scheduler_push_job (first, EV_JOB_PRIORITY_NONE);
+	ev_job_scheduler_push_job (second, EV_JOB_PRIORITY_NONE);
+	ev_job_scheduler_update_job (second, EV_JOB_PRIORITY_HIGH);
+	ev_job_scheduler_update_job (second, EV_JOB_PRIORITY_NONE);
+
+	g_mutex_lock (&order_lock);
+	order_released = TRUE;
+	g_cond_broadcast (&order_cond);
+	g_mutex_unlock (&order_lock);
+
+	ev_job_scheduler_wait ();
+	g_assert_cmpstr (order->str, ==, "12");
+
+	while (g_main_context_iteration (NULL, FALSE));
+	g_string_free (order, TRUE);
+	g_object_unref (blocker);
+	g_object_unref (first);
+	g_object_unref (second);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -747,6 +851,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/job/save-gz", test_job_save_gz);
 	g_test_add_func ("/libview/job/save-upper-case-extension",
 			 test_job_save_upper_case_extension);
+	g_test_add_func ("/libview/scheduler/update-job", test_scheduler_update_job);
 	g_test_add_func ("/libview/view/navigation", test_view_navigation);
 
 	result = g_test_run ();
