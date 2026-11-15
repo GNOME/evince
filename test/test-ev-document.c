@@ -815,6 +815,18 @@ test_missing_file (void)
 	g_assert_nonnull (error);
 }
 
+/* A file that no backend handles */
+static void
+test_unsupported_file (void)
+{
+	g_autoptr(GError) error = NULL;
+	EvDocument *document;
+
+	document = ev_test_load_document ("README", &error);
+	g_assert_null (document);
+	g_assert_nonnull (error);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -851,6 +863,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libdocument/pdf/attachments", test_attachments);
 	g_test_add_func ("/libdocument/pdf/forms", test_forms);
 	g_test_add_func ("/libdocument/missing-file", test_missing_file);
+	g_test_add_func ("/libdocument/unsupported-file", test_unsupported_file);
 
 	result = g_test_run ();
 
