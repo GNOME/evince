@@ -79,8 +79,16 @@ ev_attachment_finalize (GObject *object)
 	g_clear_pointer (&priv->cdatetime, g_date_time_unref);
 
 	if (priv->tmp_file) {
+		GFile *parent = g_file_get_parent (priv->tmp_file);
+
 		ev_tmp_file_unlink (priv->tmp_file);
 		g_clear_object (&priv->tmp_file);
+
+		/* The file lives in a directory made by ev_attachment_open() */
+		if (parent != NULL) {
+			g_file_delete (parent, NULL, NULL);
+			g_object_unref (parent);
+		}
 	}
 
 	G_OBJECT_CLASS (ev_attachment_parent_class)->finalize (object);
