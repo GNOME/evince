@@ -52,6 +52,22 @@ foreach name, cflags: libdocument_tests
   )
 endforeach
 
+test_ev_attachment = executable(
+  'test-ev-attachment',
+  'test-ev-attachment.c',
+  include_directories: top_inc,
+  dependencies: libevtest_dep,
+)
+
+test(
+  'test-ev-attachment',
+  test_ev_attachment,
+  env: test_env,
+  protocol: 'tap',
+  args: ['--tap'],
+  suite: 'libdocument',
+)
+
 test_ev_view = executable(
   'test-ev-view',
   'test-ev-view.c',
