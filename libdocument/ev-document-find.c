@@ -46,6 +46,11 @@ ev_document_find_find_text (EvDocumentFind *document_find,
 {
 	EvDocumentFindInterface *iface = EV_DOCUMENT_FIND_GET_IFACE (document_find);
 
+	if (iface->find_text == NULL) {
+		g_warning ("Unimplemented find_text() interface");
+		return NULL;
+	}
+
 	return iface->find_text (document_find, page, text, case_sensitive);
 }
 
@@ -88,12 +93,27 @@ ev_document_find_find_text_extended (EvDocumentFind *document_find,
 				     EvFindOptions   options)
 {
 	EvDocumentFindInterface *iface = EV_DOCUMENT_FIND_GET_IFACE (document_find);
+	GList *matches, *l;
 
 	if (iface->find_text_extended)
 		return iface->find_text_extended (document_find, page, text, options);
 
-	g_warning ("Unimplemented find_text_extended() interface");
-	return NULL;
+	/* Backends without the extended interface only report rectangles */
+	matches = ev_document_find_find_text_with_options (document_find, page, text, options);
+	for (l = matches; l != NULL; l = l->next) {
+		EvRectangle *rect = l->data;
+		EvFindRectangle *find_rect = ev_find_rectangle_new ();
+
+		find_rect->x1 = rect->x1;
+		find_rect->y1 = rect->y1;
+		find_rect->x2 = rect->x2;
+		find_rect->y2 = rect->y2;
+
+		ev_rectangle_free (rect);
+		l->data = find_rect;
+	}
+
+	return matches;
 }
 
 /* EvFindRectangle */
