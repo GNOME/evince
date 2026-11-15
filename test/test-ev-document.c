@@ -379,6 +379,39 @@ test_info (void)
 	g_object_unref (document);
 }
 
+static void
+test_info_copy (void)
+{
+	EvDocumentInfo *info = ev_document_info_new ();
+	EvDocumentInfo *copy;
+	GDateTime *created;
+
+	info->title = g_strdup ("A title");
+	info->n_pages = 7;
+
+	/* A new info has no dates; copying it must not touch them */
+	copy = ev_document_info_copy (info);
+	g_assert_nonnull (copy);
+	g_assert_cmpstr (copy->title, ==, "A title");
+	g_assert_true (copy->title != info->title);
+	g_assert_cmpint (copy->n_pages, ==, 7);
+	g_assert_null (ev_document_info_get_created_datetime (copy));
+	g_assert_null (ev_document_info_get_modified_datetime (copy));
+	ev_document_info_free (copy);
+
+	created = g_date_time_new_utc (2026, 1, 1, 0, 0, 0);
+	ev_document_info_take_created_datetime (info, g_date_time_ref (created));
+
+	copy = ev_document_info_copy (info);
+	g_assert_true (ev_document_info_get_created_datetime (copy) == created);
+	g_assert_cmpuint (copy->fields_mask & EV_DOCUMENT_INFO_CREATION_DATE, !=, 0);
+	g_assert_null (ev_document_info_get_modified_datetime (copy));
+
+	ev_document_info_free (copy);
+	ev_document_info_free (info);
+	g_date_time_unref (created);
+}
+
 static guint
 count_matches (EvDocument    *document,
 	       gint           index,
@@ -683,6 +716,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libdocument/pdf/password-gfile", test_password_gfile);
 	g_test_add_func ("/libdocument/pdf/password-stream", test_password_stream);
 	g_test_add_func ("/libdocument/pdf/info", test_info);
+	g_test_add_func ("/libdocument/info-copy", test_info_copy);
 	g_test_add_func ("/libdocument/pdf/find", test_find);
 	g_test_add_func ("/libdocument/pdf/outline", test_outline);
 	g_test_add_func ("/libdocument/pdf/named-dest", test_named_dest);
