@@ -368,8 +368,10 @@ fill_page_labels (GtkTreeModel   *tree_model,
 
 	document_links = EV_DOCUMENT_LINKS (job->document);
 	page_label = ev_document_links_get_link_page_label (document_links, link);
-	if (!page_label)
+	if (!page_label) {
+		g_object_unref (link);
 		return FALSE;
+	}
 
 	gtk_tree_store_set (GTK_TREE_STORE (tree_model), iter,
 			    EV_DOCUMENT_LINKS_COLUMN_PAGE_LABEL, page_label,
