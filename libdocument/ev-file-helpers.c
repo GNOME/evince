@@ -26,6 +26,9 @@
 #include <string.h>
 #include <errno.h>
 #include <fcntl.h>
+#ifndef _WIN32
+#include <sys/wait.h>
+#endif
 
 #include <glib.h>
 #include <glib/gstdio.h>
@@ -623,7 +626,9 @@ compression_run (const gchar       *uri,
 	gchar *filename, *filename_dst = NULL;
 	gchar *cmd;
 	gint   fd, pout;
+	GPid   pid = 0;
 	GError *err = NULL;
+	gboolean failed = FALSE;
 
 	if (type == EV_COMPRESSION_NONE)
 		return NULL;
@@ -658,9 +663,10 @@ compression_run (const gchar       *uri,
 	argv[3] = NULL;
 
 	if (g_spawn_async_with_pipes (NULL, argv, NULL,
-				      G_SPAWN_STDERR_TO_DEV_NULL,
+				      G_SPAWN_STDERR_TO_DEV_NULL |
+				      G_SPAWN_DO_NOT_REAP_CHILD,
                                       compression_child_setup_cb, GINT_TO_POINTER (fd),
-                                      NULL,
+                                      &pid,
 				      NULL, &pout, NULL, &err)) {
 		GIOChannel *in, *out;
 		gchar buf[BUFFER_SIZE];
@@ -691,12 +697,29 @@ compression_run (const gchar       *uri,
 
 		g_io_channel_unref (in);
 		g_io_channel_unref (out);
+
+#ifndef _WIN32
+		{
+			int status = 0;
+
+			if (waitpid (pid, &status, 0) == pid &&
+			    (!WIFEXITED (status) || WEXITSTATUS (status) != 0))
+				failed = TRUE;
+		}
+#endif
+		g_spawn_close_pid (pid);
 	}
 
 	close (fd);
 
 	if (err) {
 		g_propagate_error (error, err);
+	} else if (failed) {
+		if (error == NULL || *error == NULL)
+			g_set_error (error, G_FILE_ERROR, G_FILE_ERROR_FAILED,
+				     "The \"%s\" command failed.",
+				     compressor_cmds[type]);
+		g_unlink (filename_dst);
 	} else {
 		uri_dst = g_filename_to_uri (filename_dst, NULL, error);
 	}
