@@ -674,6 +674,7 @@ compression_run (const gchar       *uri,
 		gsize bytes_read, bytes_written;
 
 		in = g_io_channel_unix_new (pout);
+		g_io_channel_set_close_on_unref (in, TRUE);
 		g_io_channel_set_encoding (in, NULL, NULL);
 		out = g_io_channel_unix_new (fd);
 		g_io_channel_set_encoding (out, NULL, NULL);
