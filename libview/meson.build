@@ -112,6 +112,22 @@ test(
   env: {'EV_BACKENDS_DIR': meson.project_build_root() / 'backend'},
 )
 
+# EvAnnotationWindow is not exported, so build it into the test.
+test_ev_annotation_window = executable(
+  'test-ev-annotation-window',
+  sources: files('test-ev-annotation-window.c') + marshal_sources,
+  objects: libevview.extract_objects(
+    'ev-annotation-window.c',
+    'ev-color-contrast.c',
+    'ev-stock-icons.c',
+  ),
+  include_directories: top_inc,
+  dependencies: [libevview_dep] + deps,
+  c_args: cflags,
+)
+
+test('test-ev-annotation-window', test_ev_annotation_window)
+
 pkg.generate(
   libevview,
   filebase: 'evince-view-' + ev_api_version,
