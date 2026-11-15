@@ -329,8 +329,13 @@ ev_job_scheduler_wait (void)
 {
 	ev_debug_message (DEBUG_JOBS, "Waiting for empty job list");
 
-	while (job_list != NULL)
+	G_LOCK (job_list);
+	while (job_list != NULL) {
+		G_UNLOCK (job_list);
 		g_usleep (100);
+		G_LOCK (job_list);
+	}
+	G_UNLOCK (job_list);
 
 	ev_debug_message (DEBUG_JOBS, "Job list is empty");
 }
