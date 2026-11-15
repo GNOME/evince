@@ -49,7 +49,7 @@ struct _EvAnnotationMarkupInterface {
 struct _EvAnnotationText {
 	EvAnnotation parent;
 
-	gboolean             is_open : 1;
+	guint                is_open : 1;
 	EvAnnotationTextIcon icon;
 };
 
