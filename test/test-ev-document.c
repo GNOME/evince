@@ -670,6 +670,34 @@ test_annotations (void)
 	g_object_unref (document);
 }
 
+/* The annotation can hold the last references to itself and its page */
+static void
+test_remove_annotation (void)
+{
+	EvDocument *document = ev_test_load_document_or_fail ("test-features.pdf");
+	EvDocumentAnnotations *annots = EV_DOCUMENT_ANNOTATIONS (document);
+	EvPage *page;
+	EvMappingList *mapping_list;
+	EvAnnotation *annot;
+
+	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING,
+			       "Unimplemented annotation: POPPLER_ANNOT_SQUARE*");
+	page = ev_document_get_page (document, 0);
+	mapping_list = ev_document_annotations_get_annotations (annots, page);
+	g_test_assert_expected_messages ();
+	g_object_unref (page);
+	g_assert_nonnull (mapping_list);
+
+	annot = EV_ANNOTATION (((EvMapping *) ev_mapping_list_get_list (mapping_list)->data)->data);
+	ev_document_annotations_remove_annotation (annots, annot);
+
+	g_assert_cmpuint (ev_mapping_list_length (mapping_list), ==, 0);
+	g_assert_true (ev_document_annotations_document_is_modified (annots));
+
+	ev_mapping_list_unref (mapping_list);
+	g_object_unref (document);
+}
+
 static void
 test_attachments (void)
 {
@@ -798,6 +826,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libdocument/pdf/outline", test_outline);
 	g_test_add_func ("/libdocument/pdf/named-dest", test_named_dest);
 	g_test_add_func ("/libdocument/pdf/annotations", test_annotations);
+	g_test_add_func ("/libdocument/pdf/remove-annotation", test_remove_annotation);
 	g_test_add_func ("/libdocument/pdf/attachments", test_attachments);
 	g_test_add_func ("/libdocument/pdf/forms", test_forms);
 	g_test_add_func ("/libdocument/missing-file", test_missing_file);
