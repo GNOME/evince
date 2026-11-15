@@ -831,7 +831,7 @@ pdf_document_fonts_get_progress (EvDocumentFonts *document_fonts)
 
         n_pages = pdf_document_get_n_pages (EV_DOCUMENT (pdf_document));
 
-	return (double)pdf_document->fonts_scanned_pages / (double)n_pages;
+	return MIN (1.0, (double)pdf_document->fonts_scanned_pages / (double)n_pages);
 }
 
 static gboolean
