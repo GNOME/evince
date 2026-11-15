@@ -1752,6 +1752,21 @@ ev_job_save_dispose (GObject *object)
 	(* G_OBJECT_CLASS (ev_job_save_parent_class)->dispose) (object);
 }
 
+static EvCompressionType
+get_compression_from_uri (const gchar *uri)
+{
+	g_autofree gchar *lower = g_ascii_strdown (uri, -1);
+
+	if (g_str_has_suffix (lower, ".gz"))
+		return EV_COMPRESSION_GZIP;
+	if (g_str_has_suffix (lower, ".bz2"))
+		return EV_COMPRESSION_BZIP2;
+	if (g_str_has_suffix (lower, ".xz"))
+		return EV_COMPRESSION_LZMA;
+
+	return EV_COMPRESSION_NONE;
+}
+
 static gboolean
 ev_job_save_run (EvJob *job)
 {
@@ -1795,26 +1810,16 @@ ev_job_save_run (EvJob *job)
 	 * compress it again before saving
 	 */
 	if (g_object_get_data (G_OBJECT (job->document), "uri-uncompressed")) {
-		EvCompressionType ctype = EV_COMPRESSION_NONE;
-		const gchar      *ext;
-		gchar            *uri_comp;
+		EvCompressionType ctype = get_compression_from_uri (job_save->document_uri);
 
-		ext = g_strrstr (job_save->document_uri, ".gz");
-		if (ext && g_ascii_strcasecmp (ext, ".gz") == 0)
-			ctype = EV_COMPRESSION_GZIP;
+		if (ctype != EV_COMPRESSION_NONE) {
+			gchar *uri_comp;
 
-		ext = g_strrstr (job_save->document_uri, ".bz2");
-		if (ext && g_ascii_strcasecmp (ext, ".bz2") == 0)
-			ctype = EV_COMPRESSION_BZIP2;
+			uri_comp = ev_file_compress (local_uri, ctype, &error);
+			g_free (local_uri);
+			g_unlink (tmp_filename);
 
-		uri_comp = ev_file_compress (local_uri, ctype, &error);
-		g_free (local_uri);
-		g_unlink (tmp_filename);
-
-		if (!uri_comp || error) {
-			local_uri = NULL;
-		} else {
-			local_uri = uri_comp;
+			local_uri = error != NULL ? NULL : uri_comp;
 		}
 	}
 
@@ -1827,9 +1832,6 @@ ev_job_save_run (EvJob *job)
 
 		return FALSE;
 	}
-
-	if (!local_uri)
-		return FALSE;
 
 	ev_xfer_uri_simple (local_uri, job_save->uri, &error);
 	ev_tmp_uri_unlink (local_uri);
