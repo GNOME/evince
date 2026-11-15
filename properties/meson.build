@@ -12,6 +12,19 @@ libevproperties_dep = declare_dependency(
   link_with: libevproperties,
 )
 
+test_ev_properties_view = executable(
+  'test-ev-properties-view',
+  'test-ev-properties-view.c',
+  include_directories: top_inc,
+  dependencies: libevproperties_dep,
+)
+
+test(
+  'test-ev-properties-view',
+  test_ev_properties_view,
+  env: {'EV_BACKENDS_DIR': meson.project_build_root() / 'backend'},
+)
+
 if enable_nautilus
   deps = [
     libevdocument_dep,
