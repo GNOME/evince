@@ -1215,12 +1215,11 @@ ev_document_find_page_by_label (EvDocument  *document,
 	value = strtol (page_label, &endptr, 10);
 	if (endptr[0] == '\0') {
 		/* Page number is an integer */
-		page = MIN (G_MAXINT, value);
+		page = CLAMP (value, G_MININT, G_MAXINT);
 
 		/* convert from a page label to a page offset */
-		page --;
-		if (page >= 0 && page < priv->n_pages) {
-			*page_index = page;
+		if (page >= 1 && page <= priv->n_pages) {
+			*page_index = page - 1;
 			return TRUE;
 		}
 	}
