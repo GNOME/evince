@@ -1,0 +1,96 @@
+/*
+ * Copyright (C) 2026 Germán Poo-Caamaño <gpoo@gnome.org>
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2, or (at your option)
+ * any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
+ */
+
+#include <gtk/gtk.h>
+
+#include "ev-test-utils.h"
+#include "ev-pixbuf-cache.h"
+#include "ev-view.h"
+
+#define CACHE_SIZE (100 * 1024 * 1024)
+#define TIMEOUT_SECONDS 5
+
+static gboolean
+wait_for_surface (EvPixbufCache *cache,
+		  gint           page)
+{
+	gint64 end = g_get_monotonic_time () + TIMEOUT_SECONDS * G_USEC_PER_SEC;
+
+	while (g_get_monotonic_time () < end) {
+		while (g_main_context_iteration (NULL, FALSE));
+
+		if (ev_pixbuf_cache_get_surface (cache, page) != NULL)
+			return TRUE;
+
+		g_usleep (1000);
+	}
+
+	return FALSE;
+}
+
+/* The first page is preloaded when the second one is visible */
+static void
+test_preload_first_page (void)
+{
+	EvDocument *document;
+	EvDocumentModel *model;
+	EvPixbufCache *cache;
+	GtkWidget *view;
+
+	if (!gtk_init_check (NULL, NULL)) {
+		g_test_skip ("No display");
+		return;
+	}
+
+	document = ev_test_load_document_or_fail ("shapes.pdf");
+	g_assert_cmpint (ev_document_get_n_pages (document), ==, 2);
+
+	model = ev_document_model_new_with_document (document);
+	view = ev_view_new ();
+	g_object_ref_sink (view);
+	cache = ev_pixbuf_cache_new (view, model, CACHE_SIZE);
+
+	ev_pixbuf_cache_set_page_range (cache, 1, 1, NULL);
+	g_assert_true (wait_for_surface (cache, 1));
+	g_assert_true (wait_for_surface (cache, 0));
+
+	g_object_unref (cache);
+	g_object_unref (view);
+	g_object_unref (model);
+	g_object_unref (document);
+}
+
+int
+main (int argc,
+      char *argv[])
+{
+	int result;
+
+	g_test_init (&argc, &argv, NULL);
+
+	if (!ev_init ())
+		g_error ("No document backends found");
+
+	g_test_add_func ("/libview/pixbuf-cache/preload-first-page", test_preload_first_page);
+
+	result = g_test_run ();
+
+	ev_shutdown ();
+
+	return result;
+}
