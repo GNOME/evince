@@ -3083,22 +3083,26 @@ pdf_document_annotations_remove_annotation (EvDocumentAnnotations *document_anno
         PopplerAnnot  *poppler_annot;
         EvMappingList *mapping_list;
         EvMapping     *annot_mapping;
+        gint           page_index;
 
         poppler_annot = POPPLER_ANNOT (g_object_get_data (G_OBJECT (annot), "poppler-annot"));
         pdf_document = PDF_DOCUMENT (document_annotations);
         page = ev_annotation_get_page (annot);
         poppler_page = POPPLER_PAGE (page->backend_page);
+        /* Removing the mapping can release the last reference to the
+         * annotation, and with it the one to its page */
+        page_index = page->index;
 
 	poppler_page_remove_annot (poppler_page, poppler_annot);
 
         /* We don't check for pdf_document->annots, if it were NULL then something is really wrong */
         mapping_list = (EvMappingList *)g_hash_table_lookup (pdf_document->annots,
-                                                             GINT_TO_POINTER (page->index));
+                                                             GINT_TO_POINTER (page_index));
         if (mapping_list) {
                 annot_mapping = ev_mapping_list_find (mapping_list, annot);
                 ev_mapping_list_remove (mapping_list, annot_mapping);
 		if (ev_mapping_list_length (mapping_list) == 0)
-			g_hash_table_remove (pdf_document->annots, GINT_TO_POINTER (page->index));
+			g_hash_table_remove (pdf_document->annots, GINT_TO_POINTER (page_index));
         }
 
         pdf_document->annots_modified = TRUE;
