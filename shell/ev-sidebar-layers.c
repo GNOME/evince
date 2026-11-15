@@ -241,6 +241,7 @@ ev_sidebar_layers_visibility_toggled (GtkCellRendererToggle *cell,
 	}
 
 	gtk_tree_path_free (path);
+	g_object_unref (layer);
 
 	g_signal_emit (ev_layers, signals[LAYERS_VISIBILITY_CHANGED], 0);
 }
@@ -373,6 +374,7 @@ update_layers_state (GtkTreeModel     *model,
 						    EV_DOCUMENT_LAYERS_COLUMN_VISIBLE, layer_visible,
 						    -1);
 			}
+			g_object_unref (layer);
 		}
 
 		if (gtk_tree_model_iter_children (model, &child_iter, iter))
