@@ -849,6 +849,8 @@ ev_annotation_markup_get_properties (EvAnnotationMarkup *markup)
 	props = g_object_get_qdata (G_OBJECT (markup), props_key);
 	if (!props) {
 		props = g_slice_new0 (EvAnnotationMarkupProps);
+		props->opacity = 1.0;
+		props->has_popup = TRUE;
 		g_object_set_qdata_full (G_OBJECT (markup),
 					 props_key, props,
 					 (GDestroyNotify) ev_annotation_markup_props_free);
