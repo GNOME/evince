@@ -344,7 +344,7 @@ dvi_document_file_exporter_iface_init (EvFileExporterInterface *iface)
 	iface->get_capabilities = dvi_document_file_exporter_get_capabilities;
 }
 
-#define RGB2ULONG(r,g,b) ((0xFF<<24)|(r<<16)|(g<<8)|(b))
+#define RGB2ULONG(r,g,b) ((0xFFUL << 24) | ((Ulong) (r) << 16) | ((Ulong) (g) << 8) | (Ulong) (b))
 
 static gboolean
 hsb2rgb (float h, float s, float v, guchar *red, guchar *green, guchar *blue)
