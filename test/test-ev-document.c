@@ -827,6 +827,42 @@ test_unsupported_file (void)
 	g_assert_nonnull (error);
 }
 
+static G_GNUC_NO_INLINE void
+clobber_stack (void)
+{
+	volatile guchar buffer[4096];
+	gsize i;
+
+	for (i = 0; i < sizeof (buffer); i++)
+		buffer[i] = 0xa5;
+}
+
+/* The deprecated "color" property must point to memory that stays valid */
+static void
+test_annotation_color_property (void)
+{
+	GdkRGBA rgba = { 0.0, 0.5, 1.0, 1.0 };
+	EvPage *page = ev_page_new (0);
+	EvAnnotation *annot = ev_annotation_text_new (page);
+	gpointer color = NULL;
+
+	ev_annotation_set_rgba (annot, &rgba);
+
+	g_object_get (annot, "color", &color, NULL);
+	g_assert_nonnull (color);
+	clobber_stack ();
+
+	G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+	g_assert_cmpuint (((GdkColor *) color)->red, ==, 0);
+	g_assert_cmpuint (((GdkColor *) color)->green, >=, 0x7f00);
+	g_assert_cmpuint (((GdkColor *) color)->green, <=, 0x8100);
+	g_assert_cmpuint (((GdkColor *) color)->blue, ==, 0xffff);
+	G_GNUC_END_IGNORE_DEPRECATIONS
+
+	g_object_unref (annot);
+	g_object_unref (page);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -864,6 +900,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libdocument/pdf/forms", test_forms);
 	g_test_add_func ("/libdocument/missing-file", test_missing_file);
 	g_test_add_func ("/libdocument/unsupported-file", test_unsupported_file);
+	g_test_add_func ("/libdocument/annotation/color-property", test_annotation_color_property);
 
 	result = g_test_run ();
 
