@@ -722,8 +722,8 @@ static void synctex_reader_free(synctex_reader_p reader) {
     }
 }
 /*
- *  Return reader on success.
- *  Deallocate reader and return NULL on failure.
+ *  Return reader on success, NULL on failure.
+ *  The caller owns reader in both cases.
  */
 static synctex_reader_p synctex_reader_init_with_output_file(synctex_reader_p reader, const char * output, const char * build_directory) {
     if (reader) {
@@ -756,7 +756,6 @@ static synctex_reader_p synctex_reader_init_with_output_file(synctex_reader_p re
 #ifdef SYNCTEX_DEBUG
             return reader;
 #else
-            synctex_reader_free(reader);
             return NULL;
 #endif
         }
@@ -6026,9 +6025,10 @@ synctex_scanner_p synctex_scanner_new_with_output_file(const char * output, cons
         _synctex_error("malloc problem");
         return NULL;
     }
-    if ((scanner->reader = synctex_reader_init_with_output_file(scanner->reader, output, build_directory))) {
+    if (synctex_reader_init_with_output_file(scanner->reader, output, build_directory)) {
         return parse? synctex_scanner_parse(scanner):scanner;
     }
+    synctex_scanner_free(scanner);
     return NULL;
 }
 
