@@ -1256,9 +1256,11 @@ test_view_misc (void)
 	if (!view_fixture_init (&f, "shapes.pdf"))
 		return;
 
+	G_GNUC_BEGIN_IGNORE_DEPRECATIONS
 	ev_view_set_loading (EV_VIEW (f.view), TRUE);
 	g_assert_true (ev_view_is_loading (EV_VIEW (f.view)));
 	ev_view_set_loading (EV_VIEW (f.view), FALSE);
+	G_GNUC_END_IGNORE_DEPRECATIONS
 	g_assert_false (ev_view_is_loading (EV_VIEW (f.view)));
 
 	g_assert_true (ev_view_get_allow_links_change_zoom (EV_VIEW (f.view)));

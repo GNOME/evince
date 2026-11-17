@@ -34,6 +34,7 @@ test_page_border_size (void)
 {
 	GtkBorder border;
 
+	G_GNUC_BEGIN_IGNORE_DEPRECATIONS
 	ev_document_misc_get_page_border_size (50, 50, &border);
 	g_assert_cmpint (border.left, ==, 1);
 	g_assert_cmpint (border.top, ==, 1);
@@ -51,6 +52,7 @@ test_page_border_size (void)
 	g_assert_cmpint (border.left, ==, 1);
 	g_assert_cmpint (border.right, ==, 4);
 	g_assert_cmpint (border.bottom, ==, 4);
+	G_GNUC_END_IGNORE_DEPRECATIONS
 }
 
 static guint32
@@ -85,7 +87,9 @@ test_thumbnail_frame (void)
 	source = gdk_pixbuf_new (GDK_COLORSPACE_RGB, TRUE, 8, 10, 20);
 	gdk_pixbuf_fill (source, 0xff0000ff);
 
+	G_GNUC_BEGIN_IGNORE_DEPRECATIONS
 	frame = ev_document_misc_get_thumbnail_frame (-1, -1, source);
+	G_GNUC_END_IGNORE_DEPRECATIONS
 	g_assert_nonnull (frame);
 	g_assert_cmpint (gdk_pixbuf_get_width (frame), ==, 14);
 	g_assert_cmpint (gdk_pixbuf_get_height (frame), ==, 24);
@@ -113,7 +117,9 @@ test_loading_thumbnail (void)
 {
 	GdkPixbuf *thumbnail;
 
+	G_GNUC_BEGIN_IGNORE_DEPRECATIONS
 	thumbnail = ev_document_misc_get_loading_thumbnail (30, 40, FALSE);
+	G_GNUC_END_IGNORE_DEPRECATIONS
 	g_assert_cmpint (gdk_pixbuf_get_width (thumbnail), ==, 34);
 	g_assert_cmpint (gdk_pixbuf_get_height (thumbnail), ==, 44);
 	g_assert_cmphex (pixbuf_rgb (thumbnail, 15, 20), ==, WHITE);
@@ -121,7 +127,9 @@ test_loading_thumbnail (void)
 	g_object_unref (thumbnail);
 
 	/* With inverted colours the page stays black */
+	G_GNUC_BEGIN_IGNORE_DEPRECATIONS
 	thumbnail = ev_document_misc_get_loading_thumbnail (30, 40, TRUE);
+	G_GNUC_END_IGNORE_DEPRECATIONS
 	g_assert_cmphex (pixbuf_rgb (thumbnail, 15, 20), ==, BLACK);
 	g_object_unref (thumbnail);
 }
