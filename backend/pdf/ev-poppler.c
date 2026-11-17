@@ -3234,7 +3234,7 @@ pdf_document_annotations_add_annotation (EvDocumentAnnotations *document_annotat
 		mapping_list = ev_mapping_list_new (page->index, list, (GDestroyNotify)g_object_unref);
 		g_hash_table_insert (pdf_document->annots,
 				     GINT_TO_POINTER (page->index),
-				     ev_mapping_list_ref (mapping_list));
+				     mapping_list);
 	}
 
 	pdf_document->annots_modified = TRUE;
