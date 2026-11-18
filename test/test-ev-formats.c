@@ -40,6 +40,21 @@ skip_unless (gboolean     built,
 	return built;
 }
 
+/* The comics backend decodes its pages with gdk-pixbuf */
+static gboolean
+skip_unless_comics (void)
+{
+	if (!skip_unless (EV_TEST_HAVE_COMICS, "Comics"))
+		return FALSE;
+
+	if (!ev_test_can_decode_images ()) {
+		g_test_skip ("Images cannot be decoded");
+		return FALSE;
+	}
+
+	return TRUE;
+}
+
 static gchar *
 tmp_filename (const gchar *template)
 {
@@ -150,14 +165,14 @@ assert_comics_order (const gchar *filename)
 static void
 test_comics_zip_order (void)
 {
-	if (skip_unless (EV_TEST_HAVE_COMICS, "Comics"))
+	if (skip_unless_comics ())
 		assert_comics_order ("test-order.cbz");
 }
 
 static void
 test_comics_tar_order (void)
 {
-	if (skip_unless (EV_TEST_HAVE_COMICS, "Comics"))
+	if (skip_unless_comics ())
 		assert_comics_order ("test-order.cbt");
 }
 
@@ -167,7 +182,7 @@ test_comics_rotated (void)
 	EvDocument *document;
 	cairo_surface_t *surface;
 
-	if (!skip_unless (EV_TEST_HAVE_COMICS, "Comics"))
+	if (!skip_unless_comics ())
 		return;
 
 	document = ev_test_load_document_or_fail ("test-order.cbz");

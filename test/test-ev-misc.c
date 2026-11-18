@@ -585,6 +585,13 @@ test_image (void)
 	g_assert_cmpint (ev_image_get_id (image), ==, 7);
 	g_assert_null (ev_image_get_tmp_uri (image));
 
+	/* Saving and loading the image use gdk-pixbuf */
+	if (!ev_test_can_decode_images ()) {
+		g_test_skip ("Images cannot be decoded");
+		g_object_unref (image);
+		return;
+	}
+
 	pixbuf = gdk_pixbuf_new (GDK_COLORSPACE_RGB, FALSE, 8, 5, 6);
 	gdk_pixbuf_fill (pixbuf, 0xff0000ff);
 
