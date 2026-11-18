@@ -823,6 +823,100 @@ test_scheduler_update_job (void)
 	g_object_unref (second);
 }
 
+/* A job whose last reference takes a while to be released */
+typedef struct {
+	EvJob parent;
+} TestSlowJob;
+
+typedef struct {
+	EvJobClass parent_class;
+} TestSlowJobClass;
+
+GType test_slow_job_get_type (void);
+
+G_DEFINE_TYPE (TestSlowJob, test_slow_job, EV_TYPE_JOB)
+
+static gint slow_job_finalized = 0;
+
+static gboolean
+test_slow_job_run (EvJob *job)
+{
+	/* No "finished" signal, so the scheduler keeps the last reference */
+	return FALSE;
+}
+
+static void
+test_slow_job_finalize (GObject *object)
+{
+	g_usleep (G_USEC_PER_SEC / 5);
+	g_atomic_int_set (&slow_job_finalized, 1);
+
+	G_OBJECT_CLASS (test_slow_job_parent_class)->finalize (object);
+}
+
+static void
+test_slow_job_init (TestSlowJob *self)
+{
+	EV_JOB (self)->run_mode = EV_JOB_RUN_THREAD;
+}
+
+static void
+test_slow_job_class_init (TestSlowJobClass *klass)
+{
+	G_OBJECT_CLASS (klass)->finalize = test_slow_job_finalize;
+	EV_JOB_CLASS (klass)->run = test_slow_job_run;
+}
+
+/* ev_job_scheduler_wait() returns once the scheduler released the jobs */
+static void
+test_scheduler_wait_releases_jobs (void)
+{
+	EvJob *job = g_object_new (test_slow_job_get_type (), NULL);
+
+	g_atomic_int_set (&slow_job_finalized, 0);
+	ev_job_scheduler_push_job (job, EV_JOB_PRIORITY_NONE);
+	g_object_unref (job);
+
+	ev_job_scheduler_wait ();
+	g_assert_true (g_atomic_int_get (&slow_job_finalized));
+}
+
+/* A thread job cancelled while queued is released before
+ * ev_job_scheduler_wait() returns, without a main loop */
+static void
+test_scheduler_wait_cancelled_job (void)
+{
+	EvJob *blocker = test_order_job_new ("blocker", TRUE);
+	EvJob *job = g_object_new (test_slow_job_get_type (), NULL);
+
+	order = g_string_new (NULL);
+	order_blocked = FALSE;
+	order_released = FALSE;
+	g_atomic_int_set (&slow_job_finalized, 0);
+
+	ev_job_scheduler_push_job (blocker, EV_JOB_PRIORITY_URGENT);
+	g_mutex_lock (&order_lock);
+	while (!order_blocked)
+		g_cond_wait (&order_cond, &order_lock);
+	g_mutex_unlock (&order_lock);
+
+	ev_job_scheduler_push_job (job, EV_JOB_PRIORITY_NONE);
+	ev_job_cancel (job);
+	g_object_unref (job);
+
+	g_mutex_lock (&order_lock);
+	order_released = TRUE;
+	g_cond_broadcast (&order_cond);
+	g_mutex_unlock (&order_lock);
+
+	ev_job_scheduler_wait ();
+	g_assert_true (g_atomic_int_get (&slow_job_finalized));
+
+	while (g_main_context_iteration (NULL, FALSE));
+	g_string_free (order, TRUE);
+	g_object_unref (blocker);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -852,6 +946,10 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/job/save-upper-case-extension",
 			 test_job_save_upper_case_extension);
 	g_test_add_func ("/libview/scheduler/update-job", test_scheduler_update_job);
+	g_test_add_func ("/libview/scheduler/wait-releases-jobs",
+			 test_scheduler_wait_releases_jobs);
+	g_test_add_func ("/libview/scheduler/wait-cancelled-job",
+			 test_scheduler_wait_cancelled_job);
 	g_test_add_func ("/libview/view/navigation", test_view_navigation);
 
 	result = g_test_run ();
