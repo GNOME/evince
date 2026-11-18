@@ -106,7 +106,7 @@ ev_scheduler_job_list_add (EvSchedulerJob *job)
 static void
 ev_scheduler_job_list_remove (EvSchedulerJob *job)
 {
-	ev_debug_message (DEBUG_JOBS, "%s", EV_GET_TYPE_NAME (job->job));
+	ev_debug_message (DEBUG_JOBS, "%p", job);
 
 	G_LOCK (job_list);
 
@@ -116,18 +116,10 @@ ev_scheduler_job_list_remove (EvSchedulerJob *job)
 }
 
 static void
-ev_scheduler_job_free (EvSchedulerJob *job)
-{
-	if (!job)
-		return;
-
-	g_object_unref (job->job);
-	g_free (job);
-}
-
-static void
 ev_scheduler_job_destroy (EvSchedulerJob *job)
 {
+	EvJob *ev_job;
+
 	ev_debug_message (DEBUG_JOBS, "%s", EV_GET_TYPE_NAME (job->job));
 
 	if (job->job->run_mode == EV_JOB_RUN_MAIN_LOOP) {
@@ -140,8 +132,16 @@ ev_scheduler_job_destroy (EvSchedulerJob *job)
 						      job);
 	}
 
+	/* Release the job before it leaves the list: ev_job_scheduler_wait()
+	 * returns when the list is empty, and dropping the last reference to
+	 * the job may dispose its document */
+	G_LOCK (job_list);
+	ev_job = g_steal_pointer (&job->job);
+	G_UNLOCK (job_list);
+	g_object_unref (ev_job);
+
 	ev_scheduler_job_list_remove (job);
-	ev_scheduler_job_free (job);
+	g_free (job);
 }
 
 static void
