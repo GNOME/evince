@@ -221,21 +221,26 @@ ev_sidebar_annotations_annot_changed (EvSidebarAnnotations *sidebar_annots,
 	ev_sidebar_annotations_load (sidebar_annots);
 }
 
-void
-ev_sidebar_annotations_annot_removed (EvSidebarAnnotations *sidebar_annots)
+static void
+ev_sidebar_annotations_clear (EvSidebarAnnotations *sidebar_annots)
 {
 	EvSidebarAnnotationsPrivate *priv = GET_PRIVATE (sidebar_annots);
 	GtkTreeSelection *selection;
 
-	/* The model points to the mapping of the removed annotation, which
-	 * is already freed, so do not keep it until the job finishes */
 	selection = gtk_tree_view_get_selection (GTK_TREE_VIEW (priv->tree_view));
 	if (priv->selection_changed_id != 0)
 		g_signal_handler_block (selection, priv->selection_changed_id);
 	gtk_tree_store_clear (priv->tree_model);
 	if (priv->selection_changed_id != 0)
 		g_signal_handler_unblock (selection, priv->selection_changed_id);
+}
 
+void
+ev_sidebar_annotations_annot_removed (EvSidebarAnnotations *sidebar_annots)
+{
+	/* The model points to the mapping of the removed annotation, which
+	 * is already freed, so do not keep it until the job finishes */
+	ev_sidebar_annotations_clear (sidebar_annots);
 	ev_sidebar_annotations_load (sidebar_annots);
 }
 
@@ -494,6 +499,17 @@ ev_sidebar_annotations_document_changed_cb (EvDocumentModel      *model,
 {
 	EvDocument *document = ev_document_model_get_document (model);
 	EvSidebarAnnotationsPrivate *priv = GET_PRIVATE (sidebar_annots);
+
+	/* The rows point to the mappings of the previous document, and the
+	 * pending job would add them again */
+	if (priv->job != NULL) {
+		g_signal_handlers_disconnect_by_func (priv->job,
+						      job_finished_callback,
+						      sidebar_annots);
+		ev_job_cancel (priv->job);
+		g_clear_object (&priv->job);
+	}
+	ev_sidebar_annotations_clear (sidebar_annots);
 
 	if (!EV_IS_DOCUMENT_ANNOTATIONS (document))
 		return;
