@@ -125,6 +125,23 @@ foreach name: ['test-ev-view', 'test-ev-jobs']
   )
 endforeach
 
+test_ev_page_action_widget = executable(
+  'test-ev-page-action-widget',
+  'test-ev-page-action-widget.c',
+  include_directories: top_inc,
+  dependencies: [libevtest_dep, libevmisc_dep],
+  c_args: test_backend_cflags,
+)
+
+test(
+  'test-ev-page-action-widget',
+  test_ev_page_action_widget,
+  env: test_env,
+  protocol: 'tap',
+  args: ['--tap'],
+  suite: 'libmisc',
+)
+
 if enable_thumbnailer
   thumbnailer_env = test_env
   thumbnailer_env.set('EV_TEST_THUMBNAILER', thumbnailer.full_path())

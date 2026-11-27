@@ -684,6 +684,30 @@ def make_outline_newlines_pdf():
     w.write(out('test-outline-newlines.pdf'), catalog)
 
 
+def make_labels_outline_pdf():
+    w = PDFWriter()
+    catalog = w.reserve()
+    pages = w.reserve()
+    outlines = w.reserve()
+    item = w.reserve()
+    content = w.stream('', '')
+    kids = [w.reserve() for _ in range(3)]
+    for kid in kids:
+        w.set(kid, '<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %d %d] '
+                   '/Contents %d 0 R >>' % (pages, WIDTH, HEIGHT, content))
+    w.set(item, '<< /Title (Chapter) /Parent %d 0 R /Dest [%d 0 R /Fit] >>'
+                % (outlines, kids[0]))
+    w.set(outlines, '<< /Type /Outlines /First %d 0 R /Last %d 0 R /Count 1 >>'
+                    % (item, item))
+    w.set(pages, '<< /Type /Pages /Kids [%s] /Count %d >>'
+                 % (' '.join('%d 0 R' % kid for kid in kids), len(kids)))
+    # Issue #2123: labels that are neither numbers nor Roman numerals
+    w.set(catalog, '<< /Type /Catalog /Pages %d 0 R /Outlines %d 0 R '
+                   '/PageLabels << /Nums [0 << /S /D /P (6-) /St 131 >>] >> >>'
+                   % (pages, outlines))
+    w.write(out('test-labels-outline.pdf'), catalog)
+
+
 def main():
     make_pdf()
     make_password_pdf()
@@ -692,6 +716,7 @@ def main():
     make_bad_links_pdf()
     make_bad_xmp_pdf()
     make_outline_newlines_pdf()
+    make_labels_outline_pdf()
     make_ps()
     make_tiff()
     make_cbz()
