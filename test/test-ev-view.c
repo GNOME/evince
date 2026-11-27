@@ -1289,6 +1289,50 @@ test_view_misc (void)
 	view_fixture_clear (&f);
 }
 
+/* Issue #1730: a click outside the pages cancels adding an annotation, and
+ * the toolbar needs "annot-cancel-add" to release its button.
+ */
+static void
+test_view_add_annotation_outside_page (void)
+{
+	ViewFixture f;
+	GdkEvent *event;
+	GdkSeat *seat;
+	GdkRectangle area;
+	GtkBorder border;
+	gint cancelled = 0;
+	gboolean handled = FALSE;
+
+	if (!view_fixture_init (&f, "shapes.pdf"))
+		return;
+
+	ev_document_model_set_sizing_mode (f.model, EV_SIZING_FREE);
+	ev_document_model_set_scale (f.model, 0.5);
+	process_events ();
+	g_assert_true (ev_view_get_page_extents (EV_VIEW (f.view), 0, &area, &border));
+	g_assert_cmpint (area.x, >, 2);
+
+	g_signal_connect_swapped (f.view, "annot-cancel-add",
+				  G_CALLBACK (count_cb), &cancelled);
+	ev_view_begin_add_annotation (EV_VIEW (f.view), EV_ANNOTATION_TYPE_TEXT);
+
+	seat = gdk_display_get_default_seat (gtk_widget_get_display (f.view));
+	event = gdk_event_new (GDK_BUTTON_PRESS);
+	event->button.window = g_object_ref (gtk_widget_get_window (f.view));
+	event->button.time = GDK_CURRENT_TIME;
+	event->button.button = 1;
+	event->button.x = 1;
+	event->button.y = 1;
+	gdk_event_set_device (event, gdk_seat_get_pointer (seat));
+	g_signal_emit_by_name (f.view, "button-press-event", event, &handled);
+	gdk_event_free (event);
+
+	g_assert_true (handled);
+	g_assert_cmpint (cancelled, ==, 1);
+
+	view_fixture_clear (&f);
+}
+
 /* Rotation restored from the metadata before the document is set: the
  * view has no pixbuf cache yet, so it must not clear the selection */
 static void
@@ -1716,6 +1760,8 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/view/find", test_view_find);
 	g_test_add_func ("/libview/view/caret", test_view_caret);
 	g_test_add_func ("/libview/view/misc", test_view_misc);
+	g_test_add_func ("/libview/view/add-annotation-outside-page",
+			 test_view_add_annotation_outside_page);
 	g_test_add_func ("/libview/view/rotation-before-document",
 			 test_view_rotation_before_document);
 	g_test_add_func ("/libview/print-operation/properties", test_print_operation);
