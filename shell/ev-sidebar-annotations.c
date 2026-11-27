@@ -387,6 +387,18 @@ ev_sidebar_annotations_document_changed_cb (EvDocumentModel      *model,
 					    EvSidebarAnnotations *sidebar_annots)
 {
 	EvDocument *document = ev_document_model_get_document (model);
+	EvSidebarAnnotationsPrivate *priv = GET_PRIVATE (sidebar_annots);
+
+	/* The rows point to the mappings of the previous document, and the
+	 * pending job would add them again */
+	if (priv->job != NULL) {
+		g_signal_handlers_disconnect_by_func (priv->job,
+						      job_finished_callback,
+						      sidebar_annots);
+		ev_job_cancel (priv->job);
+		g_clear_object (&priv->job);
+	}
+	gtk_list_box_remove_all (GTK_LIST_BOX (priv->list_box));
 
 	if (!EV_IS_DOCUMENT_ANNOTATIONS (document))
 		return;
