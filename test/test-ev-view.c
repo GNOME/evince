@@ -1533,6 +1533,93 @@ test_view_focus_document_changed (void)
 }
 
 static void
+find_entry_cb (GtkWidget *widget,
+	       gpointer   data)
+{
+	GtkWidget **entry = data;
+
+	if (GTK_IS_ENTRY (widget))
+		*entry = widget;
+}
+
+/* Focus the text field of test-features.pdf through its accessible, which
+ * adds a GtkEntry to the view */
+static GtkWidget *
+focus_text_form_field (GtkWidget *view)
+{
+	AtkObject *page;
+	GtkWidget *entry = NULL;
+	gint       i;
+
+	page = atk_object_ref_accessible_child (gtk_widget_get_accessible (view), 0);
+	for (i = 0; i < atk_object_get_n_accessible_children (page); i++) {
+		AtkObject *child = atk_object_ref_accessible_child (page, i);
+
+		if (atk_object_get_role (child) == ATK_ROLE_ENTRY)
+			atk_component_grab_focus (ATK_COMPONENT (child));
+		g_object_unref (child);
+	}
+	g_object_unref (page);
+
+	gtk_container_foreach (GTK_CONTAINER (view), find_entry_cb, &entry);
+
+	return entry;
+}
+
+static GtkWidget *
+create_form_field_view (EvDocument       *document,
+			EvDocumentModel **model)
+{
+	GtkWidget *view;
+
+	*model = ev_document_model_new_with_document (document);
+	create_view_window (*model, &view);
+	g_assert_true (wait_for_page_accessible (view));
+
+	return view;
+}
+
+/* A "changed" signal that does not change the text leaked it */
+static void
+test_view_form_field_text_unchanged (void)
+{
+	EvDocument      *document;
+	EvDocumentModel *model;
+	GtkWidget       *view;
+	GtkWidget       *entry;
+	GLogLevelFlags   fatal_mask;
+
+	if (!gtk_init_check (NULL, NULL)) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+#if EV_TEST_HAVE_PDF
+	document = ev_test_load_document_or_fail ("test-features.pdf");
+#else
+	g_test_skip ("PDF backend not built");
+	return;
+#endif
+
+	/* The square annotation of test-features.pdf is not implemented */
+	fatal_mask = g_log_set_always_fatal (G_LOG_FATAL_MASK | G_LOG_LEVEL_CRITICAL);
+
+	view = create_form_field_view (document, &model);
+	entry = focus_text_form_field (view);
+	g_assert_nonnull (entry);
+
+	gtk_entry_set_text (GTK_ENTRY (entry), "Other");
+	g_signal_emit_by_name (entry, "changed");
+	g_signal_emit_by_name (entry, "changed");
+
+	gtk_widget_destroy (gtk_widget_get_toplevel (view));
+	g_object_unref (model);
+	g_object_unref (document);
+
+	g_log_set_always_fatal (fatal_mask);
+}
+
+static void
 motion_at (GtkWidget *view,
 	   gdouble    x,
 	   gdouble    y)
@@ -1925,6 +2012,8 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/print-operation/properties", test_print_operation);
 	g_test_add_func ("/libview/view/focus-document-changed",
 			 test_view_focus_document_changed);
+	g_test_add_func ("/libview/view/form-field-text-unchanged",
+			 test_view_form_field_text_unchanged);
 	g_test_add_func ("/libview/view/link-preview-invalid-dest",
 			 test_view_link_preview_invalid_dest);
 	g_test_add_func ("/libview/view/annotation-popup-visible",
