@@ -1594,6 +1594,50 @@ test_view_link_preview_invalid_dest (void)
 	g_object_unref (document);
 }
 
+/* In the default dual layout the first page is alone and the pages 1-2
+ * are side by side, but the fit zoom took the size of page 0 for page 1
+ */
+static void
+test_view_dual_page_fit (void)
+{
+	ViewFixture f;
+	GtkAllocation allocation;
+	GdkRectangle area;
+	GtkBorder border;
+	gdouble scale;
+	gboolean timed_out = FALSE;
+	guint timeout_id;
+
+	if (!view_fixture_init (&f, "test-dual-sizes.pdf"))
+		return;
+
+	/* Fitting the width of the wide page in continuous mode */
+	ev_document_model_set_sizing_mode (f.model, EV_SIZING_FIT_WIDTH);
+	process_events ();
+	scale = ev_document_model_get_scale (f.model);
+
+	ev_document_model_set_continuous (f.model, FALSE);
+	ev_document_model_set_page_layout (f.model, EV_PAGE_LAYOUT_DUAL);
+	ev_document_model_set_page (f.model, 1);
+
+	/* The view is resized in a later frame */
+	timeout_id = g_timeout_add_seconds (10, timeout_cb, &timed_out);
+	while (!timed_out && ev_document_model_get_scale (f.model) == scale)
+		g_main_context_iteration (NULL, TRUE);
+	if (!timed_out)
+		g_source_remove (timeout_id);
+	process_events ();
+
+	gtk_widget_get_allocation (f.view, &allocation);
+	g_assert_true (ev_view_get_page_extents (EV_VIEW (f.view), 1, &area, &border));
+	/* The two narrow pages fill the width, less the borders and the
+	 * spacing; sized as the wide page they took a third of it */
+	g_assert_cmpint (2 * area.width, >, allocation.width / 2);
+	g_assert_cmpint (2 * area.width, <=, allocation.width);
+
+	view_fixture_clear (&f);
+}
+
 static gint
 count_shown_annotation_windows (GtkWidget *window)
 {
@@ -1760,6 +1804,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/view/find", test_view_find);
 	g_test_add_func ("/libview/view/caret", test_view_caret);
 	g_test_add_func ("/libview/view/misc", test_view_misc);
+	g_test_add_func ("/libview/view/dual-page-fit", test_view_dual_page_fit);
 	g_test_add_func ("/libview/view/add-annotation-outside-page",
 			 test_view_add_annotation_outside_page);
 	g_test_add_func ("/libview/view/rotation-before-document",

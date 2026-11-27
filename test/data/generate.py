@@ -708,6 +708,24 @@ def make_labels_outline_pdf():
     w.write(out('test-labels-outline.pdf'), catalog)
 
 
+def make_dual_sizes_pdf():
+    w = PDFWriter()
+    catalog = w.reserve()
+    pages = w.reserve()
+    content = w.stream('', '')
+    # A wide first page, shown alone in the default dual layout, and
+    # two narrow pages shown side by side
+    sizes = [(3 * WIDTH, HEIGHT), (WIDTH, HEIGHT), (WIDTH, HEIGHT)]
+    kids = []
+    for width, height in sizes:
+        kids.append(w.add('<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %d %d] '
+                          '/Contents %d 0 R >>' % (pages, width, height, content)))
+    w.set(pages, '<< /Type /Pages /Kids [%s] /Count %d >>'
+                 % (' '.join('%d 0 R' % kid for kid in kids), len(kids)))
+    w.set(catalog, '<< /Type /Catalog /Pages %d 0 R >>' % pages)
+    w.write(out('test-dual-sizes.pdf'), catalog)
+
+
 def main():
     make_pdf()
     make_password_pdf()
@@ -717,6 +735,7 @@ def main():
     make_bad_xmp_pdf()
     make_outline_newlines_pdf()
     make_labels_outline_pdf()
+    make_dual_sizes_pdf()
     make_ps()
     make_tiff()
     make_cbz()
