@@ -1619,6 +1619,56 @@ test_view_form_field_text_unchanged (void)
 	g_log_set_always_fatal (fatal_mask);
 }
 
+/* An edit that only changed the case of the text was not saved */
+static void
+test_view_form_field_text_case (void)
+{
+	EvDocument      *document;
+	EvDocumentModel *model;
+	EvFormField     *field;
+	GtkWidget       *view;
+	GtkWidget       *entry;
+	GLogLevelFlags   fatal_mask;
+	gchar           *text;
+
+	if (!gtk_init_check (NULL, NULL)) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+#if EV_TEST_HAVE_PDF
+	document = ev_test_load_document_or_fail ("test-features.pdf");
+#else
+	g_test_skip ("PDF backend not built");
+	return;
+#endif
+
+	fatal_mask = g_log_set_always_fatal (G_LOG_FATAL_MASK | G_LOG_LEVEL_CRITICAL);
+
+	view = create_form_field_view (document, &model);
+	entry = focus_text_form_field (view);
+	g_assert_nonnull (entry);
+	field = g_object_ref (g_object_get_data (G_OBJECT (entry), "form-field"));
+
+	gtk_entry_set_text (GTK_ENTRY (entry), "evince");
+	gtk_entry_set_text (GTK_ENTRY (entry), "EVINCE");
+
+	/* Destroying the entry saves the field */
+	gtk_widget_destroy (entry);
+
+	text = ev_document_forms_form_field_text_get_text (EV_DOCUMENT_FORMS (document),
+							   field);
+	g_assert_cmpstr (text, ==, "EVINCE");
+	g_free (text);
+
+	gtk_widget_destroy (gtk_widget_get_toplevel (view));
+	g_object_unref (field);
+	g_object_unref (model);
+	g_object_unref (document);
+
+	g_log_set_always_fatal (fatal_mask);
+}
+
 static void
 motion_at (GtkWidget *view,
 	   gdouble    x,
@@ -2014,6 +2064,8 @@ main (int argc, char *argv[])
 			 test_view_focus_document_changed);
 	g_test_add_func ("/libview/view/form-field-text-unchanged",
 			 test_view_form_field_text_unchanged);
+	g_test_add_func ("/libview/view/form-field-text-case",
+			 test_view_form_field_text_case);
 	g_test_add_func ("/libview/view/link-preview-invalid-dest",
 			 test_view_link_preview_invalid_dest);
 	g_test_add_func ("/libview/view/annotation-popup-visible",
