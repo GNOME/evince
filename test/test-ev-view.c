@@ -1550,6 +1550,130 @@ test_view_link_preview_invalid_dest (void)
 	g_object_unref (document);
 }
 
+static gint
+count_shown_annotation_windows (GtkWidget *window)
+{
+	GList *toplevels;
+	GList *l;
+	gint   count = 0;
+
+	toplevels = gtk_window_list_toplevels ();
+	for (l = toplevels; l != NULL; l = l->next) {
+		if (gtk_window_get_transient_for (l->data) == GTK_WINDOW (window) &&
+		    gtk_widget_get_visible (l->data))
+			count++;
+	}
+	g_list_free (toplevels);
+
+	return count;
+}
+
+/* Rendering the page and drawing it again take several frames, so wait
+ * until the popups shown are the expected ones, or until the timeout */
+static gint
+wait_for_shown_annotation_windows (GtkWidget *window,
+				   gint       expected,
+				   guint      timeout_ms)
+{
+	gboolean timed_out = FALSE;
+	guint    timeout_id;
+	gint     count;
+
+	timeout_id = g_timeout_add (timeout_ms, timeout_cb, &timed_out);
+	while (!timed_out) {
+		count = count_shown_annotation_windows (window);
+		if (count == expected) {
+			g_source_remove (timeout_id);
+			return count;
+		}
+		g_main_context_iteration (NULL, TRUE);
+	}
+
+	return count_shown_annotation_windows (window);
+}
+
+/* Issue #1731: the popup of an open note was shown while its icon was not
+ * visible, because its page was.
+ */
+static void
+test_view_annotation_popup_visible (void)
+{
+	EvDocument *document;
+	EvDocumentModel *model;
+	EvAnnotation *annot;
+	EvPage *page;
+	EvRectangle area = { 20, 260, 44, 284 };
+	EvRectangle popup = { 44, 200, 144, 280 };
+	GtkWidget *window;
+	GtkWidget *scrolled_window;
+	GtkWidget *view;
+	GtkAdjustment *vadjustment;
+	GdkRectangle page_area;
+	GtkBorder border;
+	gdouble scale;
+	g_autofree gchar *icons = NULL;
+
+	if (!gtk_init_check (NULL, NULL)) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	document = load_shapes_or_skip ();
+	if (document == NULL)
+		return;
+
+	/* The popup loads the resize icons of Evince */
+	icons = g_test_build_filename (G_TEST_DIST, "..", "data", "icons",
+				       "48x48", "actions", NULL);
+	gtk_icon_theme_append_search_path (gtk_icon_theme_get_default (), icons);
+
+	page = ev_document_get_page (document, 0);
+	annot = ev_annotation_text_new (page);
+	g_object_unref (page);
+	ev_annotation_set_area (annot, &area);
+	ev_annotation_set_contents (annot, "A note at the bottom of the page");
+	g_object_set (annot,
+		      "has-popup", TRUE,
+		      "rectangle", &popup,
+		      "popup-is-open", TRUE,
+		      NULL);
+	ev_document_annotations_add_annotation (EV_DOCUMENT_ANNOTATIONS (document),
+						annot, NULL);
+
+	model = ev_document_model_new_with_document (document);
+	ev_document_model_set_sizing_mode (model, EV_SIZING_FREE);
+	ev_document_model_set_scale (model, 1.0);
+
+	window = gtk_window_new (GTK_WINDOW_TOPLEVEL);
+	gtk_window_set_default_size (GTK_WINDOW (window), 400, 200);
+	scrolled_window = gtk_scrolled_window_new (NULL, NULL);
+	view = ev_view_new ();
+	ev_view_set_model (EV_VIEW (view), model);
+	gtk_container_add (GTK_CONTAINER (scrolled_window), view);
+	gtk_container_add (GTK_CONTAINER (window), scrolled_window);
+	gtk_widget_show_all (window);
+	process_events ();
+
+	/* The top of the page is visible, the note is not. Waiting for a
+	 * popup that must not appear can only end with the timeout. */
+	g_assert_true (ev_view_get_page_extents (EV_VIEW (view), 0, &page_area, &border));
+	scale = ev_document_model_get_scale (model);
+	g_assert_cmpint (gtk_widget_get_allocated_height (view), <, area.y1 * scale);
+	g_assert_cmpint (wait_for_shown_annotation_windows (window, 1, 2000), ==, 0);
+
+	vadjustment = gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (view));
+	gtk_adjustment_set_value (vadjustment, page_area.y + border.top + area.y1 * scale - 50);
+	g_assert_cmpint (wait_for_shown_annotation_windows (window, 1, 10000), ==, 1);
+
+	gtk_adjustment_set_value (vadjustment, 0);
+	g_assert_cmpint (wait_for_shown_annotation_windows (window, 0, 10000), ==, 0);
+
+	gtk_widget_destroy (window);
+	process_events ();
+	g_object_unref (model);
+	g_object_unref (document);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -1599,6 +1723,8 @@ main (int argc, char *argv[])
 			 test_view_focus_document_changed);
 	g_test_add_func ("/libview/view/link-preview-invalid-dest",
 			 test_view_link_preview_invalid_dest);
+	g_test_add_func ("/libview/view/annotation-popup-visible",
+			 test_view_annotation_popup_visible);
 
 	result = g_test_run ();
 
