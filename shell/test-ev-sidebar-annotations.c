@@ -22,6 +22,7 @@
 #include <gtk/gtk.h>
 #include <glib/gstdio.h>
 
+#include "ev-document-annotations.h"
 #include "ev-document-factory.h"
 #include "ev-document-model.h"
 #include "ev-init.h"
@@ -76,6 +77,49 @@ write_pdf (void)
 	g_string_free (pdf, TRUE);
 
 	return path;
+}
+
+static gchar *
+write_ps (void)
+{
+	const gchar *ps =
+		"%!PS-Adobe-3.0\n"
+		"%%BoundingBox: 0 0 200 200\n"
+		"%%Pages: 1\n"
+		"%%EndComments\n"
+		"%%Page: 1 1\n"
+		"showpage\n"
+		"%%EOF\n";
+	GError *error = NULL;
+	gchar  *path;
+	gint    fd;
+
+	fd = g_file_open_tmp ("test-ev-sidebar-annotations-XXXXXX.ps", &path, &error);
+	g_assert_no_error (error);
+	close (fd);
+	g_file_set_contents (path, ps, -1, &error);
+	g_assert_no_error (error);
+
+	return path;
+}
+
+static EvDocument *
+load_document (const gchar *path)
+{
+	EvDocument *document;
+	GError     *error = NULL;
+	gchar      *uri;
+
+	uri = g_filename_to_uri (path, NULL, &error);
+	g_assert_no_error (error);
+	document = ev_document_factory_get_document (uri, &error);
+	if (document == NULL) {
+		g_test_skip (error->message);
+		g_clear_error (&error);
+	}
+	g_free (uri);
+
+	return document;
 }
 
 static GtkWidget *
@@ -211,6 +255,76 @@ out:
 	g_free (path);
 }
 
+static gboolean
+has_annotation_rows (GtkTreeView *tree_view)
+{
+	GtkTreeModel *model = gtk_tree_view_get_model (tree_view);
+	GtkTreeIter   iter;
+
+	return GTK_IS_TREE_STORE (model) &&
+		gtk_tree_model_get_iter_first (model, &iter);
+}
+
+/* The rows point to the mappings of the document, so they must go away
+ * as soon as the document changes, not when the new job finishes. */
+static void
+test_document_changed (gconstpointer data)
+{
+	gboolean         annotations = GPOINTER_TO_INT (data);
+	EvDocumentModel *model;
+	EvDocument      *document, *new_document;
+	GtkWidget       *window;
+	GtkWidget       *sidebar;
+	GtkWidget       *tree_view;
+	GtkTreeIter      iter;
+	gchar           *path, *new_path;
+
+	path = write_pdf ();
+	new_path = annotations ? write_pdf () : write_ps ();
+
+	document = load_document (path);
+	if (document == NULL)
+		goto out;
+	new_document = load_document (new_path);
+	if (new_document == NULL) {
+		g_object_unref (document);
+		goto out;
+	}
+	g_assert_true (EV_IS_DOCUMENT_ANNOTATIONS (new_document) == annotations);
+
+	model = ev_document_model_new ();
+	sidebar = ev_sidebar_annotations_new ();
+	window = gtk_offscreen_window_new ();
+	gtk_container_add (GTK_CONTAINER (window), sidebar);
+	ev_sidebar_page_set_model (EV_SIDEBAR_PAGE (sidebar), model);
+	ev_document_model_set_document (model, document);
+
+	tree_view = find_tree_view (sidebar);
+	g_assert_nonnull (tree_view);
+	g_assert_true (wait_for_annotation_row (GTK_TREE_VIEW (tree_view), &iter));
+
+	ev_document_model_set_document (model, new_document);
+	g_object_unref (document);
+	g_assert_false (has_annotation_rows (GTK_TREE_VIEW (tree_view)));
+
+	if (annotations) {
+		g_assert_true (wait_for_annotation_row (GTK_TREE_VIEW (tree_view), &iter));
+	} else {
+		while (g_main_context_iteration (NULL, FALSE))
+			;
+		g_assert_false (has_annotation_rows (GTK_TREE_VIEW (tree_view)));
+	}
+
+	gtk_widget_destroy (window);
+	g_object_unref (model);
+	g_object_unref (new_document);
+out:
+	g_unlink (path);
+	g_unlink (new_path);
+	g_free (path);
+	g_free (new_path);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -228,6 +342,12 @@ main (int argc, char *argv[])
 
 	g_test_add_func ("/shell/sidebar-annotations/markup-escaped",
 			 test_markup_escaped);
+	g_test_add_data_func ("/shell/sidebar-annotations/document-changed",
+			      GINT_TO_POINTER (TRUE),
+			      test_document_changed);
+	g_test_add_data_func ("/shell/sidebar-annotations/document-changed-no-annotations",
+			      GINT_TO_POINTER (FALSE),
+			      test_document_changed);
 
 	ret = g_test_run ();
 	ev_shutdown ();
