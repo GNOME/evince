@@ -30,16 +30,17 @@
 
 #define CONTENTS "a < b & <i>c</i> </span>"
 #define LABEL    "<b>Author</b> & co"
+#define PAGE     "a<b"
 
 #define TIMEOUT_SECONDS 10
 
-/* Text annotation on a blank page; offsets in the xref table are
- * computed when the file is written. */
+/* Text annotation on a blank page labelled PAGE; offsets in the xref
+ * table are computed when the file is written. */
 static gchar *
 write_pdf (void)
 {
 	const gchar *objects[] = {
-		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Catalog /Pages 2 0 R /PageLabels << /Nums [0 << /P (" PAGE ") >>] >> >>",
 		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
 		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R] >>",
 		"<< /Type /Annot /Subtype /Text /Rect [10 10 30 30] "
@@ -149,6 +150,7 @@ test_markup_escaped (void)
 	GtkWidget       *window;
 	GtkWidget       *sidebar;
 	GtkWidget       *tree_view;
+	GtkTreeModel    *tree_model;
 	GtkTreeIter      iter;
 	GError          *error = NULL;
 	gchar           *path, *uri;
@@ -183,6 +185,15 @@ test_markup_escaped (void)
 
 	text = markup_to_text (markup);
 	g_assert_cmpstr (text, ==, CONTENTS);
+	g_free (text);
+	g_free (markup);
+
+	/* Issue #2120: the page row shows the page label */
+	tree_model = gtk_tree_view_get_model (GTK_TREE_VIEW (tree_view));
+	g_assert_true (gtk_tree_model_get_iter_first (tree_model, &iter));
+	gtk_tree_model_get (tree_model, &iter, 0, &markup, -1);
+	text = markup_to_text (markup);
+	g_assert_cmpstr (text, ==, "Page " PAGE);
 	g_free (text);
 
 	text = markup_to_text (tooltip);
