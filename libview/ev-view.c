@@ -2664,6 +2664,8 @@ ev_view_form_field_text_changed (GtkWidget   *widget,
 		g_free (field_text->text);
 		field_text->text = text;
 		field->changed = TRUE;
+	} else {
+		g_free (text);
 	}
 }
 
