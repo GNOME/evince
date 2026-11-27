@@ -23,6 +23,7 @@
 #include <unistd.h>
 
 #include <string.h>
+#include <gtk/gtkunixprint.h>
 #include <evince-view.h>
 
 #include "ev-test-utils.h"
@@ -1422,6 +1423,129 @@ timeout_cb (gpointer user_data)
 	return G_SOURCE_REMOVE;
 }
 
+typedef struct {
+	GtkWidget *print_dialog;
+	GtkWidget *message_dialog;
+} PrintDialogs;
+
+static void
+find_print_dialogs_cb (gpointer data,
+		       gpointer user_data)
+{
+	PrintDialogs *dialogs = user_data;
+
+	if (GTK_IS_PRINT_UNIX_DIALOG (data))
+		dialogs->print_dialog = data;
+	else if (GTK_IS_MESSAGE_DIALOG (data))
+		dialogs->message_dialog = data;
+}
+
+static void
+find_print_dialogs (PrintDialogs *dialogs)
+{
+	GList *toplevels;
+
+	toplevels = gtk_window_list_toplevels ();
+	g_list_foreach (toplevels, find_print_dialogs_cb, dialogs);
+	g_list_free (toplevels);
+}
+
+static void
+count_status_cb (EvPrintOperation *op,
+		 gint             *n_status)
+{
+	(*n_status)++;
+}
+
+/* A page range past the last page was accepted, and the export loop then
+ * asked for pages past the end of the document: it crashed or never ended,
+ * depending on the backend */
+static void
+test_print_export_range_past_end (gconstpointer data)
+{
+	const gchar      *filename = data;
+	EvDocument       *document;
+	EvPrintOperation *op;
+	GtkPrintSettings *settings;
+	GtkPageRange      range;
+	PrintDialogs      dialogs = { NULL, NULL };
+	gboolean          timed_out = FALSE;
+	gint              n_status = 0;
+	guint             timeout_id;
+	gchar            *output, *uri;
+
+	if (!gtk_init_check (NULL, NULL)) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	document = ev_test_load_document (filename, NULL);
+	if (document == NULL) {
+		g_test_skip ("Backend not available");
+		return;
+	}
+
+	g_setenv ("EV_PRINT", "export", TRUE);
+	op = ev_print_operation_new (document);
+	g_unsetenv ("EV_PRINT");
+	g_assert_nonnull (op);
+
+	output = g_build_filename (g_get_tmp_dir (), "test-ev-view-print-XXXXXX", NULL);
+	g_close (g_mkstemp (output), NULL);
+	g_unlink (output);
+	uri = g_filename_to_uri (output, NULL, NULL);
+
+	range.start = ev_document_get_n_pages (document) + 2;
+	range.end = range.start;
+	settings = gtk_print_settings_new ();
+	gtk_print_settings_set_printer (settings, "Print to File");
+	gtk_print_settings_set (settings, GTK_PRINT_SETTINGS_OUTPUT_URI, uri);
+	gtk_print_settings_set (settings, GTK_PRINT_SETTINGS_OUTPUT_FILE_FORMAT, "ps");
+	gtk_print_settings_set_print_pages (settings, GTK_PRINT_PAGES_RANGES);
+	gtk_print_settings_set_page_ranges (settings, &range, 1);
+	ev_print_operation_set_print_settings (op, settings);
+	g_object_unref (settings);
+
+	g_signal_connect (op, "status-changed", G_CALLBACK (count_status_cb), &n_status);
+	ev_print_operation_run (op, NULL);
+
+	find_print_dialogs (&dialogs);
+	g_assert_nonnull (dialogs.print_dialog);
+
+	/* The printers are listed asynchronously */
+	timeout_id = g_timeout_add_seconds (10, timeout_cb, &timed_out);
+	while (!timed_out &&
+	       gtk_print_unix_dialog_get_selected_printer (GTK_PRINT_UNIX_DIALOG (dialogs.print_dialog)) == NULL)
+		g_main_context_iteration (NULL, TRUE);
+	if (timed_out) {
+		g_test_skip ("No \"Print to File\" printer");
+		goto out;
+	}
+	g_source_remove (timeout_id);
+
+	gtk_dialog_response (GTK_DIALOG (dialogs.print_dialog), GTK_RESPONSE_OK);
+
+	/* The selection is rejected with a message, and nothing is exported */
+	timeout_id = g_timeout_add_seconds (10, timeout_cb, &timed_out);
+	while (!timed_out && dialogs.message_dialog == NULL && n_status < 50) {
+		g_main_context_iteration (NULL, TRUE);
+		find_print_dialogs (&dialogs);
+	}
+	if (!timed_out)
+		g_source_remove (timeout_id);
+	g_assert_cmpint (n_status, ==, 0);
+	g_assert_nonnull (dialogs.message_dialog);
+	gtk_widget_destroy (dialogs.message_dialog);
+
+out:
+	gtk_dialog_response (GTK_DIALOG (dialogs.print_dialog), GTK_RESPONSE_CANCEL);
+	g_object_unref (op);
+	g_object_unref (document);
+	g_unlink (output);
+	g_free (output);
+	g_free (uri);
+}
+
 static GtkWidget *
 create_view_window (EvDocumentModel *model,
 		    GtkWidget      **view)
@@ -2121,6 +2245,16 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/view/rotation-before-document",
 			 test_view_rotation_before_document);
 	g_test_add_func ("/libview/print-operation/properties", test_print_operation);
+	g_test_add_data_func ("/libview/print-operation/export-range-past-end/ps",
+			      "shapes.ps", test_print_export_range_past_end);
+	g_test_add_data_func ("/libview/print-operation/export-range-past-end/tiff",
+			      "shapes.tiff", test_print_export_range_past_end);
+	g_test_add_data_func ("/libview/print-operation/export-range-past-end/djvu",
+			      "shapes.djvu", test_print_export_range_past_end);
+	g_test_add_data_func ("/libview/print-operation/export-range-past-end/dvi",
+			      "shapes.dvi", test_print_export_range_past_end);
+	g_test_add_data_func ("/libview/print-operation/export-range-past-end/pdf",
+			      "shapes.pdf", test_print_export_range_past_end);
 	g_test_add_func ("/libview/view/focus-document-changed",
 			 test_view_focus_document_changed);
 	g_test_add_func ("/libview/view/form-field-text-unchanged",
