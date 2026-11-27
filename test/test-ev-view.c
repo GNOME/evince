@@ -1741,6 +1741,67 @@ run_main_loop_for (guint ms)
 		g_main_context_iteration (NULL, TRUE);
 }
 
+/* The link preview is shown after a delay, which was not removed when the
+ * view was destroyed */
+static void
+test_view_link_preview_destroyed (void)
+{
+	EvDocument      *document;
+	EvDocumentModel *model;
+	EvMappingList   *links;
+	EvMapping       *mapping = NULL;
+	EvPage          *page;
+	GtkWidget       *window;
+	GtkWidget       *view;
+	GdkRectangle     page_area;
+	GtkBorder        border;
+	GList           *l;
+
+	if (!gtk_init_check (NULL, NULL)) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+#if EV_TEST_HAVE_PDF
+	document = ev_test_load_document_or_fail ("test-links.pdf");
+#else
+	g_test_skip ("PDF backend not built");
+	return;
+#endif
+
+	page = ev_document_get_page (document, 0);
+	links = ev_document_links_get_links (EV_DOCUMENT_LINKS (document), page);
+	g_object_unref (page);
+	for (l = ev_mapping_list_get_list (links); l != NULL; l = l->next) {
+		EvLinkAction *action = ev_link_get_action (EV_LINK (((EvMapping *) l->data)->data));
+
+		if (action != NULL &&
+		    ev_link_action_get_action_type (action) == EV_LINK_ACTION_TYPE_GOTO_DEST) {
+			mapping = l->data;
+			break;
+		}
+	}
+	g_assert_nonnull (mapping);
+
+	model = ev_document_model_new_with_document (document);
+	ev_document_model_set_sizing_mode (model, EV_SIZING_FREE);
+	ev_document_model_set_scale (model, 1.0);
+	window = create_view_window (model, &view);
+	g_assert_true (wait_for_page_accessible (view));
+	g_assert_true (ev_view_get_page_extents (EV_VIEW (view), 0, &page_area, &border));
+
+	motion_at (view,
+		   page_area.x + border.left + (mapping->area.x1 + mapping->area.x2) / 2,
+		   page_area.y + border.top + (mapping->area.y1 + mapping->area.y2) / 2);
+
+	gtk_widget_destroy (window);
+	run_main_loop_for (500);
+
+	g_object_unref (model);
+	ev_mapping_list_unref (links);
+	g_object_unref (document);
+}
+
 /* Resizing after a zoom takes several frames, slower under ASan: wait
  * until the adjustment does not change for a while */
 static void
@@ -2068,6 +2129,8 @@ main (int argc, char *argv[])
 			 test_view_form_field_text_case);
 	g_test_add_func ("/libview/view/link-preview-invalid-dest",
 			 test_view_link_preview_invalid_dest);
+	g_test_add_func ("/libview/view/link-preview-destroyed",
+			 test_view_link_preview_destroyed);
 	g_test_add_func ("/libview/view/annotation-popup-visible",
 			 test_view_annotation_popup_visible);
 
