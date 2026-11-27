@@ -1978,6 +1978,7 @@ export_unix_print_dialog_response_cb (GtkDialog              *dialog,
 
 	print_settings = gtk_print_unix_dialog_get_settings (GTK_PRINT_UNIX_DIALOG (dialog));
 	ev_print_operation_export_set_print_settings (op, print_settings);
+	g_object_unref (print_settings);
 
 	page_setup = gtk_print_unix_dialog_get_page_setup (GTK_PRINT_UNIX_DIALOG (dialog));
 	ev_print_operation_export_set_default_page_setup (op, page_setup);
