@@ -2133,7 +2133,6 @@ test_view_annotation_popup_visible (void)
 	GdkRectangle page_area;
 	GtkBorder border;
 	gdouble scale;
-	g_autofree gchar *icons = NULL;
 
 	if (!gtk_init_check (NULL, NULL)) {
 		g_test_skip ("No display available");
@@ -2143,11 +2142,6 @@ test_view_annotation_popup_visible (void)
 	document = load_shapes_or_skip ();
 	if (document == NULL)
 		return;
-
-	/* The popup loads the resize icons of Evince */
-	icons = g_test_build_filename (G_TEST_DIST, "..", "data", "icons",
-				       "48x48", "actions", NULL);
-	gtk_icon_theme_append_search_path (gtk_icon_theme_get_default (), icons);
 
 	page = ev_document_get_page (document, 0);
 	annot = ev_annotation_text_new (page);
