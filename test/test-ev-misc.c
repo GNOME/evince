@@ -474,6 +474,83 @@ test_xmp_variants (void)
 	ev_document_info_free (info);
 }
 
+/* Issue #1224: documents with only pdf:Keywords had no keywords */
+static void
+test_xmp_pdf_keywords (void)
+{
+	static const gchar xmp_element[] =
+		XMP_HEADER "><pdf:Keywords> GNOME, Evince </pdf:Keywords>" XMP_FOOTER;
+	static const gchar xmp_attribute[] =
+		XMP_HEADER " pdf:Keywords=\"GNOME\">" XMP_FOOTER;
+	/* Without x:xmpmeta */
+	static const gchar xmp_no_xmpmeta[] =
+		"<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
+		"<rdf:Description rdf:about=\"\""
+		" xmlns:pdf=\"http://ns.adobe.com/pdf/1.3/\" pdf:Keywords=\"Bare\"/>"
+		"</rdf:RDF>";
+	static const gchar xmp_both[] =
+		XMP_HEADER " pdf:Keywords=\"PDF keywords\">"
+		"<dc:subject><rdf:Bag><rdf:li>DC subject</rdf:li></rdf:Bag></dc:subject>"
+		XMP_FOOTER;
+	/* Malformed values: empty, only spaces, and an array */
+	static const gchar xmp_empty[] =
+		XMP_HEADER " pdf:Keywords=\"\">" XMP_FOOTER;
+	static const gchar xmp_spaces[] =
+		XMP_HEADER "><pdf:Keywords> \n\t</pdf:Keywords>" XMP_FOOTER;
+	static const gchar xmp_empty_array[] =
+		XMP_HEADER "><pdf:Keywords><rdf:Bag/></pdf:Keywords>" XMP_FOOTER;
+	static const gchar xmp_array[] =
+		XMP_HEADER "><pdf:Keywords><rdf:Bag><rdf:li>Item</rdf:li></rdf:Bag></pdf:Keywords>"
+		XMP_FOOTER;
+	/* Not well-formed: the element is not closed */
+	static const gchar xmp_unclosed[] =
+		XMP_HEADER "><pdf:Keywords>Unclosed" XMP_FOOTER;
+	const gchar *empty[] = { xmp_empty, xmp_spaces, xmp_empty_array };
+	EvDocumentInfo *info;
+	guint i;
+
+	info = ev_document_info_new ();
+	g_assert_true (ev_document_info_set_from_xmp (info, xmp_element, -1));
+	g_assert_cmpstr (info->keywords, ==, "GNOME, Evince");
+	g_assert_true (info->fields_mask & EV_DOCUMENT_INFO_KEYWORDS);
+	ev_document_info_free (info);
+
+	info = ev_document_info_new ();
+	g_assert_true (ev_document_info_set_from_xmp (info, xmp_attribute, -1));
+	g_assert_cmpstr (info->keywords, ==, "GNOME");
+	ev_document_info_free (info);
+
+	info = ev_document_info_new ();
+	g_assert_true (ev_document_info_set_from_xmp (info, xmp_no_xmpmeta, -1));
+	g_assert_cmpstr (info->keywords, ==, "Bare");
+	ev_document_info_free (info);
+
+	info = ev_document_info_new ();
+	g_assert_true (ev_document_info_set_from_xmp (info, xmp_both, -1));
+	g_assert_cmpstr (info->keywords, ==, "DC subject");
+	ev_document_info_free (info);
+
+	/* The keywords of the info dictionary are kept */
+	for (i = 0; i < G_N_ELEMENTS (empty); i++) {
+		info = ev_document_info_new ();
+		info->keywords = g_strdup ("Info keywords");
+		info->fields_mask |= EV_DOCUMENT_INFO_KEYWORDS;
+		g_assert_true (ev_document_info_set_from_xmp (info, empty[i], -1));
+		g_assert_cmpstr (info->keywords, ==, "Info keywords");
+		ev_document_info_free (info);
+	}
+
+	info = ev_document_info_new ();
+	g_assert_true (ev_document_info_set_from_xmp (info, xmp_array, -1));
+	g_assert_cmpstr (info->keywords, ==, "Item");
+	ev_document_info_free (info);
+
+	info = ev_document_info_new ();
+	g_assert_false (ev_document_info_set_from_xmp (info, xmp_unclosed, -1));
+	g_assert_null (info->keywords);
+	ev_document_info_free (info);
+}
+
 static void
 test_xmp_outdated (void)
 {
@@ -1030,6 +1107,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libdocument/document-info/license", test_document_license);
 	g_test_add_func ("/libdocument/document-info/xmp", test_xmp);
 	g_test_add_func ("/libdocument/document-info/xmp-variants", test_xmp_variants);
+	g_test_add_func ("/libdocument/document-info/xmp-pdf-keywords", test_xmp_pdf_keywords);
 	g_test_add_func ("/libdocument/document-info/xmp-outdated", test_xmp_outdated);
 	g_test_add_func ("/libdocument/document-info/xmp-invalid", test_xmp_invalid);
 	g_test_add_func ("/libdocument/render-context/sizes", test_render_context);
