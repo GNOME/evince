@@ -1594,6 +1594,118 @@ test_view_link_preview_invalid_dest (void)
 	g_object_unref (document);
 }
 
+static void
+run_main_loop_for (guint ms)
+{
+	gboolean timed_out = FALSE;
+
+	g_timeout_add (ms, timeout_cb, &timed_out);
+	while (!timed_out)
+		g_main_context_iteration (NULL, TRUE);
+}
+
+/* Resizing after a zoom takes several frames, slower under ASan: wait
+ * until the adjustment does not change for a while */
+static void
+wait_for_adjustment_settled (GtkAdjustment *adjustment)
+{
+	gint i;
+
+	process_events ();
+	for (i = 0; i < 50; i++) {
+		gdouble value = gtk_adjustment_get_value (adjustment);
+		gdouble upper = gtk_adjustment_get_upper (adjustment);
+		gdouble page_size = gtk_adjustment_get_page_size (adjustment);
+
+		run_main_loop_for (100);
+		if (value == gtk_adjustment_get_value (adjustment) &&
+		    upper == gtk_adjustment_get_upper (adjustment) &&
+		    page_size == gtk_adjustment_get_page_size (adjustment))
+			return;
+	}
+}
+
+static gboolean
+move_to_line_end (GtkWidget *view,
+		  gint       count)
+{
+	gboolean handled = FALSE;
+
+	g_signal_emit_by_name (view, "move-cursor",
+			       GTK_MOVEMENT_DISPLAY_LINE_ENDS, count, FALSE,
+			       &handled);
+	wait_for_adjustment_settled (gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (view)));
+
+	return handled;
+}
+
+/* Issue #1745: with the caret off, Home and End went to the start and the
+ * end of the document in continuous mode, instead of the current page
+ */
+static void
+test_view_home_end (void)
+{
+	ViewFixture f;
+	GtkAdjustment *vadjustment;
+	GdkRectangle area;
+	GtkBorder border;
+	gdouble page_size;
+	gdouble value;
+
+	if (!view_fixture_init (&f, "shapes.pdf"))
+		return;
+
+	/* Zoomed in, the page is taller than the view */
+	ev_document_model_set_sizing_mode (f.model, EV_SIZING_FREE);
+	ev_document_model_set_scale (f.model, 3.0);
+	vadjustment = gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (f.view));
+	wait_for_adjustment_settled (vadjustment);
+	page_size = gtk_adjustment_get_page_size (vadjustment);
+	g_assert_true (ev_view_get_page_extents (EV_VIEW (f.view), 0, &area, &border));
+	g_assert_cmpfloat (area.height, >, page_size);
+	g_assert_cmpint (ev_document_model_get_page (f.model), ==, 0);
+
+	g_assert_true (move_to_line_end (f.view, 1));
+	g_assert_cmpfloat (gtk_adjustment_get_value (vadjustment), ==,
+			   area.y + area.height - page_size);
+	g_assert_cmpint (ev_document_model_get_page (f.model), ==, 0);
+
+	g_assert_true (move_to_line_end (f.view, -1));
+	g_assert_cmpfloat (gtk_adjustment_get_value (vadjustment), ==, area.y);
+
+	view_fixture_clear (&f);
+
+	/* Zoomed out, two pages fit in the view. Aligning the bottom of
+	 * page 2 with the bottom of the view would show page 1 fully too,
+	 * which would become the current page: End must not move back a
+	 * page at each press */
+	if (!view_fixture_init (&f, "4-page.pdf"))
+		return;
+
+	ev_document_model_set_sizing_mode (f.model, EV_SIZING_FREE);
+	ev_document_model_set_scale (f.model, 0.3);
+	ev_document_model_set_page (f.model, 2);
+	vadjustment = gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (f.view));
+	wait_for_adjustment_settled (vadjustment);
+	page_size = gtk_adjustment_get_page_size (vadjustment);
+	g_assert_true (ev_view_get_page_extents (EV_VIEW (f.view), 2, &area, &border));
+	g_assert_cmpfloat (2 * area.height, <, page_size);
+	g_assert_cmpint (ev_document_model_get_page (f.model), ==, 2);
+
+	g_assert_true (move_to_line_end (f.view, 1));
+	g_assert_true (move_to_line_end (f.view, 1));
+	g_assert_cmpint (ev_document_model_get_page (f.model), ==, 2);
+	value = gtk_adjustment_get_value (vadjustment);
+	g_assert_cmpfloat (value, <=, area.y);
+	g_assert_cmpfloat (value + page_size, >=, area.y + area.height);
+
+	g_assert_true (move_to_line_end (f.view, -1));
+	g_assert_cmpint (ev_document_model_get_page (f.model), ==, 2);
+	g_assert_cmpfloat (gtk_adjustment_get_value (vadjustment), ==, value);
+
+	view_fixture_clear (&f);
+}
+
 /* In the default dual layout the first page is alone and the pages 1-2
  * are side by side, but the fit zoom took the size of page 0 for page 1
  */
@@ -1805,6 +1917,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/view/caret", test_view_caret);
 	g_test_add_func ("/libview/view/misc", test_view_misc);
 	g_test_add_func ("/libview/view/dual-page-fit", test_view_dual_page_fit);
+	g_test_add_func ("/libview/view/home-end", test_view_home_end);
 	g_test_add_func ("/libview/view/add-annotation-outside-page",
 			 test_view_add_annotation_outside_page);
 	g_test_add_func ("/libview/view/rotation-before-document",
