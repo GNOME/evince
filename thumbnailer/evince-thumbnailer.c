@@ -51,6 +51,12 @@ static const GOptionEntry goption_options[] = {
 	{ NULL }
 };
 
+static int
+thumbnailer_timeout_exit_status (void)
+{
+	return EXIT_FAILURE;
+}
+
 /* Time monitor: copied from totem */
 G_GNUC_NORETURN static gpointer
 time_monitor (gpointer data)
@@ -70,7 +76,7 @@ time_monitor (gpointer data)
                     app_name,
                     (const char *) data);
 
-        exit (0);
+        exit (thumbnailer_timeout_exit_status ());
 }
 
 static void
