@@ -2680,8 +2680,7 @@ ev_view_form_field_text_changed (GtkWidget   *widget,
 						 &start, &end, FALSE);
 	}
 
-	if (!field_text->text ||
-	    (field_text->text && g_ascii_strcasecmp (field_text->text, text) != 0)) {
+	if (g_strcmp0 (field_text->text, text) != 0) {
 		g_free (field_text->text);
 		field_text->text = text;
 		field->changed = TRUE;
@@ -2831,8 +2830,7 @@ ev_view_form_field_choice_changed (GtkWidget   *widget,
 			const gchar *text;
 
 			text = gtk_editable_get_text (GTK_EDITABLE (gtk_combo_box_get_child (GTK_COMBO_BOX (widget))));
-			if (!field_choice->text ||
-			    (field_choice->text && g_ascii_strcasecmp (field_choice->text, text) != 0)) {
+			if (g_strcmp0 (field_choice->text, text) != 0) {
 				g_free (field_choice->text);
 				field_choice->text = g_strdup (text);
 				field->changed = TRUE;
