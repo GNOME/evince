@@ -18,6 +18,7 @@
 
 #include "config.h"
 
+#include <glib/gstdio.h>
 #include <gtk/gtk.h>
 
 #include <evince-document.h>
@@ -76,6 +77,49 @@ test_dispose_disconnects (void)
 	g_object_unref (annot);
 }
 
+/* The resize icons are Evince's own, and may not be found, e.g. when
+ * running from the build tree. */
+static void
+test_missing_resize_icons (void)
+{
+	GtkIconTheme *icon_theme = gtk_icon_theme_get_default ();
+	EvAnnotation *annot = new_annotation ();
+	GtkWidget    *parent = gtk_window_new (GTK_WINDOW_TOPLEVEL);
+	GtkWidget    *window;
+	gchar       **path;
+	gint          n_path;
+	gchar        *empty, *hicolor, *index;
+	GError       *error = NULL;
+
+	/* An empty hicolor theme, so GTK does not warn that it is missing */
+	empty = g_dir_make_tmp ("test-ev-annotation-window-XXXXXX", &error);
+	g_assert_no_error (error);
+	hicolor = g_build_filename (empty, "hicolor", NULL);
+	g_assert_cmpint (g_mkdir (hicolor, 0700), ==, 0);
+	index = g_build_filename (hicolor, "index.theme", NULL);
+	g_file_set_contents (index, "[Icon Theme]\nName=Hicolor\nDirectories=\n", -1, &error);
+	g_assert_no_error (error);
+
+	gtk_icon_theme_get_search_path (icon_theme, &path, &n_path);
+	gtk_icon_theme_set_search_path (icon_theme, (const gchar **) &empty, 1);
+
+	window = ev_annotation_window_new (annot, GTK_WINDOW (parent));
+	g_assert_nonnull (window);
+
+	gtk_widget_destroy (window);
+	gtk_widget_destroy (parent);
+	g_object_unref (annot);
+
+	gtk_icon_theme_set_search_path (icon_theme, (const gchar **) path, n_path);
+	g_strfreev (path);
+	g_unlink (index);
+	g_rmdir (hicolor);
+	g_rmdir (empty);
+	g_free (index);
+	g_free (hicolor);
+	g_free (empty);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -91,6 +135,8 @@ main (int argc, char *argv[])
 
 	g_test_add_func ("/libview/annotation-window/dispose-disconnects",
 			 test_dispose_disconnects);
+	g_test_add_func ("/libview/annotation-window/missing-resize-icons",
+			 test_missing_resize_icons);
 
 	return g_test_run ();
 }
