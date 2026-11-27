@@ -655,6 +655,35 @@ def make_bad_xmp_pdf():
     w.write(out('test-bad-xmp.pdf'), catalog)
 
 
+def make_outline_newlines_pdf():
+    w = PDFWriter()
+    catalog = w.reserve()
+    pages = w.reserve()
+    page = w.reserve()
+    outlines = w.reserve()
+    content = w.stream('', '')
+    # Issue #1911: titles that end with a newline, one with a newline
+    # in the middle and one that is only a newline
+    titles = ['(Chapter\\n)', '(Two\\nlines\\r\\n)', '(\\r\\n)']
+    items = [w.reserve() for _ in titles]
+    for index, (item, title) in enumerate(zip(items, titles)):
+        links = ''
+        if index > 0:
+            links += ' /Prev %d 0 R' % items[index - 1]
+        if index < len(items) - 1:
+            links += ' /Next %d 0 R' % items[index + 1]
+        w.set(item, '<< /Title %s /Parent %d 0 R%s /Dest [%d 0 R /Fit] >>'
+                    % (title, outlines, links, page))
+    w.set(outlines, '<< /Type /Outlines /First %d 0 R /Last %d 0 R /Count %d >>'
+                    % (items[0], items[-1], len(items)))
+    w.set(page, '<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %d %d] '
+                '/Contents %d 0 R >>' % (pages, WIDTH, HEIGHT, content))
+    w.set(pages, '<< /Type /Pages /Kids [%d 0 R] /Count 1 >>' % page)
+    w.set(catalog, '<< /Type /Catalog /Pages %d 0 R /Outlines %d 0 R >>'
+                   % (pages, outlines))
+    w.write(out('test-outline-newlines.pdf'), catalog)
+
+
 def main():
     make_pdf()
     make_password_pdf()
@@ -662,6 +691,7 @@ def main():
     make_more_pdf()
     make_bad_links_pdf()
     make_bad_xmp_pdf()
+    make_outline_newlines_pdf()
     make_ps()
     make_tiff()
     make_cbz()

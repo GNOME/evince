@@ -593,6 +593,44 @@ test_outline (void)
 	g_object_unref (document);
 }
 
+/* Issue #1911: the outline showed the newlines that end some titles */
+static void
+test_outline_newlines (void)
+{
+	EvDocument *document = ev_test_load_document_or_fail ("test-outline-newlines.pdf");
+	const gchar *expected[] = { "Chapter", "Two\nlines" };
+	GtkTreeModel *model;
+	GtkTreeIter iter;
+	guint i;
+
+	model = ev_document_links_get_links_model (EV_DOCUMENT_LINKS (document));
+	g_assert_nonnull (model);
+	/* The title that is only a newline is left out */
+	g_assert_cmpint (gtk_tree_model_iter_n_children (model, NULL), ==,
+			 G_N_ELEMENTS (expected));
+
+	g_assert_true (gtk_tree_model_get_iter_first (model, &iter));
+	for (i = 0; i < G_N_ELEMENTS (expected); i++) {
+		g_autofree gchar *markup = NULL;
+		EvLink *link = NULL;
+
+		gtk_tree_model_get (model, &iter,
+				    EV_DOCUMENT_LINKS_COLUMN_MARKUP, &markup,
+				    EV_DOCUMENT_LINKS_COLUMN_LINK, &link,
+				    -1);
+
+		g_assert_cmpstr (markup, ==, expected[i]);
+		/* The window history uses the title of the link */
+		g_assert_cmpstr (ev_link_get_title (link), ==, expected[i]);
+
+		g_object_unref (link);
+		gtk_tree_model_iter_next (model, &iter);
+	}
+
+	g_object_unref (model);
+	g_object_unref (document);
+}
+
 static void
 test_named_dest (void)
 {
@@ -893,6 +931,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libdocument/pdf/find", test_find);
 	g_test_add_func ("/libdocument/find/fallback", test_find_fallback);
 	g_test_add_func ("/libdocument/pdf/outline", test_outline);
+	g_test_add_func ("/libdocument/pdf/outline-newlines", test_outline_newlines);
 	g_test_add_func ("/libdocument/pdf/named-dest", test_named_dest);
 	g_test_add_func ("/libdocument/pdf/annotations", test_annotations);
 	g_test_add_func ("/libdocument/pdf/remove-annotation", test_remove_annotation);
