@@ -1289,6 +1289,38 @@ test_view_misc (void)
 	view_fixture_clear (&f);
 }
 
+/* Rotation restored from the metadata before the document is set: the
+ * view has no pixbuf cache yet, so it must not clear the selection */
+static void
+test_view_rotation_before_document (void)
+{
+	EvDocument *document;
+	EvDocumentModel *model;
+	GtkWidget *view;
+
+	if (!gtk_init_check (NULL, NULL)) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	model = ev_document_model_new ();
+	view = g_object_ref_sink (ev_view_new ());
+	ev_view_set_model (EV_VIEW (view), model);
+
+	ev_document_model_set_rotation (model, 90);
+
+	document = load_shapes_or_skip ();
+	if (document != NULL) {
+		ev_document_model_set_document (model, document);
+		g_assert_cmpint (ev_document_model_get_rotation (model), ==, 90);
+		g_object_unref (document);
+	}
+
+	gtk_widget_destroy (view);
+	g_object_unref (view);
+	g_object_unref (model);
+}
+
 static void
 test_print_operation (void)
 {
@@ -1560,6 +1592,8 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/view/find", test_view_find);
 	g_test_add_func ("/libview/view/caret", test_view_caret);
 	g_test_add_func ("/libview/view/misc", test_view_misc);
+	g_test_add_func ("/libview/view/rotation-before-document",
+			 test_view_rotation_before_document);
 	g_test_add_func ("/libview/print-operation/properties", test_print_operation);
 	g_test_add_func ("/libview/view/focus-document-changed",
 			 test_view_focus_document_changed);
