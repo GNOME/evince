@@ -1034,6 +1034,7 @@ ev_pixbuf_cache_get_selection_texture (EvPixbufCache   *pixbuf_cache,
                         set_device_scale_on_surface (selection, job_info->device_scale);
 		job_info->selection_points = job_info->target_points;
 		job_info->selection_scale = scale * job_info->device_scale;
+		g_clear_object (&job_info->selection_texture);
 		job_info->selection_texture = gdk_texture_new_for_surface (selection);
 		cairo_surface_destroy (selection);
 		g_object_unref (rc);
