@@ -31,7 +31,7 @@
 #include <glib.h>
 #include <glib-object.h>
 #include <gtk/gtk.h>
-#include <gdk/gdkkeysyms.h>
+#include <gdk/gdk.h>
 
 #include "ev-sidebar.h"
 #include "ev-sidebar-page.h"
