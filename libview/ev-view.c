@@ -3290,6 +3290,7 @@ ev_view_window_children_free (EvView *view)
 		g_free (child);
 	}
 	g_clear_pointer (&priv->window_children, g_list_free);
+	g_clear_pointer (&priv->annot_window_map, g_hash_table_destroy);
 }
 
 static void
@@ -8475,9 +8476,10 @@ ev_view_document_changed_cb (EvDocumentModel *model,
 		ev_view_remove_all (view);
 		clear_caches (view);
 
-		if (priv->document) {
-			g_object_unref (priv->document);
-                }
+		/* Closing the windows saves their contents, which do not belong
+		 * to the new document */
+		g_clear_object (&priv->document);
+		ev_view_window_children_free (view);
 
 		priv->document = document ? g_object_ref (document) : NULL;
 		priv->find_page = -1;
