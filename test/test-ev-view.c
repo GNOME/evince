@@ -2114,6 +2114,34 @@ wait_for_shown_annotation_windows (GtkWidget *window,
 	return count_shown_annotation_windows (window);
 }
 
+static EvDocument *
+load_shapes_with_open_note_or_skip (EvRectangle *area)
+{
+	EvDocument *document;
+	EvAnnotation *annot;
+	EvPage *page;
+	EvRectangle popup = { 44, 200, 144, 280 };
+
+	document = load_shapes_or_skip ();
+	if (document == NULL)
+		return NULL;
+
+	page = ev_document_get_page (document, 0);
+	annot = ev_annotation_text_new (page);
+	g_object_unref (page);
+	ev_annotation_set_area (annot, area);
+	ev_annotation_set_contents (annot, "A note at the bottom of the page");
+	g_object_set (annot,
+		      "has-popup", TRUE,
+		      "rectangle", &popup,
+		      "popup-is-open", TRUE,
+		      NULL);
+	ev_document_annotations_add_annotation (EV_DOCUMENT_ANNOTATIONS (document),
+						annot, NULL);
+
+	return document;
+}
+
 /* Issue #1731: the popup of an open note was shown while its icon was not
  * visible, because its page was.
  */
@@ -2122,10 +2150,7 @@ test_view_annotation_popup_visible (void)
 {
 	EvDocument *document;
 	EvDocumentModel *model;
-	EvAnnotation *annot;
-	EvPage *page;
 	EvRectangle area = { 20, 260, 44, 284 };
-	EvRectangle popup = { 44, 200, 144, 280 };
 	GtkWidget *window;
 	GtkWidget *scrolled_window;
 	GtkWidget *view;
@@ -2139,22 +2164,9 @@ test_view_annotation_popup_visible (void)
 		return;
 	}
 
-	document = load_shapes_or_skip ();
+	document = load_shapes_with_open_note_or_skip (&area);
 	if (document == NULL)
 		return;
-
-	page = ev_document_get_page (document, 0);
-	annot = ev_annotation_text_new (page);
-	g_object_unref (page);
-	ev_annotation_set_area (annot, &area);
-	ev_annotation_set_contents (annot, "A note at the bottom of the page");
-	g_object_set (annot,
-		      "has-popup", TRUE,
-		      "rectangle", &popup,
-		      "popup-is-open", TRUE,
-		      NULL);
-	ev_document_annotations_add_annotation (EV_DOCUMENT_ANNOTATIONS (document),
-						annot, NULL);
 
 	model = ev_document_model_new_with_document (document);
 	ev_document_model_set_sizing_mode (model, EV_SIZING_FREE);
@@ -2187,6 +2199,78 @@ test_view_annotation_popup_visible (void)
 	gtk_widget_destroy (window);
 	process_events ();
 	g_object_unref (model);
+	g_object_unref (document);
+}
+
+/* The popups are only created when drawing the page, which may happen
+ * before its data is loaded, so draw it again. The jobs must finish before
+ * changing the document, otherwise their results leak. */
+static gint
+wait_for_open_note (GtkWidget *window,
+		    GtkWidget *view)
+{
+	gboolean timed_out = FALSE;
+	guint    timeout_id;
+
+	timeout_id = g_timeout_add_seconds (10, timeout_cb, &timed_out);
+	while (!timed_out && count_shown_annotation_windows (window) == 0) {
+		gtk_widget_queue_draw (view);
+		g_main_context_iteration (NULL, TRUE);
+	}
+	if (!timed_out)
+		g_source_remove (timeout_id);
+
+	process_events ();
+
+	return count_shown_annotation_windows (window);
+}
+
+/* The windows of the notes stayed after the document changed (e.g. on
+ * reload), along with those of the new document.
+ */
+static void
+test_view_annotation_popup_document_changed (void)
+{
+	EvDocument *document;
+	EvDocument *other;
+	EvDocument *without_notes;
+	EvDocumentModel *model;
+	EvRectangle area = { 20, 20, 44, 44 };
+	GtkWidget *window;
+	GtkWidget *view;
+
+	if (!gtk_init_check (NULL, NULL)) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	document = load_shapes_with_open_note_or_skip (&area);
+	if (document == NULL)
+		return;
+	other = load_shapes_with_open_note_or_skip (&area);
+	without_notes = load_shapes_or_skip ();
+
+	model = ev_document_model_new_with_document (document);
+	window = create_view_window (model, &view);
+	g_assert_cmpint (wait_for_open_note (window, view), ==, 1);
+
+	ev_document_model_set_document (model, without_notes);
+	g_assert_cmpint (count_shown_annotation_windows (window), ==, 0);
+
+	ev_document_model_set_document (model, other);
+	g_assert_cmpint (wait_for_open_note (window, view), ==, 1);
+
+	/* The annotations of a document are the same the second time, but
+	 * their windows are gone */
+	ev_document_model_set_document (model, document);
+	g_assert_cmpint (count_shown_annotation_windows (window), ==, 0);
+	g_assert_cmpint (wait_for_open_note (window, view), ==, 1);
+
+	gtk_widget_destroy (window);
+	process_events ();
+	g_object_unref (model);
+	g_object_unref (without_notes);
+	g_object_unref (other);
 	g_object_unref (document);
 }
 
@@ -2261,6 +2345,8 @@ main (int argc, char *argv[])
 			 test_view_link_preview_destroyed);
 	g_test_add_func ("/libview/view/annotation-popup-visible",
 			 test_view_annotation_popup_visible);
+	g_test_add_func ("/libview/view/annotation-popup-document-changed",
+			 test_view_annotation_popup_document_changed);
 
 	result = g_test_run ();
 
