@@ -3074,6 +3074,104 @@ test_view_accessible_selection_document_changed (void)
 	g_object_unref (other);
 }
 
+/* Wait until the text of a page accessible is loaded */
+static gboolean
+wait_for_page_text (AtkObject *page)
+{
+	gboolean timed_out = FALSE;
+	guint    timeout_id;
+
+	timeout_id = g_timeout_add_seconds (10, timeout_cb, &timed_out);
+	while (!timed_out) {
+		if (atk_text_get_character_count (ATK_TEXT (page)) > 0) {
+			g_source_remove (timeout_id);
+			break;
+		}
+		g_main_context_iteration (NULL, TRUE);
+	}
+
+	return !timed_out;
+}
+
+/* !211: the extents of a page accessible were the page area of the view
+ * scaled and moved a second time, and the offset at a point ignored the
+ * scroll position */
+static void
+test_view_accessible_coordinates (void)
+{
+	EvDocument      *document;
+	EvDocumentModel *model;
+	GtkWidget       *window;
+	GtkWidget       *view;
+	GtkAdjustment   *hadjustment, *vadjustment;
+	AtkObject       *page;
+	GdkRectangle     page_area;
+	GtkBorder        border;
+	gint             x_widget, y_widget;
+	gint             x, y, width, height;
+	gint             offset;
+
+	if (!gtk_init_check (NULL, NULL)) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+#if EV_TEST_HAVE_PDF
+	document = ev_test_load_document_or_fail ("test-more.pdf");
+#else
+	g_test_skip ("PDF backend not built");
+	return;
+#endif
+
+	model = ev_document_model_new_with_document (document);
+	ev_document_model_set_sizing_mode (model, EV_SIZING_FREE);
+	ev_document_model_set_scale (model, 3.0);
+	window = create_view_window (model, &view);
+	g_assert_true (wait_for_page_accessible (view));
+	hadjustment = gtk_scrollable_get_hadjustment (GTK_SCROLLABLE (view));
+	vadjustment = gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (view));
+	wait_for_adjustment_settled (vadjustment);
+
+	gtk_widget_translate_coordinates (view, gtk_widget_get_toplevel (view),
+					  0, 0, &x_widget, &y_widget);
+
+	/* Scrolled a bit, page 0 is still partly visible */
+	gtk_adjustment_set_value (vadjustment, 100);
+	gtk_adjustment_set_value (hadjustment, 50);
+	process_events ();
+	g_assert_true (ev_view_get_page_extents (EV_VIEW (view), 0, &page_area, &border));
+	page = atk_object_ref_accessible_child (gtk_widget_get_accessible (view), 0);
+	atk_component_get_extents (ATK_COMPONENT (page), &x, &y, &width, &height,
+				   ATK_XY_WINDOW);
+	g_assert_cmpint (width, ==, page_area.width);
+	g_assert_cmpint (height, ==, page_area.height);
+	g_assert_cmpint (x, ==, page_area.x - (gint) gtk_adjustment_get_value (hadjustment) + x_widget);
+	g_assert_cmpint (y, ==, page_area.y - (gint) gtk_adjustment_get_value (vadjustment) + y_widget);
+	g_object_unref (page);
+
+	/* Scrolled to the second page, the text below a character is that
+	 * character; not the first one, which the point clamped to the top
+	 * left of the page would also find */
+	g_assert_true (ev_view_get_page_extents (EV_VIEW (view), 1, &page_area, &border));
+	gtk_adjustment_set_value (vadjustment, page_area.y);
+	gtk_adjustment_set_value (hadjustment, 0);
+	process_events ();
+	page = atk_object_ref_accessible_child (gtk_widget_get_accessible (view), 1);
+	g_assert_true (wait_for_page_text (page));
+	offset = atk_text_get_character_count (ATK_TEXT (page)) - 2;
+	atk_text_get_character_extents (ATK_TEXT (page), offset, &x, &y, &width, &height,
+					ATK_XY_WINDOW);
+	g_assert_cmpint (width, >, 0);
+	g_assert_cmpint (atk_text_get_offset_at_point (ATK_TEXT (page),
+						       x + width / 2, y + height / 2,
+						       ATK_XY_WINDOW), ==, offset);
+	g_object_unref (page);
+
+	gtk_widget_destroy (window);
+	g_object_unref (model);
+	g_object_unref (document);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -3156,6 +3254,8 @@ main (int argc, char *argv[])
 			 test_view_link_preview_invalid_dest);
 	g_test_add_func ("/libview/view/link-preview-destroyed",
 			 test_view_link_preview_destroyed);
+	g_test_add_func ("/libview/view/accessible-coordinates",
+			 test_view_accessible_coordinates);
 	g_test_add_func ("/libview/view/annotation-popup-visible",
 			 test_view_annotation_popup_visible);
 	g_test_add_func ("/libview/view/annotation-popup-document-changed",
