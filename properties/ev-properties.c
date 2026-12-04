@@ -91,7 +91,7 @@ ev_regular_paper_size (const EvDocumentInfo *info)
 
 	paper_sizes = gtk_paper_size_get_paper_sizes (FALSE);
 
-	for (l = paper_sizes; l && l->data; l = g_list_next (l)) {
+	for (l = paper_sizes; l && l->data && str == NULL; l = g_list_next (l)) {
 		GtkPaperSize *size = (GtkPaperSize *) l->data;
 		gdouble paper_width;
 		gdouble paper_height;
