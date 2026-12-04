@@ -204,9 +204,12 @@ typedef struct {
 	gboolean          close_after_print;
 
 #ifdef ENABLE_DBUS
-	/* DBus */
-	EvEvinceWindow *skeleton;
-	gchar          *dbus_object_path;
+	/* DBus: the interface with its lowercase name, and with the
+	 * capitalized one of 49.alpha at the path 49.alpha used */
+	EvEvinceWindow       *skeleton;
+	EvEvinceWindowCompat *skeleton_compat;
+	gchar                *dbus_object_path;
+	gchar                *dbus_compat_object_path;
 #endif
 
         guint presentation_mode_inhibit_id;
@@ -5855,7 +5858,12 @@ ev_window_dispose (GObject *object)
 
                 g_dbus_interface_skeleton_unexport (G_DBUS_INTERFACE_SKELETON (priv->skeleton));
 		g_clear_object (&priv->skeleton);
+		if (priv->skeleton_compat != NULL) {
+			g_dbus_interface_skeleton_unexport (G_DBUS_INTERFACE_SKELETON (priv->skeleton_compat));
+			g_clear_object (&priv->skeleton_compat);
+		}
 		g_clear_pointer (&priv->dbus_object_path, g_free);
+		g_clear_pointer (&priv->dbus_compat_object_path, g_free);
 	}
 #endif /* ENABLE_DBUS */
 
@@ -6927,6 +6935,11 @@ ev_window_sync_source (EvWindow     *window,
                                            uri_input,
                                            g_variant_new ("(ii)", link->line, link->col),
                                            GDK_CURRENT_TIME);
+	if (priv->skeleton_compat != NULL)
+		ev_evince_window_compat_emit_sync_source (priv->skeleton_compat,
+							  uri_input,
+							  g_variant_new ("(ii)", link->line, link->col),
+							  GDK_CURRENT_TIME);
 	g_free (uri_input);
 }
 
@@ -6939,6 +6952,8 @@ ev_window_emit_closed (EvWindow *window)
 		return;
 
         ev_evince_window_emit_closed (priv->skeleton);
+	if (priv->skeleton_compat != NULL)
+		ev_evince_window_compat_emit_closed (priv->skeleton_compat);
 
 	/* If this is the last window call g_dbus_connection_flush_sync()
 	 * to make sure the signal is emitted.
@@ -6956,10 +6971,13 @@ ev_window_emit_doc_loaded (EvWindow *window)
                 return;
 
         ev_evince_window_emit_document_loaded (priv->skeleton, priv->uri);
+	if (priv->skeleton_compat != NULL)
+		ev_evince_window_compat_emit_document_loaded (priv->skeleton_compat, priv->uri);
 }
 
+/* Serves both the lowercase and the capitalized interface */
 static gboolean
-handle_sync_view_cb (EvEvinceWindow        *object,
+handle_sync_view_cb (gpointer               object,
 		     GDBusMethodInvocation *invocation,
 		     const gchar           *source_file,
 		     GVariant              *source_point,
@@ -6977,7 +6995,7 @@ handle_sync_view_cb (EvEvinceWindow        *object,
 		gtk_window_present (GTK_WINDOW (window));
 	}
 
-	ev_evince_window_complete_sync_view (object, invocation);
+	g_dbus_method_invocation_return_value (invocation, NULL);
 
 	return TRUE;
 }
@@ -7022,8 +7040,10 @@ ev_window_init (EvWindow *ev_window)
 	connection = g_application_get_dbus_connection (g_application_get_default ());
         if (connection) {
                 EvEvinceWindow *skeleton;
+		gint id = window_id++;
 
-		priv->dbus_object_path = g_strdup_printf (EV_WINDOW_DBUS_OBJECT_PATH, window_id++);
+		priv->dbus_object_path = g_strdup_printf (EV_WINDOW_DBUS_OBJECT_PATH, id);
+		priv->dbus_compat_object_path = g_strdup_printf (EV_WINDOW_DBUS_COMPAT_OBJECT_PATH, id);
 
                 skeleton = ev_evince_window_skeleton_new ();
                 if (g_dbus_interface_skeleton_export (G_DBUS_INTERFACE_SKELETON (skeleton),
@@ -7034,11 +7054,28 @@ ev_window_init (EvWindow *ev_window)
 			g_signal_connect (skeleton, "handle-sync-view",
 					  G_CALLBACK (handle_sync_view_cb),
 					  ev_window);
+
+			priv->skeleton_compat = ev_evince_window_compat_skeleton_new ();
+			if (g_dbus_interface_skeleton_export (G_DBUS_INTERFACE_SKELETON (priv->skeleton_compat),
+							      connection,
+							      priv->dbus_compat_object_path,
+							      &error)) {
+				g_signal_connect (priv->skeleton_compat, "handle-sync-view",
+						  G_CALLBACK (handle_sync_view_cb),
+						  ev_window);
+			} else {
+				g_printerr ("Failed to register bus object %s: %s\n",
+					    priv->dbus_compat_object_path, error->message);
+				g_clear_pointer (&error, g_error_free);
+				g_clear_pointer (&priv->dbus_compat_object_path, g_free);
+				g_clear_object (&priv->skeleton_compat);
+			}
                 } else {
                         g_printerr ("Failed to register bus object %s: %s\n",
 				    priv->dbus_object_path, error->message);
 			g_clear_pointer (&error, g_error_free);
 			g_clear_pointer (&priv->dbus_object_path, g_free);
+			g_clear_pointer (&priv->dbus_compat_object_path, g_free);
 			g_clear_object (&priv->skeleton);
                 }
         }
@@ -7264,6 +7301,19 @@ ev_window_get_dbus_object_path (EvWindow *ev_window)
 	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
 
 	return priv->dbus_object_path;
+#else
+	return NULL;
+#endif
+}
+
+/* The path of the capitalized interface of 49.alpha */
+const gchar *
+ev_window_get_dbus_compat_object_path (EvWindow *ev_window)
+{
+#ifdef ENABLE_DBUS
+	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
+
+	return priv->dbus_compat_object_path;
 #else
 	return NULL;
 #endif

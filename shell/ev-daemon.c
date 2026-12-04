@@ -55,8 +55,10 @@ struct _EvDaemonApplication
 {
         GApplication parent_instance;
 
-        EvDaemon   *daemon;
-        GHashTable *pending_invocations;
+        EvDaemon       *daemon;
+        EvDaemonCompat *daemon_compat;
+        guint           compat_name_id;
+        GHashTable     *pending_invocations;
         GList      *docs;
 };
 
@@ -208,8 +210,9 @@ document_loaded_cb (GDBusConnection *connection,
         doc->loaded_id = 0;
 }
 
+/* The handlers serve both the lowercase and the capitalized interface */
 static gboolean
-handle_register_document_cb (EvDaemon              *object,
+handle_register_document_cb (gpointer               object,
                              GDBusMethodInvocation *invocation,
                              const gchar           *uri,
                              EvDaemonApplication   *application)
@@ -221,7 +224,8 @@ handle_register_document_cb (EvDaemon              *object,
         doc = ev_daemon_application_find_doc (application, uri);
         if (doc != NULL) {
                 LOG ("RegisterDocument found owner '%s' for URI '%s'", doc->dbus_name, uri);
-                ev_daemon_complete_register_document (object, invocation, doc->dbus_name);
+                g_dbus_method_invocation_return_value (invocation,
+                                                       g_variant_new ("(s)", doc->dbus_name));
 
                 return TRUE;
         }
@@ -237,9 +241,11 @@ handle_register_document_cb (EvDaemon              *object,
 
         application->docs = g_list_prepend (application->docs, doc);
 
+        /* Any interface: the lowercase or the capitalized one, as
+         * older versions emit only one of them */
         doc->loaded_id = g_dbus_connection_signal_subscribe (connection,
                                                              doc->dbus_name,
-                                                             EV_DBUS_WINDOW_INTERFACE_NAME,
+                                                             NULL,
                                                              "DocumentLoaded",
                                                              NULL,
                                                              NULL,
@@ -253,7 +259,7 @@ handle_register_document_cb (EvDaemon              *object,
                                                         name_vanished_cb,
                                                         application, NULL);
 
-        ev_daemon_complete_register_document (object, invocation, "");
+        g_dbus_method_invocation_return_value (invocation, g_variant_new ("(s)", ""));
 
         g_application_hold (G_APPLICATION (application));
 
@@ -261,7 +267,7 @@ handle_register_document_cb (EvDaemon              *object,
 }
 
 static gboolean
-handle_unregister_document_cb (EvDaemon              *object,
+handle_unregister_document_cb (gpointer               object,
                                GDBusMethodInvocation *invocation,
                                const gchar           *uri,
                                EvDaemonApplication   *application)
@@ -303,7 +309,7 @@ handle_unregister_document_cb (EvDaemon              *object,
 
         ev_doc_free (doc);
 
-        ev_daemon_complete_unregister_document (object, invocation);
+        g_dbus_method_invocation_return_value (invocation, NULL);
 
         g_application_release (G_APPLICATION (application));
 
@@ -311,7 +317,7 @@ handle_unregister_document_cb (EvDaemon              *object,
 }
 
 static gboolean
-handle_find_document_cb (EvDaemon              *object,
+handle_find_document_cb (gpointer               object,
                          GDBusMethodInvocation *invocation,
                          const gchar           *uri,
                          gboolean               spawn,
@@ -323,7 +329,8 @@ handle_find_document_cb (EvDaemon              *object,
 
         doc = ev_daemon_application_find_doc (application, uri);
         if (doc != NULL) {
-                ev_daemon_complete_find_document (object, invocation, doc->dbus_name);
+                g_dbus_method_invocation_return_value (invocation,
+                                                       g_variant_new ("(s)", doc->dbus_name));
 
                 return TRUE;
         }
@@ -351,12 +358,33 @@ handle_find_document_cb (EvDaemon              *object,
 
         LOG ("FindDocument URI '%s' was not registered!", uri);
         // FIXME: shouldn't this return an error then?
-        ev_daemon_complete_find_document (object, invocation, "");
+        g_dbus_method_invocation_return_value (invocation, g_variant_new ("(s)", ""));
 
         return TRUE;
 }
 
 /* ------------------------------------------------------------------------- */
+
+static gboolean
+export_daemon_skeleton (EvDaemonApplication *application,
+                        gpointer             skeleton,
+                        GDBusConnection     *connection,
+                        const gchar         *object_path,
+                        GError             **error)
+{
+        if (!g_dbus_interface_skeleton_export (G_DBUS_INTERFACE_SKELETON (skeleton),
+                                               connection, object_path, error))
+                return FALSE;
+
+        g_signal_connect (skeleton, "handle-register-document",
+                          G_CALLBACK (handle_register_document_cb), application);
+        g_signal_connect (skeleton, "handle-unregister-document",
+                          G_CALLBACK (handle_unregister_document_cb), application);
+        g_signal_connect (skeleton, "handle-find-document",
+                          G_CALLBACK (handle_find_document_cb), application);
+
+        return TRUE;
+}
 
 static gboolean
 ev_daemon_application_dbus_register (GApplication    *gapplication,
@@ -365,7 +393,6 @@ ev_daemon_application_dbus_register (GApplication    *gapplication,
                                      GError         **error)
 {
         EvDaemonApplication *application = EV_DAEMON_APPLICATION (gapplication);
-        EvDaemon *skeleton;
 
         if (!G_APPLICATION_CLASS (ev_daemon_application_parent_class)->dbus_register (gapplication,
                                                                                       connection,
@@ -373,22 +400,27 @@ ev_daemon_application_dbus_register (GApplication    *gapplication,
                                                                                       error))
                 return FALSE;
 
-        skeleton = ev_daemon_skeleton_new ();
-        if (!g_dbus_interface_skeleton_export (G_DBUS_INTERFACE_SKELETON (skeleton),
-                                               connection,
-                                               EV_DBUS_DAEMON_OBJECT_PATH,
-                                               error)) {
-                g_object_unref (skeleton);
+        application->daemon = ev_daemon_skeleton_new ();
+        if (!export_daemon_skeleton (application, application->daemon,
+                                     connection, EV_DBUS_DAEMON_OBJECT_PATH, error)) {
+                g_clear_object (&application->daemon);
                 return FALSE;
         }
 
-        application->daemon = skeleton;
-        g_signal_connect (skeleton, "handle-register-document",
-                          G_CALLBACK (handle_register_document_cb), application);
-        g_signal_connect (skeleton, "handle-unregister-document",
-                          G_CALLBACK (handle_unregister_document_cb), application);
-        g_signal_connect (skeleton, "handle-find-document",
-                          G_CALLBACK (handle_find_document_cb), application);
+        /* The names of 49.alpha */
+        application->daemon_compat = ev_daemon_compat_skeleton_new ();
+        if (!export_daemon_skeleton (application, application->daemon_compat,
+                                     connection, EV_DBUS_DAEMON_COMPAT_OBJECT_PATH, error)) {
+                g_dbus_interface_skeleton_unexport (G_DBUS_INTERFACE_SKELETON (application->daemon));
+                g_clear_object (&application->daemon);
+                g_clear_object (&application->daemon_compat);
+                return FALSE;
+        }
+        application->compat_name_id = g_bus_own_name_on_connection (connection,
+                                                                    EV_DBUS_DAEMON_COMPAT_NAME,
+                                                                    G_BUS_NAME_OWNER_FLAGS_NONE,
+                                                                    NULL, NULL, NULL, NULL);
+
         return TRUE;
 }
 
@@ -398,6 +430,16 @@ ev_daemon_application_dbus_unregister (GApplication    *gapplication,
                                        const gchar     *object_path)
 {
         EvDaemonApplication *application = EV_DAEMON_APPLICATION (gapplication);
+
+        if (application->compat_name_id != 0) {
+                g_bus_unown_name (application->compat_name_id);
+                application->compat_name_id = 0;
+        }
+
+        if (application->daemon_compat) {
+                g_dbus_interface_skeleton_unexport (G_DBUS_INTERFACE_SKELETON (application->daemon_compat));
+                g_clear_object (&application->daemon_compat);
+        }
 
         if (application->daemon) {
                 g_dbus_interface_skeleton_unexport (G_DBUS_INTERFACE_SKELETON (application->daemon));

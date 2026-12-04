@@ -1,8 +1,29 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Introspection 0.1//EN"
                       "http://www.freedesktop.org/software/dbus/introspection.dtd">
+<!--
+  The interface is in lowercase for backward compatibility (#2162).
+  49.alpha used the capitalized name: it is the same interface, keep
+  both in sync.
+-->
 <node>
+  <interface name="org.gnome.evince.Daemon">
+    <annotation name="org.gtk.GDBus.C.Name" value="Daemon" />
+    <method name="RegisterDocument">
+      <arg type="s" name="uri" direction="in"/>
+      <arg type="s" name="owner" direction="out"/>
+    </method>
+    <method name="UnregisterDocument">
+      <arg type="s" name="uri" direction="in"/>
+    </method>
+    <method name="FindDocument">
+      <arg type="s" name="uri" direction="in"/>
+      <arg type="b" name="spawn" direction="in"/>
+      <arg type="s" name="owner" direction="out"/>
+    </method>
+  </interface>
   <interface name="org.gnome.Evince.Daemon">
+    <annotation name="org.gtk.GDBus.C.Name" value="DaemonCompat" />
     <method name="RegisterDocument">
       <arg type="s" name="uri" direction="in"/>
       <arg type="s" name="owner" direction="out"/>

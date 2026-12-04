@@ -26,17 +26,25 @@ i18n.merge_file(
 
 # DBus service file
 if enable_dbus
-  service_conf = configuration_data()
-  service_conf.set('libexecdir', ev_libexecdir)
-  service_conf.set('application_id', application_id)
+  # The daemon owns the lowercase name and the capitalized one of
+  # 49.alpha; neither depends on the build profile (see meson.build)
+  foreach daemon_name: [ev_dbus_name + '.Daemon', ev_dbus_compat_name + '.Daemon']
+    daemon_conf = configuration_data()
+    daemon_conf.set('libexecdir', ev_libexecdir)
+    daemon_conf.set('daemon_name', daemon_name)
 
-  configure_file(
+    configure_file(
       input: 'org.gnome.Evince.Daemon.service.in',
-      output: '@0@.Daemon.service'.format(application_id),
-      configuration: service_conf,
+      output: '@0@.service'.format(daemon_name),
+      configuration: daemon_conf,
       install: true,
       install_dir: dbus_service_dir,
     )
+  endforeach
+
+  service_conf = configuration_data()
+  service_conf.set('libexecdir', ev_libexecdir)
+  service_conf.set('daemon_name', ev_dbus_name + '.Daemon')
 
   if install_systemd_user_unit_dir
     configure_file(

@@ -50,6 +50,7 @@ struct _EvApplication {
 
 #ifdef ENABLE_DBUS
         EvEvinceApplication *skeleton;
+        EvEvinceApplicationCompat *skeleton_compat;
 	gboolean doc_registered;
 #endif
 };
@@ -654,27 +655,36 @@ ev_application_open_recent_view (EvApplication *application,
 }
 
 #ifdef ENABLE_DBUS
+/* The handlers serve both the lowercase and the capitalized interface */
 static gboolean
-handle_get_window_list_cb (EvEvinceApplication   *object,
+handle_get_window_list_cb (gpointer               object,
                            GDBusMethodInvocation *invocation,
                            EvApplication         *application)
 {
         GList     *windows, *l;
         GPtrArray *paths;
+        gboolean   compat = (object == (gpointer) application->skeleton_compat);
 
         paths = g_ptr_array_new ();
 
         windows = gtk_application_get_windows (GTK_APPLICATION (application));
         for (l = windows; l; l = g_list_next (l)) {
+                const gchar *path;
+
                 if (!EV_IS_WINDOW (l->data))
                         continue;
 
-                g_ptr_array_add (paths, (gpointer) ev_window_get_dbus_object_path (EV_WINDOW (l->data)));
+                /* Each interface name lists the windows at its own paths */
+                path = compat ?
+                        ev_window_get_dbus_compat_object_path (EV_WINDOW (l->data)) :
+                        ev_window_get_dbus_object_path (EV_WINDOW (l->data));
+                if (path != NULL)
+                        g_ptr_array_add (paths, (gpointer) path);
         }
 
         g_ptr_array_add (paths, NULL);
-        ev_evince_application_complete_get_window_list (object, invocation,
-                                                        (const char * const *) paths->pdata);
+        g_dbus_method_invocation_return_value (invocation,
+                                               g_variant_new ("(^ao)", paths->pdata));
 
         g_ptr_array_free (paths, TRUE);
 
@@ -682,7 +692,7 @@ handle_get_window_list_cb (EvEvinceApplication   *object,
 }
 
 static gboolean
-handle_reload_cb (EvEvinceApplication   *object,
+handle_reload_cb (gpointer               object,
                   GDBusMethodInvocation *invocation,
                   GVariant              *args,
                   guint                  timestamp,
@@ -730,7 +740,7 @@ handle_reload_cb (EvEvinceApplication   *object,
         if (dest)
                 g_object_unref (dest);
 
-        ev_evince_application_complete_reload (object, invocation);
+        g_dbus_method_invocation_return_value (invocation, NULL);
 
         return TRUE;
 }
@@ -840,13 +850,33 @@ ev_application_activate (GApplication *gapplication)
 
 #ifdef ENABLE_DBUS
 static gboolean
+export_application_skeleton (EvApplication   *application,
+                             gpointer         skeleton,
+                             GDBusConnection *connection,
+                             const gchar     *object_path,
+                             GError         **error)
+{
+        if (!g_dbus_interface_skeleton_export (G_DBUS_INTERFACE_SKELETON (skeleton),
+                                               connection, object_path, error))
+                return FALSE;
+
+        g_signal_connect (skeleton, "handle-get-window-list",
+                          G_CALLBACK (handle_get_window_list_cb),
+                          application);
+        g_signal_connect (skeleton, "handle-reload",
+                          G_CALLBACK (handle_reload_cb),
+                          application);
+
+        return TRUE;
+}
+
+static gboolean
 ev_application_dbus_register (GApplication    *gapplication,
                               GDBusConnection *connection,
                               const gchar     *object_path,
                               GError         **error)
 {
         EvApplication *application = EV_APPLICATION (gapplication);
-        EvEvinceApplication *skeleton;
 
         if (!G_APPLICATION_CLASS (ev_application_parent_class)->dbus_register (gapplication,
                                                                                connection,
@@ -854,23 +884,23 @@ ev_application_dbus_register (GApplication    *gapplication,
                                                                                error))
                 return FALSE;
 
-        skeleton = ev_evince_application_skeleton_new ();
-        if (!g_dbus_interface_skeleton_export (G_DBUS_INTERFACE_SKELETON (skeleton),
-                                               connection,
-                                               APPLICATION_DBUS_OBJECT_PATH,
-                                               error)) {
-                g_object_unref (skeleton);
-
+        application->skeleton = ev_evince_application_skeleton_new ();
+        if (!export_application_skeleton (application, application->skeleton,
+                                          connection, APPLICATION_DBUS_OBJECT_PATH, error)) {
+                g_clear_object (&application->skeleton);
                 return FALSE;
         }
 
-        application->skeleton = skeleton;
-        g_signal_connect (skeleton, "handle-get-window-list",
-                          G_CALLBACK (handle_get_window_list_cb),
-                          application);
-        g_signal_connect (skeleton, "handle-reload",
-                          G_CALLBACK (handle_reload_cb),
-                          application);
+        /* The names of 49.alpha */
+        application->skeleton_compat = ev_evince_application_compat_skeleton_new ();
+        if (!export_application_skeleton (application, application->skeleton_compat,
+                                          connection, APPLICATION_DBUS_COMPAT_OBJECT_PATH, error)) {
+                g_dbus_interface_skeleton_unexport (G_DBUS_INTERFACE_SKELETON (application->skeleton));
+                g_clear_object (&application->skeleton);
+                g_clear_object (&application->skeleton_compat);
+                return FALSE;
+        }
+
         return TRUE;
 }
 
@@ -880,6 +910,11 @@ ev_application_dbus_unregister (GApplication    *gapplication,
                                 const gchar     *object_path)
 {
         EvApplication *application = EV_APPLICATION (gapplication);
+
+        if (application->skeleton_compat != NULL) {
+                g_dbus_interface_skeleton_unexport (G_DBUS_INTERFACE_SKELETON (application->skeleton_compat));
+                g_clear_object (&application->skeleton_compat);
+        }
 
         if (application->skeleton != NULL) {
                 g_dbus_interface_skeleton_unexport (G_DBUS_INTERFACE_SKELETON (application->skeleton));

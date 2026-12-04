@@ -178,21 +178,35 @@ if ev_platform == 'gnome'
     # Check for dbus service dir
     dbus_service_dir = dependency('dbus-1').get_variable(pkgconfig: 'session_bus_services_dir', pkgconfig_define: ['datadir', ev_datadir])
 
+    # The D-Bus names are in lowercase, which does not match the
+    # application id nor the namespace. However, we keep them in
+    # lowercase for backward compatibility: editors use them for
+    # SyncTeX (#2162). They do not depend on the build profile.
+    # 49.alpha used the capitalized names and paths; the daemon, the
+    # application and the windows also answer to them there
+    # (shell/ev-gdbus.xml).
+    ev_dbus_name = 'org.gnome.evince'
+    ev_dbus_path = '/org/gnome/evince'
+    ev_dbus_compat_name = 'org.gnome.Evince'
+    ev_dbus_compat_path = '/org/gnome/Evince'
+
     # ev-application
-    config_h.set_quoted('APPLICATION_DBUS_OBJECT_PATH', '/@0@/Evince'.format(ev_namespace.replace('.', '/')))
-    config_h.set_quoted('APPLICATION_DBUS_INTERFACE', '@0@.Application'.format(ev_namespace))
-    config_h.set_quoted('EVINCE_DAEMON_SERVICE', '@0@.Daemon'.format(application_id))
-    config_h.set_quoted('EVINCE_DAEMON_OBJECT_PATH', '/@0@/Daemon'.format(application_id.replace('.', '/')))
-    config_h.set_quoted('EVINCE_DAEMON_INTERFACE', '@0@.Daemon'.format(application_id))
+    config_h.set_quoted('APPLICATION_DBUS_OBJECT_PATH', ev_dbus_path + '/Evince')
+    config_h.set_quoted('APPLICATION_DBUS_COMPAT_OBJECT_PATH', ev_dbus_compat_path + '/Evince')
+    config_h.set_quoted('APPLICATION_DBUS_INTERFACE', ev_dbus_name + '.Application')
+    config_h.set_quoted('EVINCE_DAEMON_SERVICE', ev_dbus_name + '.Daemon')
+    config_h.set_quoted('EVINCE_DAEMON_OBJECT_PATH', ev_dbus_path + '/Daemon')
+    config_h.set_quoted('EVINCE_DAEMON_INTERFACE', ev_dbus_name + '.Daemon')
 
     # ev-daemon
-    config_h.set_quoted('EV_DBUS_DAEMON_NAME', '@0@.Daemon'.format(ev_namespace))
-    config_h.set_quoted('EV_DBUS_DAEMON_INTERFACE_NAME', '@0@.Daemon'.format(ev_namespace))
-    config_h.set_quoted('EV_DBUS_DAEMON_OBJECT_PATH', '/@0@/Daemon'.format(application_id.replace('.', '/')))
-    config_h.set_quoted('EV_DBUS_WINDOW_INTERFACE_NAME', '@0@.Window'.format(ev_namespace))
+    config_h.set_quoted('EV_DBUS_DAEMON_NAME', ev_dbus_name + '.Daemon')
+    config_h.set_quoted('EV_DBUS_DAEMON_OBJECT_PATH', ev_dbus_path + '/Daemon')
+    config_h.set_quoted('EV_DBUS_DAEMON_COMPAT_NAME', ev_dbus_compat_name + '.Daemon')
+    config_h.set_quoted('EV_DBUS_DAEMON_COMPAT_OBJECT_PATH', ev_dbus_compat_path + '/Daemon')
 
     # ev-window
-    config_h.set_quoted('EV_WINDOW_DBUS_OBJECT_PATH', '/@0@/Window/%d'.format(ev_namespace.replace('.', '/')))
+    config_h.set_quoted('EV_WINDOW_DBUS_OBJECT_PATH', ev_dbus_path + '/Window/%d')
+    config_h.set_quoted('EV_WINDOW_DBUS_COMPAT_OBJECT_PATH', ev_dbus_compat_path + '/Window/%d')
   endif
   config_h.set('ENABLE_DBUS', enable_dbus)
 

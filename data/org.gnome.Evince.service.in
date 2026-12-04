@@ -4,5 +4,5 @@ Documentation=man:evince(1)
 
 [Service]
 Type=dbus
-BusName=@application_id@.Daemon
+BusName=@daemon_name@
 ExecStart=@libexecdir@/evinced
