@@ -223,7 +223,7 @@ ev_attachment_new (const gchar *name,
 					    "description", description,
 					    "mdatetime", mdatetime,
 					    "cdatetime", cdatetime,
-					    "size", size,
+					    "size", (guint) size,
 					    "data", data,
 					    NULL);
 }
