@@ -196,6 +196,11 @@ ev_sidebar_annotations_annot_changed (EvSidebarAnnotations *sidebar_annots,
 void
 ev_sidebar_annotations_annot_removed (EvSidebarAnnotations *sidebar_annots)
 {
+	EvSidebarAnnotationsPrivate *priv = GET_PRIVATE (sidebar_annots);
+
+	/* The rows point to the mapping of the removed annotation, which
+	 * is already freed, so do not keep them until the job finishes */
+	gtk_list_box_remove_all (GTK_LIST_BOX (priv->list_box));
 	ev_sidebar_annotations_load (sidebar_annots);
 }
 
