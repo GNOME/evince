@@ -507,3 +507,9 @@ xps_document_document_print_iface_init (EvDocumentPrintInterface *iface)
 {
 	iface->print_page = xps_document_print_print_page;
 }
+
+GType
+ev_backend_query_type (void)
+{
+	return XPS_TYPE_DOCUMENT;
+}
