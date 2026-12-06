@@ -5666,7 +5666,7 @@ _ev_view_get_caret_cursor_offset_at_doc_point (EvView *view,
 		rect = areas + i;
 
 		first_line_offset = -1;
-		while (doc_y >= rect->y1 && doc_y <= rect->y2) {
+		while (i < n_areas && doc_y >= rect->y1 && doc_y <= rect->y2) {
 			if (first_line_offset == -1) {
 				if (doc_x <= rect->x1) {
 					/* Location is before the start of the line */
