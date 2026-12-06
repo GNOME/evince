@@ -7480,6 +7480,10 @@ ev_view_dispose (GObject *object)
 	EvView *view = EV_VIEW (object);
 	EvViewPrivate *priv = GET_PRIVATE (view);
 
+	/* Before the document goes, so the text fields are saved */
+	ev_view_link_preview_popover_cleanup (view);
+	ev_view_remove_all (view);
+
 	if (priv->model) {
 		g_signal_handlers_disconnect_by_data (priv->model, view);
 		g_clear_object (&priv->model);
@@ -7501,11 +7505,6 @@ ev_view_dispose (GObject *object)
 	g_clear_handle_id (&priv->drag_info.release_timeout_id, g_source_remove);
 	g_clear_handle_id (&priv->cursor_blink_timeout_id, g_source_remove);
 	g_clear_handle_id (&priv->child_focus_idle_id, g_source_remove);
-
-	if (priv->link_preview.job) {
-		ev_job_cancel (priv->link_preview.job);
-		g_clear_object (&priv->link_preview.job);
-	}
 
         gtk_scrollable_set_hadjustment (GTK_SCROLLABLE (view), NULL);
         gtk_scrollable_set_vadjustment (GTK_SCROLLABLE (view), NULL);
