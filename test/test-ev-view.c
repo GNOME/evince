@@ -2807,6 +2807,273 @@ test_previewer_css (void)
 	g_free (path);
 }
 
+/* The text of a page is loaded in a thread, so keep trying */
+static AtkObject *
+ref_page_text (GtkWidget *view,
+	       gint       page)
+{
+	AtkObject *accessible;
+	gboolean   timed_out = FALSE;
+	guint      timeout_id;
+
+	accessible = atk_object_ref_accessible_child (gtk_widget_get_accessible (view), page);
+	timeout_id = g_timeout_add_seconds (10, timeout_cb, &timed_out);
+	while (!timed_out) {
+		if (atk_text_get_character_count (ATK_TEXT (accessible)) > 0) {
+			g_source_remove (timeout_id);
+			return accessible;
+		}
+		g_main_context_iteration (NULL, TRUE);
+	}
+	g_object_unref (accessible);
+
+	return NULL;
+}
+
+typedef struct {
+	EvDocument      *document;
+	EvDocumentModel *model;
+	GtkWidget       *window;
+	GtkWidget       *view;
+	AtkObject       *pages[2];
+	gint             changed[2];
+} SelectionFixture;
+
+static void
+selection_changed_cb (AtkObject *page,
+		      gint      *changed)
+{
+	(*changed)++;
+}
+
+static gboolean
+selection_fixture_init (SelectionFixture *f,
+			const gchar      *filename,
+			gint              n_pages)
+{
+	gint i;
+
+	memset (f, 0, sizeof (SelectionFixture));
+
+	if (!gtk_init_check (NULL, NULL)) {
+		g_test_skip ("No display available");
+		return FALSE;
+	}
+
+#if EV_TEST_HAVE_PDF
+	f->document = ev_test_load_document_or_fail (filename);
+#else
+	g_test_skip ("PDF backend not built");
+	return FALSE;
+#endif
+
+	/* Small enough to show every page, so that their text is loaded */
+	f->model = ev_document_model_new_with_document (f->document);
+	ev_document_model_set_sizing_mode (f->model, EV_SIZING_FREE);
+	ev_document_model_set_scale (f->model, 0.25);
+	f->window = create_view_window (f->model, &f->view);
+
+	for (i = 0; i < n_pages; i++) {
+		f->pages[i] = ref_page_text (f->view, i);
+		g_assert_nonnull (f->pages[i]);
+		g_signal_connect (f->pages[i], "text-selection-changed",
+				  G_CALLBACK (selection_changed_cb), &f->changed[i]);
+	}
+
+	return TRUE;
+}
+
+static void
+selection_fixture_clear (SelectionFixture *f)
+{
+	gint i;
+
+	for (i = 0; i < G_N_ELEMENTS (f->pages); i++) {
+		if (f->pages[i] == NULL)
+			continue;
+		g_signal_handlers_disconnect_by_func (f->pages[i], selection_changed_cb,
+						      &f->changed[i]);
+		g_object_unref (f->pages[i]);
+	}
+	gtk_widget_destroy (f->window);
+	g_object_unref (f->model);
+	g_object_unref (f->document);
+}
+
+static gchar *
+get_page_selection (AtkObject *page)
+{
+	gint start, end;
+
+	return atk_text_get_selection (ATK_TEXT (page), 0, &start, &end);
+}
+
+/* The selection belongs to the pages of the previous document */
+static void
+test_view_selection_document_changed (void)
+{
+	SelectionFixture f;
+	EvDocument *other;
+	g_autofree gchar *text = NULL;
+
+	if (!selection_fixture_init (&f, "test-page-labels.pdf", 0))
+		return;
+
+	ev_view_select_all (EV_VIEW (f.view));
+	g_assert_true (ev_view_get_has_selection (EV_VIEW (f.view)));
+
+	other = ev_test_load_document_or_fail ("shapes.pdf");
+	ev_document_model_set_document (f.model, other);
+	process_events ();
+
+	g_assert_false (ev_view_get_has_selection (EV_VIEW (f.view)));
+	text = ev_view_get_selected_text (EV_VIEW (f.view));
+	g_assert_cmpstr (text, ==, "");
+
+	selection_fixture_clear (&f);
+	g_object_unref (other);
+}
+
+/* AtkText selections set by assistive technologies, from Atril */
+static void
+test_view_accessible_set_selection (void)
+{
+	SelectionFixture f;
+	g_autofree gchar *selected = NULL;
+	g_autofree gchar *all = NULL;
+	g_autofree gchar *text = NULL;
+	gint n_chars;
+
+	if (!selection_fixture_init (&f, "shapes.pdf", 1))
+		return;
+
+	/* mate-desktop/atril#719: set_selection was not implemented */
+	g_assert_true (atk_text_set_selection (ATK_TEXT (f.pages[0]), 0, 0, 6));
+	selected = get_page_selection (f.pages[0]);
+	g_assert_cmpstr (selected, ==, "Evince");
+
+	/* mate-desktop/atril#718: the range may end after the last character */
+	n_chars = atk_text_get_character_count (ATK_TEXT (f.pages[0]));
+	text = atk_text_get_text (ATK_TEXT (f.pages[0]), 0, n_chars);
+	g_assert_true (atk_text_set_selection (ATK_TEXT (f.pages[0]), 0, 0, n_chars));
+	all = get_page_selection (f.pages[0]);
+	g_assert_cmpstr (all, ==, text);
+
+	selection_fixture_clear (&f);
+}
+
+/* mate-desktop/atril#720: a selection anchored at the top of its first
+ * character took the end of the line above */
+static void
+test_view_accessible_selection_line (void)
+{
+	SelectionFixture f;
+	g_autofree gchar *text = NULL;
+	g_autofree gchar *selected = NULL;
+	const gchar *banana;
+	gint n_chars, start;
+
+	if (!selection_fixture_init (&f, "test-lines.pdf", 1))
+		return;
+
+	n_chars = atk_text_get_character_count (ATK_TEXT (f.pages[0]));
+	text = atk_text_get_text (ATK_TEXT (f.pages[0]), 0, n_chars);
+	banana = strstr (text, "Banana");
+	g_assert_nonnull (banana);
+	start = g_utf8_pointer_to_offset (text, banana);
+
+	g_assert_true (atk_text_set_selection (ATK_TEXT (f.pages[0]), 0, start, start + 6));
+	selected = get_page_selection (f.pages[0]);
+	g_assert_cmpstr (selected, ==, "Banana");
+
+	selection_fixture_clear (&f);
+}
+
+/* mate-desktop/atril#721, #722 and #723: selections on several pages */
+static void
+test_view_accessible_selection_pages (void)
+{
+	SelectionFixture f;
+	g_autofree gchar *first = NULL;
+	g_autofree gchar *second = NULL;
+
+	if (!selection_fixture_init (&f, "shapes.pdf", 2))
+		return;
+
+	g_assert_true (atk_text_add_selection (ATK_TEXT (f.pages[0]), 0, 6));
+	g_assert_cmpint (f.changed[0], ==, 1);
+	g_assert_cmpint (f.changed[1], ==, 0);
+
+	/* Adding one on the second page keeps the first, and only the second
+	 * page changed */
+	g_assert_true (atk_text_add_selection (ATK_TEXT (f.pages[1]), 0, 6));
+	g_assert_cmpint (atk_text_get_n_selections (ATK_TEXT (f.pages[0])), ==, 1);
+	g_assert_cmpint (atk_text_get_n_selections (ATK_TEXT (f.pages[1])), ==, 1);
+	first = get_page_selection (f.pages[0]);
+	second = get_page_selection (f.pages[1]);
+	g_assert_cmpstr (first, ==, "Evince");
+	g_assert_cmpstr (second, ==, "Evince");
+	g_assert_cmpint (f.changed[0], ==, 1);
+	g_assert_cmpint (f.changed[1], ==, 1);
+
+	/* Removing the second keeps the first */
+	g_assert_true (atk_text_remove_selection (ATK_TEXT (f.pages[1]), 0));
+	g_assert_cmpint (atk_text_get_n_selections (ATK_TEXT (f.pages[0])), ==, 1);
+	g_assert_cmpint (atk_text_get_n_selections (ATK_TEXT (f.pages[1])), ==, 0);
+	g_assert_cmpint (f.changed[0], ==, 1);
+	g_assert_cmpint (f.changed[1], ==, 2);
+	g_assert_false (atk_text_remove_selection (ATK_TEXT (f.pages[1]), 0));
+
+	selection_fixture_clear (&f);
+}
+
+/* An empty or reversed range has no characters to anchor the selection */
+static void
+test_view_accessible_selection_empty (void)
+{
+	SelectionFixture f;
+
+	if (!selection_fixture_init (&f, "shapes.pdf", 1))
+		return;
+
+	g_assert_false (atk_text_set_selection (ATK_TEXT (f.pages[0]), 0, 0, 0));
+	g_assert_false (atk_text_add_selection (ATK_TEXT (f.pages[0]), 4, 2));
+	g_assert_false (ev_view_get_has_selection (EV_VIEW (f.view)));
+
+	selection_fixture_clear (&f);
+}
+
+/* The selection of a document with more pages than the next one */
+static void
+test_view_accessible_selection_document_changed (void)
+{
+	SelectionFixture f;
+	EvDocument *other;
+	AtkObject *page;
+	g_autofree gchar *selected = NULL;
+
+	if (!selection_fixture_init (&f, "test-page-labels.pdf", 0))
+		return;
+
+	page = ref_page_text (f.view, 4);
+	g_assert_nonnull (page);
+	g_assert_true (atk_text_add_selection (ATK_TEXT (page), 0, 2));
+	g_object_unref (page);
+
+	other = ev_test_load_document_or_fail ("shapes.pdf");
+	ev_document_model_set_document (f.model, other);
+
+	page = ref_page_text (f.view, 0);
+	g_assert_nonnull (page);
+	g_assert_true (atk_text_add_selection (ATK_TEXT (page), 0, 6));
+	selected = ev_view_get_selected_text (EV_VIEW (f.view));
+	g_assert_cmpstr (selected, ==, "Evince");
+
+	g_object_unref (page);
+	selection_fixture_clear (&f);
+	g_object_unref (other);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -2894,6 +3161,18 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/view/annotation-popup-document-changed",
 			 test_view_annotation_popup_document_changed);
 	g_test_add_func ("/libview/view/previewer-css", test_previewer_css);
+	g_test_add_func ("/libview/view/selection-document-changed",
+			 test_view_selection_document_changed);
+	g_test_add_func ("/libview/view/accessible-set-selection",
+			 test_view_accessible_set_selection);
+	g_test_add_func ("/libview/view/accessible-selection-line",
+			 test_view_accessible_selection_line);
+	g_test_add_func ("/libview/view/accessible-selection-pages",
+			 test_view_accessible_selection_pages);
+	g_test_add_func ("/libview/view/accessible-selection-empty",
+			 test_view_accessible_selection_empty);
+	g_test_add_func ("/libview/view/accessible-selection-document-changed",
+			 test_view_accessible_selection_document_changed);
 
 	result = g_test_run ();
 

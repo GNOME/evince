@@ -780,6 +780,23 @@ def make_a11y_pdf():
     w.write(out('test-a11y.pdf'), catalog)
 
 
+def make_lines_pdf():
+    # Three lines set solid (the line height is the font size), so the
+    # glyph boxes of one line reach into the next
+    surface = cairo.PDFSurface(out('test-lines.pdf'), WIDTH, HEIGHT)
+    surface.set_metadata(cairo.PDFMetadata.CREATOR, 'generate.py')
+    surface.set_metadata(cairo.PDFMetadata.CREATE_DATE, '2026-01-01T00:00:00Z')
+    surface.set_metadata(cairo.PDFMetadata.MOD_DATE, '2026-01-01T00:00:00Z')
+    cr = cairo.Context(surface)
+    cr.select_font_face('Sans')
+    cr.set_font_size(12)
+    for i, line in enumerate(['Apple', 'Banana', 'Cherry']):
+        cr.move_to(20, 40 + 12 * i)
+        cr.show_text(line)
+    cr.show_page()
+    surface.finish()
+
+
 def main():
     make_pdf()
     make_password_pdf()
@@ -791,6 +808,7 @@ def main():
     make_labels_outline_pdf()
     make_dual_sizes_pdf()
     make_a11y_pdf()
+    make_lines_pdf()
     make_ps()
     make_tiff()
     make_cbz()
