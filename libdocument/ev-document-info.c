@@ -126,7 +126,10 @@ ev_document_info_take_created_datetime (EvDocumentInfo *info,
 	g_clear_pointer (&info->creation_datetime, g_date_time_unref);
 
 	info->creation_datetime = datetime;
-	info->fields_mask |= EV_DOCUMENT_INFO_CREATION_DATETIME;
+	if (datetime != NULL)
+		info->fields_mask |= EV_DOCUMENT_INFO_CREATION_DATETIME;
+	else
+		info->fields_mask &= ~EV_DOCUMENT_INFO_CREATION_DATETIME;
 }
 
 /**
@@ -139,7 +142,6 @@ GDateTime *
 ev_document_info_get_created_datetime (const EvDocumentInfo *info)
 {
 	g_return_val_if_fail (info != NULL, NULL);
-	g_return_val_if_fail (info->fields_mask & EV_DOCUMENT_INFO_CREATION_DATETIME, NULL);
 
         return info->creation_datetime;
 }
@@ -159,7 +161,10 @@ ev_document_info_take_modified_datetime (EvDocumentInfo *info,
 
 	g_clear_pointer (&info->modified_datetime, g_date_time_unref);
 	info->modified_datetime = datetime;
-	info->fields_mask |= EV_DOCUMENT_INFO_MOD_DATETIME;
+	if (datetime != NULL)
+		info->fields_mask |= EV_DOCUMENT_INFO_MOD_DATETIME;
+	else
+		info->fields_mask &= ~EV_DOCUMENT_INFO_MOD_DATETIME;
 }
 
 /**
@@ -172,7 +177,6 @@ GDateTime *
 ev_document_info_get_modified_datetime (const EvDocumentInfo *info)
 {
 	g_return_val_if_fail (info != NULL, NULL);
-	g_return_val_if_fail (info->fields_mask & EV_DOCUMENT_INFO_MOD_DATETIME, NULL);
 
 	return info->modified_datetime;
 }
