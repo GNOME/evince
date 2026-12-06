@@ -506,6 +506,8 @@ document_changed_cb (EvDocumentModel  *model,
 {
 	EvDocument *document = ev_document_model_get_document (model);
 
+	g_list_free_full (accessible->priv->previous_selections, g_free);
+	accessible->priv->previous_selections = NULL;
 	clear_children (accessible);
 
 	if (document == NULL)

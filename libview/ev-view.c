@@ -9241,6 +9241,8 @@ ev_view_document_changed_cb (EvDocumentModel *model,
 
 		/* The focused element belongs to the page cache of the old document */
 		view->focused_element = NULL;
+		if (view->selection_info.selections != NULL)
+			clear_selection (view);
 		clear_caches (view);
 
 		/* Closing the windows saves their contents, which do not belong
