@@ -1,0 +1,107 @@
+test_env = environment()
+test_env.set('G_TEST_SRCDIR', meson.current_source_dir())
+test_env.set('G_TEST_BUILDDIR', meson.current_build_dir())
+test_env.set('EV_BACKENDS_DIR', meson.project_build_root() / 'backend')
+# kpathsea, used by the DVI backend, exits when it cannot find the
+# program it is set up for (evince) in PATH
+test_env.prepend('PATH', meson.project_build_root() / 'shell')
+test_env.set('G_DEBUG', 'gc-friendly')
+# Keep the tests away from the services of the desktop: they do not need
+# the accessibility bus (GTK warns without it, and warnings are fatal),
+# portals, gvfs or dconf, and in a desktop session the portals start
+# gnome-keyring and mount the document portal
+test_env.set('GTK_A11Y', 'none')
+test_env.set('GDK_DEBUG', 'no-portals')
+test_env.set('GIO_USE_VFS', 'local')
+test_env.set('GSETTINGS_BACKEND', 'memory')
+
+test_backend_cflags = []
+foreach backend: ['comics', 'djvu', 'dvi', 'pdf', 'ps', 'tiff', 'xps']
+  test_backend_cflags += '-DEV_TEST_HAVE_@0@=@1@'.format(
+    backend.to_upper(), backends.has_key(backend) ? 'TRUE' : 'FALSE')
+endforeach
+
+libevtest = static_library(
+  'evtest',
+  'ev-test-utils.c',
+  include_directories: top_inc,
+  dependencies: libevdocument_dep,
+)
+
+libevtest_dep = declare_dependency(
+  link_with: libevtest,
+  dependencies: libevdocument_dep,
+)
+
+libdocument_tests = {
+  'test-ev-backends': test_backend_cflags,
+  'test-ev-link': [],
+  'test-ev-misc': [],
+  'test-ev-annotation': test_backend_cflags,
+  'test-ev-formats': test_backend_cflags,
+}
+
+if enable_pdf
+  libdocument_tests += {
+    'test-ev-document': [],
+    'test-ev-pdf': test_backend_cflags,
+  }
+endif
+
+foreach name, cflags: libdocument_tests
+  exe = executable(
+    name,
+    name + '.c',
+    include_directories: top_inc,
+    dependencies: libevtest_dep,
+    c_args: cflags,
+  )
+
+  test(
+    name,
+    exe,
+    env: test_env,
+    protocol: 'tap',
+    args: ['--tap'],
+    suite: 'libdocument',
+  )
+endforeach
+
+test_ev_attachment = executable(
+  'test-ev-attachment',
+  'test-ev-attachment.c',
+  include_directories: top_inc,
+  dependencies: libevtest_dep,
+)
+
+test(
+  'test-ev-attachment',
+  test_ev_attachment,
+  env: test_env,
+  protocol: 'tap',
+  args: ['--tap'],
+  suite: 'libdocument',
+)
+
+if enable_thumbnailer
+  thumbnailer_env = test_env
+  thumbnailer_env.set('EV_TEST_THUMBNAILER', thumbnailer.full_path())
+
+  test_thumbnailer = executable(
+    'test-thumbnailer',
+    'test-thumbnailer.c',
+    include_directories: top_inc,
+    dependencies: libevtest_dep,
+    c_args: test_backend_cflags,
+  )
+
+  test(
+    'test-thumbnailer',
+    test_thumbnailer,
+    env: thumbnailer_env,
+    protocol: 'tap',
+    args: ['--tap'],
+    depends: thumbnailer,
+    suite: 'thumbnailer',
+  )
+endif

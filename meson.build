@@ -502,6 +502,7 @@ if enable_previewer
 endif
 
 subdir('data')
+subdir('test')
 
 headers = files(
   'evince-document.h',
