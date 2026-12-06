@@ -110,7 +110,7 @@ if enable_pdf
   )
 endif
 
-foreach name: ['test-ev-jobs']
+foreach name: ['test-ev-view', 'test-ev-jobs']
   exe = executable(
     name,
     name + '.c',

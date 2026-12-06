@@ -1,0 +1,2284 @@
+/*
+ * Copyright (C) 2026 Germán Poo-Caamaño <gpoo@gnome.org>
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2, or (at your option)
+ * any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
+ */
+
+
+#include <errno.h>
+#include <glib/gstdio.h>
+#include <fcntl.h>
+#include <unistd.h>
+
+#include <string.h>
+#include <gtk/gtkunixprint.h>
+#include <evince-view.h>
+
+#include "ev-test-utils.h"
+
+typedef struct {
+	GString *notify;
+	gint     page_changed;
+	gint     old_page;
+	gint     new_page;
+} Log;
+
+static void
+notify_cb (GObject    *object,
+	   GParamSpec *pspec,
+	   Log        *log)
+{
+	g_string_append_printf (log->notify, "%s;", pspec->name);
+}
+
+static void
+page_changed_cb (EvDocumentModel *model,
+		 gint             old_page,
+		 gint             new_page,
+		 Log             *log)
+{
+	log->page_changed++;
+	log->old_page = old_page;
+	log->new_page = new_page;
+}
+
+static void
+log_connect (Log             *log,
+	     EvDocumentModel *model)
+{
+	log->notify = g_string_new (NULL);
+	log->page_changed = 0;
+	g_signal_connect (model, "notify", G_CALLBACK (notify_cb), log);
+	g_signal_connect (model, "page-changed", G_CALLBACK (page_changed_cb), log);
+}
+
+static void
+log_free (Log *log)
+{
+	g_string_free (log->notify, TRUE);
+}
+
+static void
+assert_notified (Log         *log,
+		 const gchar *expected)
+{
+	g_assert_cmpstr (log->notify->str, ==, expected);
+	g_string_truncate (log->notify, 0);
+}
+
+static EvDocument *
+load_shapes_or_skip (void)
+{
+#if EV_TEST_HAVE_PDF
+	return ev_test_load_document_or_fail ("shapes.pdf");
+#else
+	g_test_skip ("PDF backend not built");
+	return NULL;
+#endif
+}
+
+static void
+test_model_defaults (void)
+{
+	EvDocumentModel *model = ev_document_model_new ();
+
+	g_assert_null (ev_document_model_get_document (model));
+	g_assert_cmpint (ev_document_model_get_page (model), ==, -1);
+	g_assert_cmpfloat (ev_document_model_get_scale (model), ==, 1.0);
+	g_assert_cmpfloat (ev_document_model_get_min_scale (model), ==, 0.25);
+	g_assert_cmpfloat (ev_document_model_get_max_scale (model), ==, 5.0);
+	g_assert_cmpint (ev_document_model_get_sizing_mode (model), ==, EV_SIZING_FIT_WIDTH);
+	g_assert_cmpint (ev_document_model_get_page_layout (model), ==, EV_PAGE_LAYOUT_SINGLE);
+	g_assert_cmpint (ev_document_model_get_rotation (model), ==, 0);
+	g_assert_true (ev_document_model_get_continuous (model));
+	g_assert_false (ev_document_model_get_dual_page_odd_pages_left (model));
+	g_assert_false (ev_document_model_get_inverted_colors (model));
+	g_assert_false (ev_document_model_get_rtl (model));
+
+	g_object_unref (model);
+}
+
+static void
+test_model_document (void)
+{
+	EvDocument *document = load_shapes_or_skip ();
+	EvDocumentModel *model;
+	Log log;
+
+	if (!document)
+		return;
+
+	model = ev_document_model_new ();
+	log_connect (&log, model);
+
+	ev_document_model_set_document (model, document);
+	g_assert_true (ev_document_model_get_document (model) == document);
+	g_assert_cmpint (ev_document_model_get_page (model), ==, 0);
+	g_assert_cmpint (log.page_changed, ==, 1);
+	g_assert_cmpint (log.old_page, ==, -1);
+	g_assert_cmpint (log.new_page, ==, 0);
+	assert_notified (&log, "page;document;");
+
+	ev_document_model_set_document (model, document);
+	assert_notified (&log, "");
+
+	log_free (&log);
+	g_object_unref (model);
+	g_object_unref (document);
+}
+
+static void
+test_model_page (void)
+{
+	EvDocument *document = load_shapes_or_skip ();
+	EvDocumentModel *model;
+	Log log;
+
+	if (!document)
+		return;
+
+	model = ev_document_model_new_with_document (document);
+	log_connect (&log, model);
+
+	ev_document_model_set_page (model, 1);
+	g_assert_cmpint (ev_document_model_get_page (model), ==, 1);
+	g_assert_cmpint (log.page_changed, ==, 1);
+	g_assert_cmpint (log.old_page, ==, 0);
+	g_assert_cmpint (log.new_page, ==, 1);
+	assert_notified (&log, "page;");
+
+	ev_document_model_set_page (model, 1);
+	ev_document_model_set_page (model, 2);
+	ev_document_model_set_page (model, -1);
+	g_assert_cmpint (ev_document_model_get_page (model), ==, 1);
+	g_assert_cmpint (log.page_changed, ==, 1);
+	assert_notified (&log, "");
+
+	ev_document_model_set_page_by_label (model, "Cover");
+	g_assert_cmpint (ev_document_model_get_page (model), ==, 0);
+	ev_document_model_set_page_by_label (model, "2");
+	g_assert_cmpint (ev_document_model_get_page (model), ==, 1);
+	ev_document_model_set_page_by_label (model, "Missing");
+	g_assert_cmpint (ev_document_model_get_page (model), ==, 1);
+	g_assert_cmpint (log.page_changed, ==, 3);
+
+	log_free (&log);
+	g_object_unref (model);
+	g_object_unref (document);
+}
+
+static void
+test_model_scale (void)
+{
+	EvDocumentModel *model = ev_document_model_new ();
+	Log log;
+
+	log_connect (&log, model);
+
+	ev_document_model_set_scale (model, 2.0);
+	g_assert_cmpfloat (ev_document_model_get_scale (model), ==, 2.0);
+	assert_notified (&log, "scale;");
+
+	ev_document_model_set_scale (model, 2.0);
+	assert_notified (&log, "");
+
+	ev_document_model_set_scale (model, 10.0);
+	g_assert_cmpfloat (ev_document_model_get_scale (model), ==, 5.0);
+	assert_notified (&log, "scale;");
+
+	ev_document_model_set_max_scale (model, 3.0);
+	g_assert_cmpfloat (ev_document_model_get_scale (model), ==, 3.0);
+	assert_notified (&log, "scale;max-scale;");
+
+	/* The minimum scale only applies in free sizing mode */
+	ev_document_model_set_scale (model, 0.1);
+	g_assert_cmpfloat (ev_document_model_get_scale (model), ==, 0.1);
+	assert_notified (&log, "scale;");
+
+	ev_document_model_set_sizing_mode (model, EV_SIZING_FREE);
+	g_assert_cmpint (ev_document_model_get_sizing_mode (model), ==, EV_SIZING_FREE);
+	assert_notified (&log, "sizing-mode;");
+
+	ev_document_model_set_scale (model, 0.1);
+	g_assert_cmpfloat (ev_document_model_get_scale (model), ==, 0.25);
+	assert_notified (&log, "scale;");
+
+	ev_document_model_set_min_scale (model, 0.5);
+	g_assert_cmpfloat (ev_document_model_get_scale (model), ==, 0.5);
+	assert_notified (&log, "scale;min-scale;");
+
+	log_free (&log);
+	g_object_unref (model);
+}
+
+static void
+test_model_rotation (void)
+{
+	EvDocumentModel *model = ev_document_model_new ();
+	Log log;
+
+	log_connect (&log, model);
+
+	ev_document_model_set_rotation (model, 90);
+	g_assert_cmpint (ev_document_model_get_rotation (model), ==, 90);
+	assert_notified (&log, "rotation;");
+
+	ev_document_model_set_rotation (model, 450);
+	g_assert_cmpint (ev_document_model_get_rotation (model), ==, 90);
+	assert_notified (&log, "");
+
+	ev_document_model_set_rotation (model, -90);
+	g_assert_cmpint (ev_document_model_get_rotation (model), ==, 270);
+	assert_notified (&log, "rotation;");
+
+	ev_document_model_set_rotation (model, 360);
+	g_assert_cmpint (ev_document_model_get_rotation (model), ==, 0);
+	assert_notified (&log, "rotation;");
+
+	log_free (&log);
+	g_object_unref (model);
+}
+
+static void
+test_model_rotation_normalized (void)
+{
+	EvDocumentModel *model = ev_document_model_new ();
+
+	ev_document_model_set_rotation (model, 720);
+	g_assert_cmpint (ev_document_model_get_rotation (model), ==, 0);
+
+	ev_document_model_set_rotation (model, -450);
+	g_assert_cmpint (ev_document_model_get_rotation (model), ==, 270);
+
+	ev_document_model_set_rotation (model, 810);
+	g_assert_cmpint (ev_document_model_get_rotation (model), ==, 90);
+
+	g_object_unref (model);
+}
+
+static void
+test_model_layout (void)
+{
+	EvDocumentModel *model = ev_document_model_new ();
+	Log log;
+
+	log_connect (&log, model);
+
+	ev_document_model_set_page_layout (model, EV_PAGE_LAYOUT_DUAL);
+	g_assert_cmpint (ev_document_model_get_page_layout (model), ==, EV_PAGE_LAYOUT_DUAL);
+	assert_notified (&log, "page-layout;");
+
+	log_free (&log);
+	g_object_unref (model);
+}
+
+static void
+test_model_flags (void)
+{
+	EvDocumentModel *model = ev_document_model_new ();
+	Log log;
+
+	log_connect (&log, model);
+
+	ev_document_model_set_continuous (model, FALSE);
+	ev_document_model_set_continuous (model, FALSE);
+	g_assert_false (ev_document_model_get_continuous (model));
+	assert_notified (&log, "continuous;");
+
+	ev_document_model_set_dual_page_odd_pages_left (model, TRUE);
+	g_assert_true (ev_document_model_get_dual_page_odd_pages_left (model));
+	assert_notified (&log, "dual-odd-left;");
+
+	ev_document_model_set_inverted_colors (model, TRUE);
+	ev_document_model_set_inverted_colors (model, TRUE);
+	g_assert_true (ev_document_model_get_inverted_colors (model));
+	assert_notified (&log, "inverted-colors;");
+
+	ev_document_model_set_rtl (model, TRUE);
+	g_assert_true (ev_document_model_get_rtl (model));
+	assert_notified (&log, "rtl;");
+
+	/* Any non-zero value is TRUE */
+	ev_document_model_set_continuous (model, 2);
+	ev_document_model_set_continuous (model, TRUE);
+	g_assert_cmpint (ev_document_model_get_continuous (model), ==, TRUE);
+	assert_notified (&log, "continuous;");
+
+	g_object_set (model, "rtl", FALSE, NULL);
+	g_assert_false (ev_document_model_get_rtl (model));
+	assert_notified (&log, "rtl;");
+
+	log_free (&log);
+	g_object_unref (model);
+}
+
+static void
+test_view_navigation (void)
+{
+	EvDocument *document;
+	EvDocumentModel *model;
+	GtkWidget *view;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	document = load_shapes_or_skip ();
+	if (!document)
+		return;
+
+	model = ev_document_model_new_with_document (document);
+	view = GTK_WIDGET (g_object_ref_sink (ev_view_new ()));
+	ev_view_set_model (EV_VIEW (view), model);
+
+	g_assert_cmpint (ev_document_model_get_page (model), ==, 0);
+	g_assert_false (ev_view_previous_page (EV_VIEW (view)));
+
+	g_assert_true (ev_view_next_page (EV_VIEW (view)));
+	g_assert_cmpint (ev_document_model_get_page (model), ==, 1);
+	g_assert_false (ev_view_next_page (EV_VIEW (view)));
+
+	g_assert_true (ev_view_previous_page (EV_VIEW (view)));
+	g_assert_cmpint (ev_document_model_get_page (model), ==, 0);
+
+	g_assert_false (ev_view_has_selection (EV_VIEW (view)));
+
+	g_object_unref (view);
+
+	/* The view's jobs must not run while the process exits */
+	ev_job_scheduler_wait ();
+	while (g_main_context_iteration (NULL, FALSE));
+	g_object_unref (model);
+	g_object_unref (document);
+}
+
+static gboolean
+fd_is_open (int fd)
+{
+	return fcntl (fd, F_GETFD) != -1 || errno != EBADF;
+}
+
+static void
+test_job_load_fd_replace_fd (void)
+{
+	g_autoptr(GError) error = NULL;
+	EvJob *job;
+	int first, second, third;
+
+	first = open ("/dev/null", O_RDONLY | O_CLOEXEC);
+	second = open ("/dev/null", O_RDONLY | O_CLOEXEC);
+	third = open ("/dev/null", O_RDONLY | O_CLOEXEC);
+	g_assert_cmpint (first, !=, -1);
+	g_assert_cmpint (second, !=, -1);
+	g_assert_cmpint (third, !=, -1);
+
+	job = ev_job_load_fd_new_take (first, "application/pdf", EV_DOCUMENT_LOAD_FLAG_NONE);
+
+	ev_job_load_fd_take_fd (EV_JOB_LOAD_FD (job), second);
+	g_assert_false (fd_is_open (first));
+	g_assert_true (fd_is_open (second));
+
+	ev_job_load_fd_take_fd (EV_JOB_LOAD_FD (job), second);
+	g_assert_true (fd_is_open (second));
+
+	g_assert_true (ev_job_load_fd_set_fd (EV_JOB_LOAD_FD (job), third, &error));
+	g_assert_no_error (error);
+	g_assert_false (fd_is_open (second));
+	g_assert_true (fd_is_open (third));
+
+	g_object_unref (job);
+	close (third);
+}
+
+/* A document with an outline that has a link without destination, or no outline */
+#define TEST_TYPE_LINKS_DOCUMENT (test_links_document_get_type ())
+
+typedef struct {
+	EvDocument parent;
+} TestLinksDocument;
+
+typedef struct {
+	EvDocumentClass parent_class;
+} TestLinksDocumentClass;
+
+GType test_links_document_get_type (void);
+
+static void test_links_document_links_init (EvDocumentLinksInterface *iface);
+
+G_DEFINE_TYPE_WITH_CODE (TestLinksDocument, test_links_document, EV_TYPE_DOCUMENT,
+			 G_IMPLEMENT_INTERFACE (EV_TYPE_DOCUMENT_LINKS,
+						test_links_document_links_init))
+
+static gboolean test_links_has_outline = FALSE;
+static EvLink *test_links_link = NULL;
+
+static void
+test_links_document_init (TestLinksDocument *self)
+{
+}
+
+static void
+test_links_document_class_init (TestLinksDocumentClass *klass)
+{
+}
+
+static gboolean
+test_links_has_document_links (EvDocumentLinks *links)
+{
+	return test_links_has_outline;
+}
+
+static GtkTreeModel *
+test_links_get_links_model (EvDocumentLinks *links)
+{
+	GtkTreeStore *store;
+	GtkTreeIter iter;
+	EvLink *link;
+
+	if (!test_links_has_outline)
+		return NULL;
+
+	store = gtk_tree_store_new (EV_DOCUMENT_LINKS_COLUMN_NUM_COLUMNS,
+				    G_TYPE_STRING,
+				    G_TYPE_OBJECT,
+				    G_TYPE_BOOLEAN,
+				    G_TYPE_STRING);
+	link = ev_link_new ("Without action", NULL);
+	g_object_add_weak_pointer (G_OBJECT (link), (gpointer *) &test_links_link);
+	test_links_link = link;
+
+	gtk_tree_store_append (store, &iter, NULL);
+	gtk_tree_store_set (store, &iter,
+			    EV_DOCUMENT_LINKS_COLUMN_MARKUP, "Without action",
+			    EV_DOCUMENT_LINKS_COLUMN_LINK, link,
+			    -1);
+	g_object_unref (link);
+
+	return GTK_TREE_MODEL (store);
+}
+
+static void
+test_links_document_links_init (EvDocumentLinksInterface *iface)
+{
+	iface->has_document_links = test_links_has_document_links;
+	iface->get_links_model = test_links_get_links_model;
+}
+
+static void
+run_links_job (gboolean has_outline)
+{
+	EvDocument *document = g_object_new (TEST_TYPE_LINKS_DOCUMENT, NULL);
+	EvJob *job;
+
+	test_links_has_outline = has_outline;
+	job = ev_job_links_new (document);
+
+	g_assert_false (ev_job_run (job));
+	while (g_main_context_iteration (NULL, FALSE));
+	g_assert_true (ev_job_is_finished (job));
+	g_assert_false (ev_job_is_failed (job));
+	g_assert_true ((ev_job_links_get_model (EV_JOB_LINKS (job)) != NULL) == has_outline);
+
+	g_object_unref (job);
+	g_object_unref (document);
+}
+
+static void
+test_job_links_no_model (void)
+{
+	run_links_job (FALSE);
+}
+
+static void
+test_job_links_unlabelled_link (void)
+{
+	run_links_job (TRUE);
+	g_assert_null (test_links_link);
+}
+
+/* A document whose save() always fails */
+typedef struct {
+	EvDocument parent;
+} TestFailDocument;
+
+typedef struct {
+	EvDocumentClass parent_class;
+} TestFailDocumentClass;
+
+GType test_fail_document_get_type (void);
+
+G_DEFINE_TYPE (TestFailDocument, test_fail_document, EV_TYPE_DOCUMENT)
+
+static gboolean
+test_fail_document_save (EvDocument  *document,
+			 const char  *uri,
+			 GError     **error)
+{
+	g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_FAILED, "Cannot save");
+
+	return FALSE;
+}
+
+static void
+test_fail_document_init (TestFailDocument *self)
+{
+}
+
+static void
+test_fail_document_class_init (TestFailDocumentClass *klass)
+{
+	EV_DOCUMENT_CLASS (klass)->save = test_fail_document_save;
+}
+
+static guint
+count_saved_copies (void)
+{
+	g_autofree gchar *probe = NULL;
+	g_autofree gchar *dirname = NULL;
+	const gchar *name;
+	GDir *dir;
+	guint n = 0;
+	int fd;
+
+	/* The temp directory of the library is not exported, find it */
+	fd = ev_mkstemp ("probe.XXXXXX", &probe, NULL);
+	g_assert_cmpint (fd, !=, -1);
+	close (fd);
+	g_unlink (probe);
+
+	dirname = g_path_get_dirname (probe);
+	dir = g_dir_open (dirname, 0, NULL);
+	g_assert_nonnull (dir);
+	while ((name = g_dir_read_name (dir)) != NULL) {
+		if (g_str_has_prefix (name, "saveacopy."))
+			n++;
+	}
+	g_dir_close (dir);
+
+	return n;
+}
+
+static void
+test_job_save_failure (void)
+{
+	g_autofree gchar *dest = g_build_filename (g_get_tmp_dir (), "test-ev-view-saved", NULL);
+	g_autofree gchar *dest_uri = g_filename_to_uri (dest, NULL, NULL);
+	EvDocument *document = g_object_new (test_fail_document_get_type (), NULL);
+	EvJob *job;
+
+	g_assert_cmpuint (count_saved_copies (), ==, 0);
+
+	job = ev_job_save_new (document, dest_uri, "file:///nonexistent/doc.pdf");
+	g_assert_false (ev_job_run (job));
+	while (g_main_context_iteration (NULL, FALSE));
+	g_assert_true (ev_job_is_failed (job));
+	g_assert_cmpuint (count_saved_copies (), ==, 0);
+
+	g_object_unref (job);
+	g_object_unref (document);
+}
+
+/* Saving a copy of a document opened from a compressed file compresses it again */
+static void
+test_job_save_compressed (const gchar *suffix,
+			  EvCompressionType type,
+			  const guchar *magic,
+			  gsize magic_len)
+{
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *src_uri = ev_test_get_uri ("shapes.pdf");
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *name = g_strconcat ("shapes.pdf", suffix, NULL);
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *uri = NULL;
+	g_autofree gchar *dest = NULL;
+	g_autofree gchar *dest_uri = NULL;
+	g_autofree gchar *contents = NULL;
+	g_autofree gchar *comp_uri = NULL;
+	g_autofree gchar *comp_path = NULL;
+	g_autofree gchar *comp_data = NULL;
+	gsize comp_len, len;
+	EvDocument *document;
+	EvJob *job;
+
+	comp_uri = ev_file_compress (src_uri, type, &error);
+	if (comp_uri == NULL) {
+		g_test_skip ("Cannot compress");
+		return;
+	}
+	comp_path = g_filename_from_uri (comp_uri, NULL, NULL);
+	g_assert_true (g_file_get_contents (comp_path, &comp_data, &comp_len, &error));
+	g_assert_no_error (error);
+	ev_tmp_uri_unlink (comp_uri);
+
+	dir = g_dir_make_tmp ("test-ev-view-XXXXXX", &error);
+	g_assert_no_error (error);
+	path = g_build_filename (dir, name, NULL);
+	dest = g_build_filename (dir, "copy", NULL);
+	g_assert_true (g_file_set_contents (path, comp_data, comp_len, &error));
+	g_assert_no_error (error);
+
+	uri = g_filename_to_uri (path, NULL, NULL);
+	dest_uri = g_filename_to_uri (dest, NULL, NULL);
+	document = ev_document_factory_get_document (uri, &error);
+	g_assert_no_error (error);
+	g_assert_nonnull (document);
+
+	job = ev_job_save_new (document, dest_uri, uri);
+	g_assert_false (ev_job_run (job));
+	while (g_main_context_iteration (NULL, FALSE));
+	g_assert_true (ev_job_is_finished (job));
+	g_assert_false (ev_job_is_failed (job));
+
+	g_assert_true (g_file_get_contents (dest, &contents, &len, &error));
+	g_assert_no_error (error);
+	g_assert_cmpuint (len, >, magic_len);
+	g_assert_cmpint (memcmp (contents, magic, magic_len), ==, 0);
+
+	g_object_unref (job);
+	g_object_unref (document);
+	g_unlink (path);
+	g_unlink (dest);
+	g_rmdir (dir);
+}
+
+static void
+test_job_save_xz (void)
+{
+	test_job_save_compressed (".xz", EV_COMPRESSION_LZMA,
+				  (const guchar *) "\xfd" "7zXZ\0", 6);
+}
+
+static void
+test_job_save_gz (void)
+{
+	test_job_save_compressed (".gz", EV_COMPRESSION_GZIP,
+				  (const guchar *) "\x1f\x8b", 2);
+}
+
+static void
+test_job_save_upper_case_extension (void)
+{
+	test_job_save_compressed (".GZ", EV_COMPRESSION_GZIP,
+				  (const guchar *) "\x1f\x8b", 2);
+}
+
+/* Jobs that record the order in which the scheduler runs them */
+typedef struct {
+	EvJob        parent;
+	const gchar *name;
+	gboolean     block;
+} TestOrderJob;
+
+typedef struct {
+	EvJobClass parent_class;
+} TestOrderJobClass;
+
+GType test_order_job_get_type (void);
+
+G_DEFINE_TYPE (TestOrderJob, test_order_job, EV_TYPE_JOB)
+
+static GMutex order_lock;
+static GCond order_cond;
+static gboolean order_blocked = FALSE;
+static gboolean order_released = FALSE;
+static GString *order = NULL;
+
+static gboolean
+test_order_job_run (EvJob *job)
+{
+	TestOrderJob *self = (TestOrderJob *) job;
+
+	g_mutex_lock (&order_lock);
+	if (self->block) {
+		order_blocked = TRUE;
+		g_cond_broadcast (&order_cond);
+		while (!order_released)
+			g_cond_wait (&order_cond, &order_lock);
+	} else {
+		g_string_append (order, self->name);
+	}
+	g_mutex_unlock (&order_lock);
+
+	ev_job_succeeded (job);
+
+	return FALSE;
+}
+
+static void
+test_order_job_init (TestOrderJob *self)
+{
+	EV_JOB (self)->run_mode = EV_JOB_RUN_THREAD;
+}
+
+static void
+test_order_job_class_init (TestOrderJobClass *klass)
+{
+	EV_JOB_CLASS (klass)->run = test_order_job_run;
+}
+
+static EvJob *
+test_order_job_new (const gchar *name,
+		    gboolean     block)
+{
+	TestOrderJob *job = g_object_new (test_order_job_get_type (), NULL);
+
+	job->name = name;
+	job->block = block;
+
+	return EV_JOB (job);
+}
+
+/* Changing the priority of a queued job back to the original one moves it */
+static void
+test_scheduler_update_job (void)
+{
+	EvJob *blocker = test_order_job_new ("blocker", TRUE);
+	EvJob *first = test_order_job_new ("1", FALSE);
+	EvJob *second = test_order_job_new ("2", FALSE);
+
+	order = g_string_new (NULL);
+	order_blocked = FALSE;
+	order_released = FALSE;
+
+	ev_job_scheduler_push_job (blocker, EV_JOB_PRIORITY_URGENT);
+	g_mutex_lock (&order_lock);
+	while (!order_blocked)
+		g_cond_wait (&order_cond, &order_lock);
+	g_mutex_unlock (&order_lock);
+
+	ev_job_scheduler_push_job (first, EV_JOB_PRIORITY_NONE);
+	ev_job_scheduler_push_job (second, EV_JOB_PRIORITY_NONE);
+	ev_job_scheduler_update_job (second, EV_JOB_PRIORITY_HIGH);
+	ev_job_scheduler_update_job (second, EV_JOB_PRIORITY_NONE);
+
+	g_mutex_lock (&order_lock);
+	order_released = TRUE;
+	g_cond_broadcast (&order_cond);
+	g_mutex_unlock (&order_lock);
+
+	ev_job_scheduler_wait ();
+	g_assert_cmpstr (order->str, ==, "12");
+
+	while (g_main_context_iteration (NULL, FALSE));
+	g_string_free (order, TRUE);
+	g_object_unref (blocker);
+	g_object_unref (first);
+	g_object_unref (second);
+}
+
+/* A job whose last reference takes a while to be released */
+typedef struct {
+	EvJob parent;
+} TestSlowJob;
+
+typedef struct {
+	EvJobClass parent_class;
+} TestSlowJobClass;
+
+GType test_slow_job_get_type (void);
+
+G_DEFINE_TYPE (TestSlowJob, test_slow_job, EV_TYPE_JOB)
+
+static gint slow_job_finalized = 0;
+
+static gboolean
+test_slow_job_run (EvJob *job)
+{
+	/* No "finished" signal, so the scheduler keeps the last reference */
+	return FALSE;
+}
+
+static void
+test_slow_job_finalize (GObject *object)
+{
+	g_usleep (G_USEC_PER_SEC / 5);
+	g_atomic_int_set (&slow_job_finalized, 1);
+
+	G_OBJECT_CLASS (test_slow_job_parent_class)->finalize (object);
+}
+
+static void
+test_slow_job_init (TestSlowJob *self)
+{
+	EV_JOB (self)->run_mode = EV_JOB_RUN_THREAD;
+}
+
+static void
+test_slow_job_class_init (TestSlowJobClass *klass)
+{
+	G_OBJECT_CLASS (klass)->finalize = test_slow_job_finalize;
+	EV_JOB_CLASS (klass)->run = test_slow_job_run;
+}
+
+/* ev_job_scheduler_wait() returns once the scheduler released the jobs */
+static void
+test_scheduler_wait_releases_jobs (void)
+{
+	EvJob *job = g_object_new (test_slow_job_get_type (), NULL);
+
+	g_atomic_int_set (&slow_job_finalized, 0);
+	ev_job_scheduler_push_job (job, EV_JOB_PRIORITY_NONE);
+	g_object_unref (job);
+
+	ev_job_scheduler_wait ();
+	g_assert_true (g_atomic_int_get (&slow_job_finalized));
+}
+
+/* A thread job cancelled while queued is released before
+ * ev_job_scheduler_wait() returns, without a main loop */
+static void
+test_scheduler_wait_cancelled_job (void)
+{
+	EvJob *blocker = test_order_job_new ("blocker", TRUE);
+	EvJob *job = g_object_new (test_slow_job_get_type (), NULL);
+
+	order = g_string_new (NULL);
+	order_blocked = FALSE;
+	order_released = FALSE;
+	g_atomic_int_set (&slow_job_finalized, 0);
+
+	ev_job_scheduler_push_job (blocker, EV_JOB_PRIORITY_URGENT);
+	g_mutex_lock (&order_lock);
+	while (!order_blocked)
+		g_cond_wait (&order_cond, &order_lock);
+	g_mutex_unlock (&order_lock);
+
+	ev_job_scheduler_push_job (job, EV_JOB_PRIORITY_NONE);
+	ev_job_cancel (job);
+	g_object_unref (job);
+
+	g_mutex_lock (&order_lock);
+	order_released = TRUE;
+	g_cond_broadcast (&order_cond);
+	g_mutex_unlock (&order_lock);
+
+	ev_job_scheduler_wait ();
+	g_assert_true (g_atomic_int_get (&slow_job_finalized));
+
+	while (g_main_context_iteration (NULL, FALSE));
+	g_string_free (order, TRUE);
+	g_object_unref (blocker);
+}
+
+typedef struct {
+	EvDocument      *document;
+	EvDocumentModel *model;
+	GtkWidget       *window;
+	GtkWidget       *view;
+} ViewFixture;
+
+static gboolean
+timeout_cb (gpointer user_data)
+{
+	gboolean *timed_out = user_data;
+
+	*timed_out = TRUE;
+
+	return G_SOURCE_REMOVE;
+}
+
+static void
+process_events (void)
+{
+	gint i;
+
+	/* Give the render threads a chance to finish */
+	for (i = 0; i < 20; i++) {
+		while (g_main_context_pending (NULL))
+			g_main_context_iteration (NULL, FALSE);
+		ev_job_scheduler_wait ();
+	}
+	while (g_main_context_pending (NULL))
+		g_main_context_iteration (NULL, FALSE);
+}
+
+static gboolean
+view_fixture_init (ViewFixture *fixture,
+		   const gchar *filename)
+{
+	GtkWidget *scrolled;
+
+	memset (fixture, 0, sizeof (ViewFixture));
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return FALSE;
+	}
+
+#if EV_TEST_HAVE_PDF
+	fixture->document = ev_test_load_document_or_fail (filename);
+#else
+	g_test_skip ("PDF backend not built");
+	return FALSE;
+#endif
+
+	fixture->model = ev_document_model_new_with_document (fixture->document);
+	fixture->view = GTK_WIDGET (ev_view_new ());
+	ev_view_set_model (EV_VIEW (fixture->view), fixture->model);
+
+	scrolled = gtk_scrolled_window_new ();
+	gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (scrolled), fixture->view);
+	fixture->window = gtk_window_new ();
+	gtk_window_set_default_size (GTK_WINDOW (fixture->window), 400, 600);
+	gtk_window_set_child (GTK_WINDOW (fixture->window), scrolled);
+	gtk_window_present (GTK_WINDOW (fixture->window));
+	process_events ();
+
+	return TRUE;
+}
+
+static void
+view_fixture_clear (ViewFixture *fixture)
+{
+	if (fixture->window != NULL) {
+		gtk_window_destroy (GTK_WINDOW (fixture->window));
+		fixture->window = NULL;
+	}
+	process_events ();
+	g_clear_object (&fixture->model);
+	g_clear_object (&fixture->document);
+}
+
+static void
+test_view_zoom (void)
+{
+	ViewFixture f;
+	EvView *view;
+	gdouble scale;
+
+	if (!view_fixture_init (&f, "shapes.pdf"))
+		return;
+	view = EV_VIEW (f.view);
+
+	ev_document_model_set_sizing_mode (f.model, EV_SIZING_FREE);
+	ev_document_model_set_scale (f.model, 1.0);
+	process_events ();
+	g_assert_true (ev_view_can_zoom_in (view));
+	g_assert_true (ev_view_can_zoom_out (view));
+
+	ev_view_zoom_in (view);
+	scale = ev_document_model_get_scale (f.model);
+	g_assert_cmpfloat (scale, >, 1.0);
+	ev_view_zoom_out (view);
+	g_assert_cmpfloat_with_epsilon (ev_document_model_get_scale (f.model), 1.0, 0.01);
+
+	ev_document_model_set_scale (f.model, ev_document_model_get_min_scale (f.model));
+	process_events ();
+	g_assert_false (ev_view_can_zoom_out (view));
+	g_assert_true (ev_view_can_zoom_in (view));
+
+	ev_document_model_set_scale (f.model, ev_document_model_get_max_scale (f.model));
+	process_events ();
+	g_assert_true (ev_view_can_zoom_out (view));
+	ev_view_zoom_in (view);
+	g_assert_cmpfloat (ev_document_model_get_scale (f.model), ==,
+			   ev_document_model_get_max_scale (f.model));
+	if (ev_view_can_zoom_in (view))
+		g_test_incomplete ("Zooming in stays allowed at the maximum scale until !753 lands");
+
+	view_fixture_clear (&f);
+}
+
+static void
+test_view_sizing (void)
+{
+	ViewFixture f;
+	GdkRectangle area;
+	GtkBorder border;
+	GtkAllocation allocation;
+
+	if (!view_fixture_init (&f, "shapes.pdf"))
+		return;
+
+	gtk_widget_get_allocation (f.view, &allocation);
+	g_assert_cmpint (allocation.width, >, 0);
+
+	/* Fitting the width uses the whole width of the view */
+	ev_document_model_set_sizing_mode (f.model, EV_SIZING_FIT_WIDTH);
+	process_events ();
+	g_assert_true (ev_view_get_page_extents (EV_VIEW (f.view), 0, &area, &border));
+	g_assert_cmpint (area.width, <=, allocation.width);
+	g_assert_cmpint (area.width, >, allocation.width / 2);
+	g_assert_cmpfloat (ev_document_model_get_scale (f.model), >, 1.0);
+
+	/* Fitting the page makes it fit in both directions */
+	ev_document_model_set_sizing_mode (f.model, EV_SIZING_FIT_PAGE);
+	process_events ();
+	g_assert_true (ev_view_get_page_extents (EV_VIEW (f.view), 0, &area, &border));
+	gtk_widget_get_allocation (f.view, &allocation);
+	g_assert_cmpint (area.height, <=, allocation.height);
+	g_assert_cmpint (area.width, <=, allocation.width);
+
+	ev_document_model_set_sizing_mode (f.model, EV_SIZING_FREE);
+	ev_document_model_set_scale (f.model, 0.5);
+	process_events ();
+	g_assert_true (ev_view_get_page_extents (EV_VIEW (f.view), 1, &area, &border));
+	g_assert_cmpint (area.width - border.left - border.right, ==, 100);
+	g_assert_cmpint (area.height - border.top - border.bottom, ==, 150);
+
+	view_fixture_clear (&f);
+}
+
+/* Connected with g_signal_connect_swapped(), so it ignores the
+ * signal arguments */
+static void
+count_cb (gint *count)
+{
+	(*count)++;
+}
+
+static void
+test_view_selection (void)
+{
+	ViewFixture f;
+	g_autofree gchar *text = NULL;
+	gint changed = 0;
+
+	if (!view_fixture_init (&f, "shapes.pdf"))
+		return;
+
+	g_signal_connect_swapped (f.view, "selection-changed",
+				  G_CALLBACK (count_cb), &changed);
+	g_assert_false (ev_view_has_selection (EV_VIEW (f.view)));
+
+	ev_view_select_all (EV_VIEW (f.view));
+	g_assert_true (ev_view_has_selection (EV_VIEW (f.view)));
+	g_assert_cmpint (changed, >=, 1);
+
+	text = ev_view_get_selected_text (EV_VIEW (f.view));
+	g_assert_nonnull (text);
+	g_assert_nonnull (strstr (text, "Evince page one"));
+	g_assert_nonnull (strstr (text, "Evince page two"));
+
+	view_fixture_clear (&f);
+}
+
+static void
+test_view_links (void)
+{
+	ViewFixture f;
+	EvLinkDest *dest;
+	EvLinkAction *action;
+	EvLink *link;
+	gint handled = 0;
+	gint external = 0;
+
+	if (!view_fixture_init (&f, "shapes.pdf"))
+		return;
+
+	g_signal_connect_swapped (f.view, "handle-link", G_CALLBACK (count_cb), &handled);
+	g_signal_connect_swapped (f.view, "external-link", G_CALLBACK (count_cb), &external);
+
+	dest = ev_link_dest_new_page (1);
+	action = ev_link_action_new_dest (dest);
+	link = ev_link_new ("Page two", action);
+	ev_view_handle_link (EV_VIEW (f.view), link);
+	g_assert_cmpint (ev_document_model_get_page (f.model), ==, 1);
+	g_assert_cmpint (handled, ==, 1);
+	g_object_unref (link);
+	g_object_unref (action);
+	g_object_unref (dest);
+
+	ev_document_model_set_page (f.model, 0);
+	dest = ev_link_dest_new_named ("second");
+	action = ev_link_action_new_dest (dest);
+	link = ev_link_new (NULL, action);
+	ev_view_handle_link (EV_VIEW (f.view), link);
+	g_assert_cmpint (ev_document_model_get_page (f.model), ==, 1);
+	g_object_unref (link);
+	g_object_unref (action);
+	g_object_unref (dest);
+
+	ev_document_model_set_page (f.model, 0);
+	dest = ev_link_dest_new_page_label ("Body");
+	action = ev_link_action_new_dest (dest);
+	link = ev_link_new (NULL, action);
+	ev_view_handle_link (EV_VIEW (f.view), link);
+	g_assert_cmpint (ev_document_model_get_page (f.model), ==, 1);
+	g_object_unref (link);
+	g_object_unref (action);
+	g_object_unref (dest);
+
+	/* Other actions are left to the application */
+	action = ev_link_action_new_external_uri ("https://www.gnome.org/");
+	link = ev_link_new (NULL, action);
+	ev_view_handle_link (EV_VIEW (f.view), link);
+	g_assert_cmpint (external, ==, 1);
+	g_object_unref (link);
+	g_object_unref (action);
+
+	/* Links without an action are ignored */
+	link = ev_link_new ("Nothing", NULL);
+	ev_view_handle_link (EV_VIEW (f.view), link);
+	g_assert_cmpint (external, ==, 1);
+	g_assert_cmpint (handled, ==, 3);
+	g_object_unref (link);
+
+	view_fixture_clear (&f);
+}
+
+static void
+test_view_layers_link (void)
+{
+	ViewFixture f;
+	EvMappingList *links;
+	EvLink *link;
+	EvPage *page;
+	gint changed = 0;
+
+	if (!view_fixture_init (&f, "test-more.pdf"))
+		return;
+
+	g_signal_connect_swapped (f.view, "layers-changed", G_CALLBACK (count_cb), &changed);
+
+	page = ev_document_get_page (f.document, 0);
+	links = ev_document_links_get_links (EV_DOCUMENT_LINKS (f.document), page);
+	g_object_unref (page);
+
+	/* The SetOCGState link toggles the hidden layer, see test-ev-pdf.c */
+	link = ev_mapping_list_get_data (links, 90, 225);
+	ev_view_handle_link (EV_VIEW (f.view), link);
+	g_assert_cmpint (changed, ==, 1);
+	g_assert_true (ev_document_layers_layer_is_visible (EV_DOCUMENT_LAYERS (f.document),
+							    ev_link_action_get_toggle_list (ev_link_get_action (link))->data));
+
+	ev_mapping_list_unref (links);
+	view_fixture_clear (&f);
+}
+
+static void
+test_view_find (void)
+{
+	ViewFixture f;
+	EvJob *job;
+
+	if (!view_fixture_init (&f, "shapes.pdf"))
+		return;
+
+	/* Without continuous scrolling, results change the current page */
+	ev_document_model_set_continuous (f.model, FALSE);
+	job = ev_job_find_new (f.document, 0, 2, "Evince", FALSE);
+	ev_view_find_started (EV_VIEW (f.view), EV_JOB_FIND (job));
+	ev_view_find_set_highlight_search (EV_VIEW (f.view), TRUE);
+	while (ev_job_run (job))
+		;
+	process_events ();
+	g_assert_cmpint (ev_document_model_get_page (f.model), ==, 0);
+
+	ev_view_find_next (EV_VIEW (f.view));
+	g_assert_cmpint (ev_document_model_get_page (f.model), ==, 1);
+	ev_view_find_previous (EV_VIEW (f.view));
+	g_assert_cmpint (ev_document_model_get_page (f.model), ==, 0);
+
+	ev_view_find_set_result (EV_VIEW (f.view), 1, 0);
+	g_assert_cmpint (ev_document_model_get_page (f.model), ==, 1);
+
+	ev_view_find_cancel (EV_VIEW (f.view));
+	g_object_unref (job);
+
+	view_fixture_clear (&f);
+}
+
+static void
+test_view_caret (void)
+{
+	ViewFixture f;
+	gint moved = 0;
+
+	if (!view_fixture_init (&f, "shapes.pdf"))
+		return;
+
+	g_assert_true (ev_view_supports_caret_navigation (EV_VIEW (f.view)));
+	g_assert_false (ev_view_is_caret_navigation_enabled (EV_VIEW (f.view)));
+	ev_view_set_caret_navigation_enabled (EV_VIEW (f.view), TRUE);
+	g_assert_true (ev_view_is_caret_navigation_enabled (EV_VIEW (f.view)));
+
+	g_signal_connect_swapped (f.view, "cursor-moved", G_CALLBACK (count_cb), &moved);
+	ev_view_set_caret_cursor_position (EV_VIEW (f.view), 1, 3);
+	ev_view_set_caret_cursor_position (EV_VIEW (f.view), 1, 3);
+	g_assert_cmpint (moved, ==, 1);
+
+	ev_view_set_caret_navigation_enabled (EV_VIEW (f.view), FALSE);
+	g_assert_false (ev_view_is_caret_navigation_enabled (EV_VIEW (f.view)));
+
+	view_fixture_clear (&f);
+}
+
+static void
+test_view_misc (void)
+{
+	ViewFixture f;
+
+	gboolean timed_out = FALSE;
+	guint timeout_id;
+
+	if (!view_fixture_init (&f, "shapes.pdf"))
+		return;
+
+	/* The view stops loading once it draws the rendered page */
+	timeout_id = g_timeout_add_seconds (10, timeout_cb, &timed_out);
+	while (!timed_out && ev_view_is_loading (EV_VIEW (f.view)))
+		g_main_context_iteration (NULL, TRUE);
+	if (!timed_out)
+		g_source_remove (timeout_id);
+	g_assert_false (ev_view_is_loading (EV_VIEW (f.view)));
+
+	g_assert_true (ev_view_get_allow_links_change_zoom (EV_VIEW (f.view)));
+	ev_view_set_allow_links_change_zoom (EV_VIEW (f.view), FALSE);
+	g_assert_false (ev_view_get_allow_links_change_zoom (EV_VIEW (f.view)));
+
+	/* There is no spell checker for GTK 4 yet */
+	ev_view_set_enable_spellchecking (EV_VIEW (f.view), TRUE);
+	g_assert_false (ev_view_get_enable_spellchecking (EV_VIEW (f.view)));
+
+	/* Layout changes keep the view usable */
+	ev_document_model_set_page_layout (f.model, EV_PAGE_LAYOUT_DUAL);
+	ev_document_model_set_continuous (f.model, FALSE);
+	ev_document_model_set_inverted_colors (f.model, TRUE);
+	process_events ();
+	ev_view_reload (EV_VIEW (f.view));
+	process_events ();
+	g_assert_cmpint (ev_document_model_get_page (f.model), ==, 0);
+
+	ev_view_hide_cursor (EV_VIEW (f.view));
+	ev_view_show_cursor (EV_VIEW (f.view));
+
+	view_fixture_clear (&f);
+}
+
+/* Issue #1730: a click outside the pages cancels adding an annotation, and
+ * the toolbar needs "annot-cancel-add" to release its button.
+ */
+static void
+test_view_add_annotation_outside_page (void)
+{
+	/* The click handler of EvView reads the button of the current
+	 * event, and GTK 4 cannot synthesize one */
+	g_test_skip ("Needs the fix of #1730 (!777) and a way to click the view");
+}
+
+/* Rotation restored from the metadata before the document is set: the
+ * view has no pixbuf cache yet, so it must not clear the selection */
+static void
+test_view_rotation_before_document (void)
+{
+	EvDocument *document;
+	EvDocumentModel *model;
+	GtkWidget *view;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	model = ev_document_model_new ();
+	view = GTK_WIDGET (g_object_ref_sink (ev_view_new ()));
+	ev_view_set_model (EV_VIEW (view), model);
+
+	ev_document_model_set_rotation (model, 90);
+
+	document = load_shapes_or_skip ();
+	if (document != NULL) {
+		ev_document_model_set_document (model, document);
+		g_assert_cmpint (ev_document_model_get_rotation (model), ==, 90);
+		g_object_unref (document);
+	}
+
+	g_object_unref (view);
+	g_object_unref (model);
+}
+
+static void
+test_print_operation (void)
+{
+	EvDocument *document;
+	EvPrintOperation *op;
+	GtkPrintSettings *settings;
+	GtkPageSetup *setup;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	document = load_shapes_or_skip ();
+	if (!document)
+		return;
+
+	g_assert_true (ev_print_operation_exists_for_document (document));
+	op = ev_print_operation_new (document);
+	g_assert_nonnull (op);
+
+	ev_print_operation_set_job_name (op, "Evince test");
+	g_assert_cmpstr (ev_print_operation_get_job_name (op), ==, "Evince test");
+
+	settings = gtk_print_settings_new ();
+	gtk_print_settings_set_n_copies (settings, 2);
+	ev_print_operation_set_print_settings (op, settings);
+	g_assert_cmpint (gtk_print_settings_get_n_copies (ev_print_operation_get_print_settings (op)),
+			 ==, 2);
+	g_object_unref (settings);
+
+	setup = gtk_page_setup_new ();
+	gtk_page_setup_set_orientation (setup, GTK_PAGE_ORIENTATION_LANDSCAPE);
+	ev_print_operation_set_default_page_setup (op, setup);
+	g_assert_cmpint (gtk_page_setup_get_orientation (ev_print_operation_get_default_page_setup (op)),
+			 ==, GTK_PAGE_ORIENTATION_LANDSCAPE);
+	g_object_unref (setup);
+
+	ev_print_operation_set_current_page (op, 1);
+	ev_print_operation_set_embed_page_setup (op, TRUE);
+	g_assert_true (ev_print_operation_get_embed_page_setup (op));
+	g_assert_cmpfloat (ev_print_operation_get_progress (op), ==, 0);
+
+	g_object_unref (op);
+	g_object_unref (document);
+}
+
+typedef struct {
+	GtkWidget *print_dialog;
+	GtkWidget *message_dialog;
+} PrintDialogs;
+
+static void
+find_print_dialogs_cb (gpointer data,
+		       gpointer user_data)
+{
+	PrintDialogs *dialogs = user_data;
+
+	if (GTK_IS_PRINT_UNIX_DIALOG (data))
+		dialogs->print_dialog = data;
+	else if (GTK_IS_MESSAGE_DIALOG (data))
+		dialogs->message_dialog = data;
+}
+
+static void
+find_print_dialogs (PrintDialogs *dialogs)
+{
+	GList *toplevels;
+
+	toplevels = gtk_window_list_toplevels ();
+	g_list_foreach (toplevels, find_print_dialogs_cb, dialogs);
+	g_list_free (toplevels);
+}
+
+static void
+count_status_cb (EvPrintOperation *op,
+		 gint             *n_status)
+{
+	(*n_status)++;
+}
+
+/* A page range past the last page was accepted, and the export loop then
+ * asked for pages past the end of the document: it crashed or never ended,
+ * depending on the backend */
+static void
+test_print_export_range_past_end (gconstpointer data)
+{
+	const gchar      *filename = data;
+	EvDocument       *document;
+	EvPrintOperation *op;
+	GtkPrintSettings *settings;
+	GtkPageRange      range;
+	PrintDialogs      dialogs = { NULL, NULL };
+	gboolean          timed_out = FALSE;
+	gint              n_status = 0;
+	guint             timeout_id;
+	gchar            *output, *uri;
+
+	/* Without it, the PostScript export crashes */
+	g_test_skip ("Needs the fix of #95 (!773)");
+	return;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	document = ev_test_load_document (filename, NULL);
+	if (document == NULL) {
+		g_test_skip ("Backend not available");
+		return;
+	}
+
+	g_setenv ("EV_PRINT", "export", TRUE);
+	op = ev_print_operation_new (document);
+	g_unsetenv ("EV_PRINT");
+	g_assert_nonnull (op);
+
+	output = g_build_filename (g_get_tmp_dir (), "test-ev-view-print-XXXXXX", NULL);
+	g_close (g_mkstemp (output), NULL);
+	g_unlink (output);
+	uri = g_filename_to_uri (output, NULL, NULL);
+
+	range.start = ev_document_get_n_pages (document) + 2;
+	range.end = range.start;
+	settings = gtk_print_settings_new ();
+	gtk_print_settings_set_printer (settings, "Print to File");
+	gtk_print_settings_set (settings, GTK_PRINT_SETTINGS_OUTPUT_URI, uri);
+	gtk_print_settings_set (settings, GTK_PRINT_SETTINGS_OUTPUT_FILE_FORMAT, "ps");
+	gtk_print_settings_set_print_pages (settings, GTK_PRINT_PAGES_RANGES);
+	gtk_print_settings_set_page_ranges (settings, &range, 1);
+	ev_print_operation_set_print_settings (op, settings);
+	g_object_unref (settings);
+
+	g_signal_connect (op, "status-changed", G_CALLBACK (count_status_cb), &n_status);
+	ev_print_operation_run (op, NULL);
+
+	find_print_dialogs (&dialogs);
+	g_assert_nonnull (dialogs.print_dialog);
+
+	/* The printers are listed asynchronously */
+	timeout_id = g_timeout_add_seconds (10, timeout_cb, &timed_out);
+	while (!timed_out &&
+	       gtk_print_unix_dialog_get_selected_printer (GTK_PRINT_UNIX_DIALOG (dialogs.print_dialog)) == NULL)
+		g_main_context_iteration (NULL, TRUE);
+	if (timed_out) {
+		g_test_skip ("No \"Print to File\" printer");
+		goto out;
+	}
+	g_source_remove (timeout_id);
+
+	gtk_dialog_response (GTK_DIALOG (dialogs.print_dialog), GTK_RESPONSE_OK);
+
+	/* The selection is rejected with a message, and nothing is exported */
+	timeout_id = g_timeout_add_seconds (10, timeout_cb, &timed_out);
+	while (!timed_out && dialogs.message_dialog == NULL && n_status < 50) {
+		g_main_context_iteration (NULL, TRUE);
+		find_print_dialogs (&dialogs);
+	}
+	if (!timed_out)
+		g_source_remove (timeout_id);
+	g_assert_cmpint (n_status, ==, 0);
+	g_assert_nonnull (dialogs.message_dialog);
+	gtk_window_destroy (GTK_WINDOW (dialogs.message_dialog));
+
+out:
+	gtk_dialog_response (GTK_DIALOG (dialogs.print_dialog), GTK_RESPONSE_CANCEL);
+	g_object_unref (op);
+	g_object_unref (document);
+	g_unlink (output);
+	g_free (output);
+	g_free (uri);
+}
+
+static GtkWidget *
+create_view_window (EvDocumentModel *model,
+		    GtkWidget      **view)
+{
+	GtkWidget *window;
+	GtkWidget *scrolled_window;
+
+	window = gtk_window_new ();
+	gtk_window_set_default_size (GTK_WINDOW (window), 600, 800);
+	scrolled_window = gtk_scrolled_window_new ();
+	*view = GTK_WIDGET (ev_view_new ());
+	ev_view_set_model (EV_VIEW (*view), model);
+	gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (scrolled_window), *view);
+	gtk_window_set_child (GTK_WINDOW (window), scrolled_window);
+	gtk_window_present (GTK_WINDOW (window));
+
+	return window;
+}
+
+/* Let the jobs of the visible pages finish */
+static gboolean
+wait_for_page_data (GtkWidget *view)
+{
+	process_events ();
+
+	return TRUE;
+}
+
+/* The form fields of the page are loaded in a thread, so keep trying */
+static gboolean
+focus_next_form_field (GtkWidget *view)
+{
+	gboolean timed_out = FALSE;
+	guint    timeout_id;
+
+	timeout_id = g_timeout_add_seconds (10, timeout_cb, &timed_out);
+	while (!timed_out) {
+		if (gtk_widget_child_focus (view, GTK_DIR_TAB_FORWARD)) {
+			g_source_remove (timeout_id);
+			return TRUE;
+		}
+		g_main_context_iteration (NULL, TRUE);
+	}
+
+	return FALSE;
+}
+
+/* Issues #2124, #2128 and #1948: after the document changed (e.g. on
+ * reload), the view and its accessible kept pointers to the focused element
+ * of the previous document.
+ */
+static void
+test_view_focus_document_changed (void)
+{
+	EvDocument *document;
+	EvDocument *other;
+	EvDocumentModel *model;
+	GtkWidget *window;
+	GtkWidget *view;
+	GLogLevelFlags fatal_mask;
+
+	/* Without it, activating the view uses freed memory */
+	g_test_skip ("Needs the fix of #2124 (!786)");
+	return;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+#if EV_TEST_HAVE_PDF
+	document = ev_test_load_document_or_fail ("test-features.pdf");
+	other = ev_test_load_document_or_fail ("test-features.pdf");
+#else
+	g_test_skip ("PDF backend not built");
+	return;
+#endif
+
+	/* The square annotation of test-features.pdf is not implemented */
+	fatal_mask = g_log_set_always_fatal (G_LOG_FATAL_MASK | G_LOG_LEVEL_CRITICAL);
+
+	model = ev_document_model_new_with_document (document);
+	window = create_view_window (model, &view);
+	g_assert_true (wait_for_page_data (view));
+	g_assert_true (focus_next_form_field (view));
+
+	ev_document_model_set_document (model, other);
+
+	/* Activating uses the focused element of the view */
+	g_signal_emit_by_name (view, "activate");
+	g_assert_true (focus_next_form_field (view));
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	g_object_unref (model);
+	g_object_unref (other);
+	g_object_unref (document);
+
+	g_log_set_always_fatal (fatal_mask);
+}
+
+static GtkWidget *
+find_entry (GtkWidget *view)
+{
+	GtkWidget *child;
+
+	for (child = gtk_widget_get_first_child (view);
+	     child != NULL;
+	     child = gtk_widget_get_next_sibling (child)) {
+		if (GTK_IS_ENTRY (child))
+			return child;
+	}
+
+	return NULL;
+}
+
+/* Focus the text field of test-features.pdf with the keyboard, which adds
+ * a GtkEntry to the view */
+static GtkWidget *
+focus_text_form_field (GtkWidget *view)
+{
+	GtkWidget *entry = NULL;
+	gint       i;
+
+	for (i = 0; i < 10 && entry == NULL; i++) {
+		if (!focus_next_form_field (view))
+			break;
+		entry = find_entry (view);
+	}
+
+	return entry;
+}
+
+static GtkWidget *
+create_form_field_view (EvDocument       *document,
+			EvDocumentModel **model)
+{
+	GtkWidget *view;
+
+	*model = ev_document_model_new_with_document (document);
+	create_view_window (*model, &view);
+	g_assert_true (wait_for_page_data (view));
+
+	return view;
+}
+
+/* A "changed" signal that does not change the text leaked it */
+static void
+test_view_form_field_text_unchanged (void)
+{
+	EvDocument      *document;
+	EvDocumentModel *model;
+	GtkWidget       *view;
+	GtkWidget       *entry;
+	GLogLevelFlags   fatal_mask;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+#if EV_TEST_HAVE_PDF
+	document = ev_test_load_document_or_fail ("test-features.pdf");
+#else
+	g_test_skip ("PDF backend not built");
+	return;
+#endif
+
+	/* The square annotation of test-features.pdf is not implemented */
+	fatal_mask = g_log_set_always_fatal (G_LOG_FATAL_MASK | G_LOG_LEVEL_CRITICAL);
+
+	view = create_form_field_view (document, &model);
+	entry = focus_text_form_field (view);
+	g_assert_nonnull (entry);
+
+	gtk_editable_set_text (GTK_EDITABLE (entry), "Other");
+	g_signal_emit_by_name (entry, "changed");
+	g_signal_emit_by_name (entry, "changed");
+
+	gtk_window_destroy (GTK_WINDOW (gtk_widget_get_root (view)));
+	g_object_unref (model);
+	g_object_unref (document);
+
+	g_log_set_always_fatal (fatal_mask);
+}
+
+/* An edit that only changed the case of the text was not saved */
+static void
+test_view_form_field_text_case (void)
+{
+	EvDocument      *document;
+	EvDocumentModel *model;
+	EvFormField     *field;
+	GtkWidget       *view;
+	GtkWidget       *entry;
+	GLogLevelFlags   fatal_mask;
+	gchar           *text;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+#if EV_TEST_HAVE_PDF
+	document = ev_test_load_document_or_fail ("test-features.pdf");
+#else
+	g_test_skip ("PDF backend not built");
+	return;
+#endif
+
+	fatal_mask = g_log_set_always_fatal (G_LOG_FATAL_MASK | G_LOG_LEVEL_CRITICAL);
+
+	view = create_form_field_view (document, &model);
+	entry = focus_text_form_field (view);
+	g_assert_nonnull (entry);
+	field = g_object_ref (g_object_get_data (G_OBJECT (entry), "form-field"));
+
+	gtk_editable_set_text (GTK_EDITABLE (entry), "evince");
+	gtk_editable_set_text (GTK_EDITABLE (entry), "EVINCE");
+
+	/* Activating the entry removes it, which saves the field */
+	g_object_add_weak_pointer (G_OBJECT (entry), (gpointer *) &entry);
+	g_signal_emit_by_name (entry, "activate");
+	while (entry != NULL)
+		g_main_context_iteration (NULL, TRUE);
+
+	text = ev_document_forms_form_field_text_get_text (EV_DOCUMENT_FORMS (document),
+							   field);
+	g_assert_cmpstr (text, ==, "EVINCE");
+	g_free (text);
+
+	gtk_window_destroy (GTK_WINDOW (gtk_widget_get_root (view)));
+	g_object_unref (field);
+	g_object_unref (model);
+	g_object_unref (document);
+
+	g_log_set_always_fatal (fatal_mask);
+}
+
+/* GTK 4 cannot synthesize events: emit the signal of the controller */
+static void
+motion_at (GtkWidget *view,
+	   gdouble    x,
+	   gdouble    y)
+{
+	GListModel *controllers = gtk_widget_observe_controllers (view);
+	guint       i;
+
+	for (i = 0; i < g_list_model_get_n_items (controllers); i++) {
+		g_autoptr(GtkEventController) controller = g_list_model_get_item (controllers, i);
+
+		if (GTK_IS_EVENT_CONTROLLER_MOTION (controller)) {
+			g_signal_emit_by_name (controller, "motion", x, y);
+			break;
+		}
+	}
+	g_object_unref (controllers);
+}
+
+/* Issue #2124: the link preview read the page offsets of page -1 for links
+ * whose destination has no valid page.
+ */
+static void
+test_view_link_preview_invalid_dest (void)
+{
+	EvDocument *document;
+	EvDocumentModel *model;
+	GtkWidget *window;
+	GtkWidget *view;
+	GdkRectangle page_area;
+	GtkBorder border;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+#if EV_TEST_HAVE_PDF
+	document = ev_test_load_document_or_fail ("test-bad-links.pdf");
+#else
+	g_test_skip ("PDF backend not built");
+	return;
+#endif
+
+	model = ev_document_model_new_with_document (document);
+	ev_document_model_set_sizing_mode (model, EV_SIZING_FREE);
+	ev_document_model_set_scale (model, 1.0);
+	window = create_view_window (model, &view);
+	g_assert_true (wait_for_page_data (view));
+
+	g_assert_true (ev_view_get_page_extents (EV_VIEW (view), 0, &page_area, &border));
+
+	/* Named destination that does not exist */
+	motion_at (view, page_area.x + border.left + 50, page_area.y + border.top + 150);
+	/* Explicit destination to an object that is not a page */
+	motion_at (view, page_area.x + border.left + 150, page_area.y + border.top + 150);
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	g_object_unref (model);
+	g_object_unref (document);
+}
+
+static void
+run_main_loop_for (guint ms)
+{
+	gboolean timed_out = FALSE;
+
+	g_timeout_add (ms, timeout_cb, &timed_out);
+	while (!timed_out)
+		g_main_context_iteration (NULL, TRUE);
+}
+
+/* The link preview is shown after a delay, which was not removed when the
+ * view was destroyed */
+static void
+test_view_link_preview_destroyed (void)
+{
+	EvDocument      *document;
+	EvDocumentModel *model;
+	EvMappingList   *links;
+	EvMapping       *mapping = NULL;
+	EvPage          *page;
+	GtkWidget       *window;
+	GtkWidget       *view;
+	GdkRectangle     page_area;
+	GtkBorder        border;
+	GList           *l;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+#if EV_TEST_HAVE_PDF
+	document = ev_test_load_document_or_fail ("test-links.pdf");
+#else
+	g_test_skip ("PDF backend not built");
+	return;
+#endif
+
+	page = ev_document_get_page (document, 0);
+	links = ev_document_links_get_links (EV_DOCUMENT_LINKS (document), page);
+	g_object_unref (page);
+	for (l = ev_mapping_list_get_list (links); l != NULL; l = l->next) {
+		EvLinkAction *action = ev_link_get_action (EV_LINK (((EvMapping *) l->data)->data));
+
+		if (action != NULL &&
+		    ev_link_action_get_action_type (action) == EV_LINK_ACTION_TYPE_GOTO_DEST) {
+			mapping = l->data;
+			break;
+		}
+	}
+	g_assert_nonnull (mapping);
+
+	model = ev_document_model_new_with_document (document);
+	ev_document_model_set_sizing_mode (model, EV_SIZING_FREE);
+	ev_document_model_set_scale (model, 1.0);
+	window = create_view_window (model, &view);
+	g_assert_true (wait_for_page_data (view));
+	g_assert_true (ev_view_get_page_extents (EV_VIEW (view), 0, &page_area, &border));
+
+	motion_at (view,
+		   page_area.x + border.left + (mapping->area.x1 + mapping->area.x2) / 2,
+		   page_area.y + border.top + (mapping->area.y1 + mapping->area.y2) / 2);
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	run_main_loop_for (500);
+
+	g_object_unref (model);
+	ev_mapping_list_unref (links);
+	g_object_unref (document);
+}
+
+/* Resizing after a zoom takes several frames, slower under ASan: wait
+ * until the adjustment does not change for a while */
+static void
+wait_for_adjustment_settled (GtkAdjustment *adjustment)
+{
+	gint i;
+
+	process_events ();
+	for (i = 0; i < 50; i++) {
+		gdouble value = gtk_adjustment_get_value (adjustment);
+		gdouble upper = gtk_adjustment_get_upper (adjustment);
+		gdouble page_size = gtk_adjustment_get_page_size (adjustment);
+
+		run_main_loop_for (100);
+		if (value == gtk_adjustment_get_value (adjustment) &&
+		    upper == gtk_adjustment_get_upper (adjustment) &&
+		    page_size == gtk_adjustment_get_page_size (adjustment))
+			return;
+	}
+}
+
+static gboolean
+move_to_line_end (GtkWidget *view,
+		  gint       count)
+{
+	gboolean handled = FALSE;
+
+	g_signal_emit_by_name (view, "move-cursor",
+			       GTK_MOVEMENT_DISPLAY_LINE_ENDS, count, FALSE,
+			       &handled);
+	wait_for_adjustment_settled (gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (view)));
+
+	return handled;
+}
+
+/* Issue #1745: with the caret off, Home and End went to the start and the
+ * end of the document in continuous mode, instead of the current page
+ */
+static void
+test_view_home_end (void)
+{
+	ViewFixture f;
+	GtkAdjustment *vadjustment;
+	GdkRectangle area;
+	GtkBorder border;
+	gdouble page_size;
+	gdouble value;
+
+	g_test_skip ("Needs the fix of #1745 (!775)");
+	return;
+
+	if (!view_fixture_init (&f, "shapes.pdf"))
+		return;
+
+	/* Zoomed in, the page is taller than the view */
+	ev_document_model_set_sizing_mode (f.model, EV_SIZING_FREE);
+	ev_document_model_set_scale (f.model, 3.0);
+	vadjustment = gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (f.view));
+	wait_for_adjustment_settled (vadjustment);
+	page_size = gtk_adjustment_get_page_size (vadjustment);
+	g_assert_true (ev_view_get_page_extents (EV_VIEW (f.view), 0, &area, &border));
+	g_assert_cmpfloat (area.height, >, page_size);
+	g_assert_cmpint (ev_document_model_get_page (f.model), ==, 0);
+
+	g_assert_true (move_to_line_end (f.view, 1));
+	g_assert_cmpfloat (gtk_adjustment_get_value (vadjustment), ==,
+			   area.y + area.height - page_size);
+	g_assert_cmpint (ev_document_model_get_page (f.model), ==, 0);
+
+	g_assert_true (move_to_line_end (f.view, -1));
+	g_assert_cmpfloat (gtk_adjustment_get_value (vadjustment), ==, area.y);
+
+	view_fixture_clear (&f);
+
+	/* Zoomed out, two pages fit in the view. Aligning the bottom of
+	 * page 2 with the bottom of the view would show page 1 fully too,
+	 * which would become the current page: End must not move back a
+	 * page at each press */
+	if (!view_fixture_init (&f, "4-page.pdf"))
+		return;
+
+	ev_document_model_set_sizing_mode (f.model, EV_SIZING_FREE);
+	ev_document_model_set_scale (f.model, 0.3);
+	ev_document_model_set_page (f.model, 2);
+	vadjustment = gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (f.view));
+	wait_for_adjustment_settled (vadjustment);
+	page_size = gtk_adjustment_get_page_size (vadjustment);
+	g_assert_true (ev_view_get_page_extents (EV_VIEW (f.view), 2, &area, &border));
+	g_assert_cmpfloat (2 * area.height, <, page_size);
+	g_assert_cmpint (ev_document_model_get_page (f.model), ==, 2);
+
+	g_assert_true (move_to_line_end (f.view, 1));
+	g_assert_true (move_to_line_end (f.view, 1));
+	g_assert_cmpint (ev_document_model_get_page (f.model), ==, 2);
+	value = gtk_adjustment_get_value (vadjustment);
+	g_assert_cmpfloat (value, <=, area.y);
+	g_assert_cmpfloat (value + page_size, >=, area.y + area.height);
+
+	g_assert_true (move_to_line_end (f.view, -1));
+	g_assert_cmpint (ev_document_model_get_page (f.model), ==, 2);
+	g_assert_cmpfloat (gtk_adjustment_get_value (vadjustment), ==, value);
+
+	view_fixture_clear (&f);
+}
+
+/* In the default dual layout the first page is alone and the pages 1-2
+ * are side by side, but the fit zoom took the size of page 0 for page 1
+ */
+static void
+test_view_dual_page_fit (void)
+{
+	ViewFixture f;
+	GtkAllocation allocation;
+	GdkRectangle area;
+	GtkBorder border;
+	gdouble scale;
+	gboolean timed_out = FALSE;
+	guint timeout_id;
+
+	if (!view_fixture_init (&f, "test-dual-sizes.pdf"))
+		return;
+
+	/* Fitting the width of the wide page in continuous mode */
+	ev_document_model_set_sizing_mode (f.model, EV_SIZING_FIT_WIDTH);
+	process_events ();
+	scale = ev_document_model_get_scale (f.model);
+
+	ev_document_model_set_continuous (f.model, FALSE);
+	ev_document_model_set_page_layout (f.model, EV_PAGE_LAYOUT_DUAL);
+	ev_document_model_set_page (f.model, 1);
+
+	/* The view is resized in a later frame */
+	timeout_id = g_timeout_add_seconds (10, timeout_cb, &timed_out);
+	while (!timed_out && ev_document_model_get_scale (f.model) == scale)
+		g_main_context_iteration (NULL, TRUE);
+	if (!timed_out)
+		g_source_remove (timeout_id);
+	process_events ();
+
+	gtk_widget_get_allocation (f.view, &allocation);
+	g_assert_true (ev_view_get_page_extents (EV_VIEW (f.view), 1, &area, &border));
+	/* The two narrow pages fill the width, less the borders and the
+	 * spacing; sized as the wide page they took a third of it */
+	if (2 * area.width <= allocation.width / 2)
+		g_test_incomplete ("The fit zoom takes the size of page 0 until !745 lands");
+	g_assert_cmpint (2 * area.width, <=, allocation.width);
+
+	view_fixture_clear (&f);
+}
+
+static gint
+count_shown_annotation_windows (GtkWidget *window)
+{
+	GList *toplevels;
+	GList *l;
+	gint   count = 0;
+
+	toplevels = gtk_window_list_toplevels ();
+	for (l = toplevels; l != NULL; l = l->next) {
+		if (gtk_window_get_transient_for (l->data) == GTK_WINDOW (window) &&
+		    gtk_widget_get_visible (l->data))
+			count++;
+	}
+	g_list_free (toplevels);
+
+	return count;
+}
+
+/* Rendering the page and drawing it again take several frames, so wait
+ * until the popups shown are the expected ones, or until the timeout */
+static gint
+wait_for_shown_annotation_windows (GtkWidget *window,
+				   gint       expected,
+				   guint      timeout_ms)
+{
+	gboolean timed_out = FALSE;
+	guint    timeout_id;
+	gint     count;
+
+	timeout_id = g_timeout_add (timeout_ms, timeout_cb, &timed_out);
+	while (!timed_out) {
+		count = count_shown_annotation_windows (window);
+		if (count == expected) {
+			g_source_remove (timeout_id);
+			return count;
+		}
+		g_main_context_iteration (NULL, TRUE);
+	}
+
+	return count_shown_annotation_windows (window);
+}
+
+static EvDocument *
+load_shapes_with_open_note_or_skip (EvRectangle *area)
+{
+	EvDocument *document;
+	EvAnnotation *annot;
+	EvPage *page;
+	EvRectangle popup = { 44, 200, 144, 280 };
+
+	document = load_shapes_or_skip ();
+	if (document == NULL)
+		return NULL;
+
+	page = ev_document_get_page (document, 0);
+	annot = ev_annotation_text_new (page);
+	g_object_unref (page);
+	ev_annotation_set_area (annot, area);
+	ev_annotation_set_contents (annot, "A note at the bottom of the page");
+	g_object_set (annot,
+		      "has-popup", TRUE,
+		      "rectangle", &popup,
+		      "popup-is-open", TRUE,
+		      NULL);
+	ev_document_annotations_add_annotation (EV_DOCUMENT_ANNOTATIONS (document),
+						annot, NULL);
+
+	return document;
+}
+
+/* Issue #1731: the popup of an open note was shown while its icon was not
+ * visible, because its page was.
+ */
+static void
+test_view_annotation_popup_visible (void)
+{
+	EvDocument *document;
+	EvDocumentModel *model;
+	EvRectangle area = { 20, 260, 44, 284 };
+	GtkWidget *window;
+	GtkWidget *scrolled_window;
+	GtkWidget *view;
+	GtkAdjustment *vadjustment;
+	GdkRectangle page_area;
+	GtkBorder border;
+	gdouble scale;
+
+	g_test_skip ("Needs the fix of #1731 (!772)");
+	return;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	document = load_shapes_with_open_note_or_skip (&area);
+	if (document == NULL)
+		return;
+
+	model = ev_document_model_new_with_document (document);
+	ev_document_model_set_sizing_mode (model, EV_SIZING_FREE);
+	ev_document_model_set_scale (model, 1.0);
+
+	window = gtk_window_new ();
+	gtk_window_set_default_size (GTK_WINDOW (window), 400, 200);
+	scrolled_window = gtk_scrolled_window_new ();
+	view = GTK_WIDGET (ev_view_new ());
+	ev_view_set_model (EV_VIEW (view), model);
+	gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (scrolled_window), view);
+	gtk_window_set_child (GTK_WINDOW (window), scrolled_window);
+	gtk_window_present (GTK_WINDOW (window));
+	process_events ();
+
+	/* The top of the page is visible, the note is not. Waiting for a
+	 * popup that must not appear can only end with the timeout. */
+	g_assert_true (ev_view_get_page_extents (EV_VIEW (view), 0, &page_area, &border));
+	scale = ev_document_model_get_scale (model);
+	g_assert_cmpint (gtk_widget_get_allocated_height (view), <, area.y1 * scale);
+	g_assert_cmpint (wait_for_shown_annotation_windows (window, 1, 2000), ==, 0);
+
+	vadjustment = gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (view));
+	gtk_adjustment_set_value (vadjustment, page_area.y + border.top + area.y1 * scale - 50);
+	g_assert_cmpint (wait_for_shown_annotation_windows (window, 1, 10000), ==, 1);
+
+	gtk_adjustment_set_value (vadjustment, 0);
+	g_assert_cmpint (wait_for_shown_annotation_windows (window, 0, 10000), ==, 0);
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	process_events ();
+	g_object_unref (model);
+	g_object_unref (document);
+}
+
+/* The popups are only created when drawing the page, which may happen
+ * before its data is loaded, so draw it again. The jobs must finish before
+ * changing the document, otherwise their results leak. */
+static gint
+wait_for_open_note (GtkWidget *window,
+		    GtkWidget *view)
+{
+	gboolean timed_out = FALSE;
+	guint    timeout_id;
+
+	timeout_id = g_timeout_add_seconds (10, timeout_cb, &timed_out);
+	while (!timed_out && count_shown_annotation_windows (window) == 0) {
+		gtk_widget_queue_draw (view);
+		g_main_context_iteration (NULL, TRUE);
+	}
+	if (!timed_out)
+		g_source_remove (timeout_id);
+
+	process_events ();
+
+	return count_shown_annotation_windows (window);
+}
+
+/* The windows of the notes stayed after the document changed (e.g. on
+ * reload), along with those of the new document.
+ */
+static void
+test_view_annotation_popup_document_changed (void)
+{
+	EvDocument *document;
+	EvDocument *other;
+	EvDocument *without_notes;
+	EvDocumentModel *model;
+	EvRectangle area = { 20, 20, 44, 44 };
+	GtkWidget *window;
+	GtkWidget *view;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	document = load_shapes_with_open_note_or_skip (&area);
+	if (document == NULL)
+		return;
+	other = load_shapes_with_open_note_or_skip (&area);
+	without_notes = load_shapes_or_skip ();
+
+	model = ev_document_model_new_with_document (document);
+	window = create_view_window (model, &view);
+	g_assert_cmpint (wait_for_open_note (window, view), ==, 1);
+
+	ev_document_model_set_document (model, without_notes);
+	g_assert_cmpint (count_shown_annotation_windows (window), ==, 0);
+
+	ev_document_model_set_document (model, other);
+	g_assert_cmpint (wait_for_open_note (window, view), ==, 1);
+
+	/* The annotations of a document are the same the second time, but
+	 * their windows are gone */
+	ev_document_model_set_document (model, document);
+	g_assert_cmpint (count_shown_annotation_windows (window), ==, 0);
+	g_assert_cmpint (wait_for_open_note (window, view), ==, 1);
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	process_events ();
+	g_object_unref (model);
+	g_object_unref (without_notes);
+	g_object_unref (other);
+	g_object_unref (document);
+}
+
+int
+main (int argc, char *argv[])
+{
+	int result;
+
+	g_test_init (&argc, &argv, NULL);
+
+	if (!ev_init ())
+		g_error ("No document backends found");
+
+	g_test_add_func ("/libview/document-model/defaults", test_model_defaults);
+	g_test_add_func ("/libview/document-model/document", test_model_document);
+	g_test_add_func ("/libview/document-model/page", test_model_page);
+	g_test_add_func ("/libview/document-model/scale", test_model_scale);
+	g_test_add_func ("/libview/document-model/rotation", test_model_rotation);
+	g_test_add_func ("/libview/document-model/rotation-normalized",
+			 test_model_rotation_normalized);
+	g_test_add_func ("/libview/document-model/layout", test_model_layout);
+	g_test_add_func ("/libview/document-model/flags", test_model_flags);
+	g_test_add_func ("/libview/job/load-fd-replace-fd", test_job_load_fd_replace_fd);
+	g_test_add_func ("/libview/job/links-no-model", test_job_links_no_model);
+	g_test_add_func ("/libview/job/links-unlabelled-link", test_job_links_unlabelled_link);
+	g_test_add_func ("/libview/job/save-failure", test_job_save_failure);
+	g_test_add_func ("/libview/job/save-xz", test_job_save_xz);
+	g_test_add_func ("/libview/job/save-gz", test_job_save_gz);
+	g_test_add_func ("/libview/job/save-upper-case-extension",
+			 test_job_save_upper_case_extension);
+	g_test_add_func ("/libview/scheduler/update-job", test_scheduler_update_job);
+	g_test_add_func ("/libview/scheduler/wait-releases-jobs",
+			 test_scheduler_wait_releases_jobs);
+	g_test_add_func ("/libview/scheduler/wait-cancelled-job",
+			 test_scheduler_wait_cancelled_job);
+	g_test_add_func ("/libview/view/navigation", test_view_navigation);
+	g_test_add_func ("/libview/view/zoom", test_view_zoom);
+	g_test_add_func ("/libview/view/sizing", test_view_sizing);
+	g_test_add_func ("/libview/view/selection", test_view_selection);
+	g_test_add_func ("/libview/view/links", test_view_links);
+	g_test_add_func ("/libview/view/layers-link", test_view_layers_link);
+	g_test_add_func ("/libview/view/find", test_view_find);
+	g_test_add_func ("/libview/view/caret", test_view_caret);
+	g_test_add_func ("/libview/view/misc", test_view_misc);
+	g_test_add_func ("/libview/view/dual-page-fit", test_view_dual_page_fit);
+	g_test_add_func ("/libview/view/home-end", test_view_home_end);
+	g_test_add_func ("/libview/view/add-annotation-outside-page",
+			 test_view_add_annotation_outside_page);
+	g_test_add_func ("/libview/view/rotation-before-document",
+			 test_view_rotation_before_document);
+	g_test_add_func ("/libview/print-operation/properties", test_print_operation);
+	g_test_add_data_func ("/libview/print-operation/export-range-past-end/ps",
+			      "shapes.ps", test_print_export_range_past_end);
+	g_test_add_data_func ("/libview/print-operation/export-range-past-end/tiff",
+			      "shapes.tiff", test_print_export_range_past_end);
+	g_test_add_data_func ("/libview/print-operation/export-range-past-end/djvu",
+			      "shapes.djvu", test_print_export_range_past_end);
+	g_test_add_data_func ("/libview/print-operation/export-range-past-end/dvi",
+			      "shapes.dvi", test_print_export_range_past_end);
+	g_test_add_data_func ("/libview/print-operation/export-range-past-end/pdf",
+			      "shapes.pdf", test_print_export_range_past_end);
+	g_test_add_func ("/libview/view/focus-document-changed",
+			 test_view_focus_document_changed);
+	g_test_add_func ("/libview/view/form-field-text-unchanged",
+			 test_view_form_field_text_unchanged);
+	g_test_add_func ("/libview/view/form-field-text-case",
+			 test_view_form_field_text_case);
+	g_test_add_func ("/libview/view/link-preview-invalid-dest",
+			 test_view_link_preview_invalid_dest);
+	g_test_add_func ("/libview/view/link-preview-destroyed",
+			 test_view_link_preview_destroyed);
+	g_test_add_func ("/libview/view/annotation-popup-visible",
+			 test_view_annotation_popup_visible);
+	g_test_add_func ("/libview/view/annotation-popup-document-changed",
+			 test_view_annotation_popup_document_changed);
+
+	result = g_test_run ();
+
+	ev_shutdown ();
+
+	return result;
+}
