@@ -5086,6 +5086,7 @@ link_preview_show_thumbnail (GdkTexture *page_texture,
 	GtkWidget       *popover = priv->link_preview.popover;
 	GtkWidget       *picture;
 	GtkSnapshot	*snapshot;
+	GdkPaintable    *paintable;
 	gdouble          x, y;   /* position of the link on destination page */
 	gint             pwidth, pheight;  /* dimensions of destination page */
 	gint             vwidth, vheight;  /* dimensions of main view */
@@ -5135,7 +5136,9 @@ link_preview_show_thumbnail (GdkTexture *page_texture,
 	gtk_snapshot_append_texture (snapshot, page_texture, &GRAPHENE_RECT_INIT (0, 0, pwidth, pheight));
 	gtk_snapshot_pop (snapshot);
 
-	picture = gtk_picture_new_for_paintable (gtk_snapshot_free_to_paintable (snapshot, NULL));
+	paintable = gtk_snapshot_free_to_paintable (snapshot, NULL);
+	picture = gtk_picture_new_for_paintable (paintable);
+	g_object_unref (paintable);
 	gtk_widget_set_size_request (popover, width, height);
 	gtk_popover_set_child (GTK_POPOVER (popover), picture);
 }
