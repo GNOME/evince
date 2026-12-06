@@ -83,6 +83,69 @@ test(
   suite: 'libdocument',
 )
 
+# The pixbuf cache is not exported by libevview, link its objects directly
+if enable_pdf
+  test_ev_pixbuf_cache = executable(
+    'test-ev-pixbuf-cache',
+    'test-ev-pixbuf-cache.c',
+    objects: libevview.extract_all_objects(recursive: false),
+    include_directories: [top_inc, libview_inc],
+    dependencies: [
+      libevtest_dep,
+      libevview_dep.partial_dependency(includes: true, sources: true),
+      gtk_unix_print_dep,
+      gthread_dep,
+      m_dep,
+    ],
+    c_args: ['-DEVINCE_COMPILATION'],
+  )
+
+  test(
+    'test-ev-pixbuf-cache',
+    test_ev_pixbuf_cache,
+    env: test_env,
+    protocol: 'tap',
+    args: ['--tap'],
+    suite: 'libview',
+  )
+endif
+
+foreach name: ['test-ev-jobs']
+  exe = executable(
+    name,
+    name + '.c',
+    include_directories: top_inc,
+    dependencies: [libevtest_dep, libevview_dep],
+    c_args: test_backend_cflags,
+  )
+
+  test(
+    name,
+    exe,
+    env: test_env,
+    protocol: 'tap',
+    args: ['--tap'],
+    suite: 'libview',
+  )
+endforeach
+
+test_ev_page_action_widget = executable(
+  'test-ev-page-action-widget',
+  'test-ev-page-action-widget.c',
+  include_directories: top_inc,
+  dependencies: [libevtest_dep, libevmisc_dep],
+  c_args: test_backend_cflags,
+)
+
+test(
+  'test-ev-page-action-widget',
+  test_ev_page_action_widget,
+  env: test_env,
+  protocol: 'tap',
+  args: ['--tap'],
+  suite: 'libmisc',
+)
+
 if enable_thumbnailer
   thumbnailer_env = test_env
   thumbnailer_env.set('EV_TEST_THUMBNAILER', thumbnailer.full_path())
