@@ -9249,6 +9249,8 @@ ev_view_document_changed_cb (EvDocumentModel *model,
 		 * to the new document */
 		g_clear_object (&view->document);
 		ev_view_window_children_free (view);
+		view->start_page = -1;
+		view->end_page = -1;
 
 		view->document = document ? g_object_ref (document) : NULL;
 		view->find_page = -1;
