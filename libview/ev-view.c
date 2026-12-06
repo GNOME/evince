@@ -2084,6 +2084,7 @@ ev_view_handle_link (EvView *view, EvLink *link)
 			ev_view_link_to_current_view (view, &backlink);
 
 			g_signal_emit (view, signals[SIGNAL_HANDLE_LINK], 0, link, backlink);
+			g_object_unref (backlink);
 
 			dest = ev_link_action_get_dest (action);
 			ev_view_goto_dest (view, dest);
