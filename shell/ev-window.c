@@ -968,6 +968,14 @@ view_selection_changed_cb (EvView   *view,
 }
 
 static void
+view_can_zoom_changed_cb (EvView     *view,
+			  GParamSpec *pspec,
+			  EvWindow   *window)
+{
+	ev_window_update_actions_sensitivity (window);
+}
+
+static void
 view_layers_changed_cb (EvView   *view,
 			EvWindow *window)
 {
@@ -7155,6 +7163,14 @@ ev_window_init (EvWindow *ev_window)
 				 ev_window, 0);
 	g_signal_connect_object (priv->view, "selection-changed",
 				 G_CALLBACK (view_selection_changed_cb),
+				 ev_window, 0);
+	/* The model notifies the window of a new scale before the view
+	 * updates whether it can zoom */
+	g_signal_connect_object (priv->view, "notify::can-zoom-in",
+				 G_CALLBACK (view_can_zoom_changed_cb),
+				 ev_window, 0);
+	g_signal_connect_object (priv->view, "notify::can-zoom-out",
+				 G_CALLBACK (view_can_zoom_changed_cb),
 				 ev_window, 0);
 	g_signal_connect_object (priv->sidebar_bookmarks, "bookmark-activated",
 				 G_CALLBACK (bookmark_activated_cb),
