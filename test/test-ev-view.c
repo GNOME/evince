@@ -2202,21 +2202,17 @@ test_view_annotation_popup_visible (void)
 	g_object_unref (document);
 }
 
-/* The popups are only created when drawing the page, which may happen
- * before its data is loaded, so draw it again. The jobs must finish before
- * changing the document, otherwise their results leak. */
+/* The jobs must finish before changing the document, otherwise their
+ * results leak. */
 static gint
-wait_for_open_note (GtkWidget *window,
-		    GtkWidget *view)
+wait_for_open_note (GtkWidget *window)
 {
 	gboolean timed_out = FALSE;
 	guint    timeout_id;
 
 	timeout_id = g_timeout_add_seconds (10, timeout_cb, &timed_out);
-	while (!timed_out && count_shown_annotation_windows (window) == 0) {
-		gtk_widget_queue_draw (view);
+	while (!timed_out && count_shown_annotation_windows (window) == 0)
 		g_main_context_iteration (NULL, TRUE);
-	}
 	if (!timed_out)
 		g_source_remove (timeout_id);
 
@@ -2252,19 +2248,19 @@ test_view_annotation_popup_document_changed (void)
 
 	model = ev_document_model_new_with_document (document);
 	window = create_view_window (model, &view);
-	g_assert_cmpint (wait_for_open_note (window, view), ==, 1);
+	g_assert_cmpint (wait_for_open_note (window), ==, 1);
 
 	ev_document_model_set_document (model, without_notes);
 	g_assert_cmpint (count_shown_annotation_windows (window), ==, 0);
 
 	ev_document_model_set_document (model, other);
-	g_assert_cmpint (wait_for_open_note (window, view), ==, 1);
+	g_assert_cmpint (wait_for_open_note (window), ==, 1);
 
 	/* The annotations of a document are the same the second time, but
 	 * their windows are gone */
 	ev_document_model_set_document (model, document);
 	g_assert_cmpint (count_shown_annotation_windows (window), ==, 0);
-	g_assert_cmpint (wait_for_open_note (window, view), ==, 1);
+	g_assert_cmpint (wait_for_open_note (window), ==, 1);
 
 	gtk_widget_destroy (window);
 	process_events ();
