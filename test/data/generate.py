@@ -730,6 +730,53 @@ def make_dual_sizes_pdf():
     w.write(out('test-dual-sizes.pdf'), catalog)
 
 
+def make_a11y_pdf():
+    w = PDFWriter()
+    catalog = w.reserve()
+    pages = w.reserve()
+    kids = [w.reserve() for i in range(3)]
+    font = w.add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica '
+                 '/Encoding /WinAnsiEncoding >>')
+    texts = [['Page one, line one', 'Page one, line two', 'Card:'],
+             ['Page two, line one', 'The needle is here', 'Page two, line three'],
+             ['Page three, line one', 'Page three, line two', 'Page three, end']]
+    contents = []
+    for lines in texts:
+        ops = ''.join('BT /F1 12 Tf 20 %d Td (%s) Tj ET\n' % (260 - i * 30, line)
+                      for i, line in enumerate(lines))
+        contents.append(w.stream('', ops))
+
+    # A radio button group with one widget per button, "One" checked
+    group = w.reserve()
+    off_ap = w.stream('/Type /XObject /Subtype /Form /BBox [0 0 15 15]', '')
+    on_ap = w.stream('/Type /XObject /Subtype /Form /BBox [0 0 15 15]',
+                     '0 g 3 3 9 9 re f')
+    radios = []
+    for i, state in enumerate(['One', 'Two', 'Three']):
+        x = 70 + i * 30
+        radios.append(w.add('<< /Type /Annot /Subtype /Widget /Parent %d 0 R '
+                            '/AS /%s /Rect [%d 195 %d 210] /F 4 /P %d 0 R '
+                            '/AP << /N << /%s %d 0 R /Off %d 0 R >> >> >>'
+                            % (group, state if i == 0 else 'Off', x, x + 15,
+                               kids[0], state, on_ap, off_ap)))
+    # Radio and NoToggleToOff
+    w.set(group, '<< /FT /Btn /Ff 49152 /T (card) /V /One /Kids [%s] >>'
+                 % ' '.join('%d 0 R' % n for n in radios))
+
+    for index, (kid, content) in enumerate(zip(kids, contents)):
+        annots = (' /Annots [%s]' % ' '.join('%d 0 R' % n for n in radios)
+                  if index == 0 else '')
+        w.set(kid, '<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %d %d] '
+                   '/Resources << /Font << /F1 %d 0 R >> >> /Contents %d 0 R%s >>'
+                   % (pages, WIDTH, HEIGHT, font, content, annots))
+    w.set(pages, '<< /Type /Pages /Kids [%s] /Count %d >>'
+                 % (' '.join('%d 0 R' % kid for kid in kids), len(kids)))
+    w.set(catalog, '<< /Type /Catalog /Pages %d 0 R '
+                   '/AcroForm << /Fields [%d 0 R] /DR << /Font << /F1 %d 0 R >> >> '
+                   '/DA (/F1 10 Tf 0 g) >> >>' % (pages, group, font))
+    w.write(out('test-a11y.pdf'), catalog)
+
+
 def main():
     make_pdf()
     make_password_pdf()
@@ -740,6 +787,7 @@ def main():
     make_outline_newlines_pdf()
     make_labels_outline_pdf()
     make_dual_sizes_pdf()
+    make_a11y_pdf()
     make_ps()
     make_tiff()
     make_cbz()

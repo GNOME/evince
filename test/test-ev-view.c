@@ -1793,6 +1793,105 @@ test_view_form_field_text_case (void)
 	g_log_set_always_fatal (fatal_mask);
 }
 
+static gint
+compare_x (gconstpointer a,
+	   gconstpointer b)
+{
+	gint ax, bx, y, width, height;
+
+	atk_component_get_extents (ATK_COMPONENT (*(AtkObject **)a), &ax, &y,
+				   &width, &height, ATK_XY_WINDOW);
+	atk_component_get_extents (ATK_COMPONENT (*(AtkObject **)b), &bx, &y,
+				   &width, &height, ATK_XY_WINDOW);
+
+	return ax - bx;
+}
+
+/* The radio buttons of the first page of test-a11y.pdf, left to right */
+static GPtrArray *
+ref_radio_accessibles (GtkWidget *view)
+{
+	GPtrArray *radios = g_ptr_array_new_with_free_func (g_object_unref);
+	AtkObject *page;
+	gint       i;
+
+	page = atk_object_ref_accessible_child (gtk_widget_get_accessible (view), 0);
+	for (i = 0; i < atk_object_get_n_accessible_children (page); i++) {
+		AtkObject *child = atk_object_ref_accessible_child (page, i);
+
+		if (atk_object_get_role (child) == ATK_ROLE_RADIO_BUTTON)
+			g_ptr_array_add (radios, child);
+		else
+			g_object_unref (child);
+	}
+	g_object_unref (page);
+	g_ptr_array_sort (radios, compare_x);
+
+	return radios;
+}
+
+/* Like pressing Space on the button */
+static void
+activate_radio (GtkWidget *view,
+		GPtrArray *radios,
+		guint      index)
+{
+	atk_component_grab_focus (ATK_COMPONENT (g_ptr_array_index (radios, index)));
+	g_signal_emit_by_name (view, "activate");
+	process_events ();
+}
+
+static GPtrArray *
+create_radio_view (EvDocument       **document,
+		   EvDocumentModel  **model,
+		   GtkWidget        **view)
+{
+	GPtrArray *radios;
+
+	*document = ev_test_load_document_or_fail ("test-a11y.pdf");
+	*model = ev_document_model_new_with_document (*document);
+	create_view_window (*model, view);
+	g_assert_true (wait_for_page_accessible (*view));
+	radios = ref_radio_accessibles (*view);
+	g_assert_cmpuint (radios->len, ==, 3);
+
+	return radios;
+}
+
+/* Issue #1509: choosing a radio button again, after another one of its
+ * group, printed criticals: its accessible state did not change, and the
+ * accessible lost the states it compares with */
+static void
+test_view_form_field_radio_again (void)
+{
+	EvDocument      *document;
+	EvDocumentModel *model;
+	GtkWidget       *view;
+	GPtrArray       *radios;
+
+	if (!gtk_init_check (NULL, NULL)) {
+		g_test_skip ("No display available");
+		return;
+	}
+#if !EV_TEST_HAVE_PDF
+	g_test_skip ("PDF backend not built");
+	return;
+#else
+	radios = create_radio_view (&document, &model, &view);
+
+	activate_radio (view, radios, 1);
+	activate_radio (view, radios, 0);
+	activate_radio (view, radios, 1);
+	activate_radio (view, radios, 2);
+	activate_radio (view, radios, 1);
+
+	g_ptr_array_unref (radios);
+	gtk_widget_destroy (gtk_widget_get_toplevel (view));
+	g_object_unref (model);
+	g_object_unref (document);
+#endif
+}
+
 static void
 motion_at (GtkWidget *view,
 	   gdouble    x,
@@ -2377,6 +2476,8 @@ main (int argc, char *argv[])
 			 test_view_form_field_text_unchanged);
 	g_test_add_func ("/libview/view/form-field-text-case",
 			 test_view_form_field_text_case);
+	g_test_add_func ("/libview/view/form-field-radio-again",
+			 test_view_form_field_radio_again);
 	g_test_add_func ("/libview/view/link-preview-invalid-dest",
 			 test_view_link_preview_invalid_dest);
 	g_test_add_func ("/libview/view/link-preview-destroyed",
