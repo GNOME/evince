@@ -290,13 +290,26 @@ static void
 drawing_area_realize_cb (GtkWidget     *widget,
                          EvMediaPlayer *player)
 {
+        GdkWindow *window = gtk_widget_get_window (widget);
+
 #if defined (GDK_WINDOWING_X11)
-        player->window_handle = (guint64)GDK_WINDOW_XID (gtk_widget_get_window (widget));
+        if (GDK_IS_X11_WINDOW (window))
+                player->window_handle = (guint64)GDK_WINDOW_XID (window);
 #elif defined (GDK_WINDOWING_WIN32)
-        player->window_handle = (guint64)GDK_WINDOW_HWND (gtk_widget_get_window (widget));
-#else
-        g_assert_not_reached ();
+        if (GDK_IS_WIN32_WINDOW (window))
+                player->window_handle = (guint64)GDK_WINDOW_HWND (window);
 #endif
+}
+
+/* Start once the video has a place to go: the overlay needs the window of
+ * the drawing area, and gtksink puts a widget that is not in a window yet
+ * in one of its own */
+static void
+video_realize_cb (GtkWidget     *widget,
+                  EvMediaPlayer *player)
+{
+        g_signal_handlers_disconnect_by_func (widget, video_realize_cb, player);
+        gst_element_set_state (player->pipeline, GST_STATE_PLAYING);
 }
 
 static void
@@ -365,9 +378,38 @@ ev_media_player_set_property (GObject      *object,
         }
 }
 
+/* The video overlay draws in the native window of a widget, which only X11
+ * and Windows have: elsewhere, such as on Wayland, the video would open in
+ * a window of its own, so let GStreamer draw in a widget of its own */
+static GtkWidget *
+ev_media_player_create_video_widget (EvMediaPlayer *player)
+{
+        GdkDisplay *display = gdk_display_get_default ();
+        GstElement *sink;
+        GtkWidget  *widget;
+
+#if defined (GDK_WINDOWING_X11)
+        if (GDK_IS_X11_DISPLAY (display))
+                return NULL;
+#elif defined (GDK_WINDOWING_WIN32)
+        if (GDK_IS_WIN32_DISPLAY (display))
+                return NULL;
+#endif
+        sink = gst_element_factory_make ("gtksink", NULL);
+        if (sink == NULL)
+                return NULL;
+
+        g_object_get (sink, "widget", &widget, NULL);
+        g_object_set (player->pipeline, "video-sink", sink, NULL);
+
+        return widget;
+}
+
 static void
 ev_media_player_init (EvMediaPlayer *player)
 {
+        GtkWidget *video;
+
         gtk_orientable_set_orientation (GTK_ORIENTABLE (player), GTK_ORIENTATION_VERTICAL);
 
         player->pipeline = gst_element_factory_make ("playbin", NULL);
@@ -376,12 +418,21 @@ ev_media_player_init (EvMediaPlayer *player)
                 return;
         }
 
-        player->drawing_area = gtk_drawing_area_new ();
+        video = ev_media_player_create_video_widget (player);
+        if (video != NULL) {
+                player->drawing_area = video;
+        } else {
+                player->drawing_area = gtk_drawing_area_new ();
+                g_signal_connect (player->drawing_area, "realize",
+                                  G_CALLBACK (drawing_area_realize_cb),
+                                  player);
+        }
         g_signal_connect (player->drawing_area, "realize",
-                          G_CALLBACK (drawing_area_realize_cb),
+                          G_CALLBACK (video_realize_cb),
                           player);
         gtk_box_pack_start (GTK_BOX (player), player->drawing_area, TRUE, TRUE, 0);
         gtk_widget_show (player->drawing_area);
+        g_clear_object (&video);
 
         player->bus = gst_pipeline_get_bus (GST_PIPELINE (player->pipeline));
         gst_bus_set_sync_handler (player->bus, (GstBusSyncHandler)bus_sync_handle, player, NULL);
@@ -452,7 +503,6 @@ ev_media_player_constructed (GObject *object)
                 return;
 
         g_object_set (player->pipeline, "uri", ev_media_get_uri (player->media), NULL);
-        gst_element_set_state (player->pipeline, GST_STATE_PLAYING);
 }
 
 static void
