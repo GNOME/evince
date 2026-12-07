@@ -390,7 +390,7 @@ ev_previewer_command_line (const gchar *program,
 	if (print_settings) {
 		gchar *quoted;
 
-		quoted = g_shell_quote (print_settings);
+		quoted = ev_spawn_quote_argument (print_settings);
 		g_string_append_printf (cmd_str, " --print-settings %s", quoted);
 		g_free (quoted);
 	}
@@ -401,7 +401,7 @@ ev_previewer_command_line (const gchar *program,
 	if (file) {
 		gchar *quoted;
 
-		quoted = g_shell_quote (file);
+		quoted = ev_spawn_quote_argument (file);
 		g_string_append_printf (cmd_str, " %s", quoted);
 		g_free (quoted);
 	}
