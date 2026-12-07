@@ -112,7 +112,7 @@ update image:
     image: alpine:latest
     stage: image
     script:
-        - apk add --no-cache buildah runc
+        - apk add --no-cache buildah runc netavark
         # The overlay buildah puts over the build context fails with
         # its upper directory in /var/tmp, on the overlay of the job
         - export TMPDIR="$CI_BUILDS_DIR/buildah-tmp"
