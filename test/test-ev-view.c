@@ -1841,6 +1841,21 @@ activate_radio (GtkWidget *view,
 	process_events ();
 }
 
+static void
+assert_radio_checked (GPtrArray *radios,
+		      guint      checked)
+{
+	guint i;
+
+	for (i = 0; i < radios->len; i++) {
+		AtkStateSet *states = atk_object_ref_state_set (g_ptr_array_index (radios, i));
+
+		g_assert_cmpint (atk_state_set_contains_state (states, ATK_STATE_CHECKED), ==,
+				 i == checked);
+		g_object_unref (states);
+	}
+}
+
 static GPtrArray *
 create_radio_view (EvDocument       **document,
 		   EvDocumentModel  **model,
@@ -1884,6 +1899,42 @@ test_view_form_field_radio_again (void)
 	activate_radio (view, radios, 1);
 	activate_radio (view, radios, 2);
 	activate_radio (view, radios, 1);
+
+	g_ptr_array_unref (radios);
+	gtk_widget_destroy (gtk_widget_get_toplevel (view));
+	g_object_unref (model);
+	g_object_unref (document);
+#endif
+}
+
+/* Choosing a radio button left the others of its group checked */
+static void
+test_view_form_field_radio_checked (void)
+{
+	EvDocument      *document;
+	EvDocumentModel *model;
+	GtkWidget       *view;
+	GPtrArray       *radios;
+
+	if (!gtk_init_check (NULL, NULL)) {
+		g_test_skip ("No display available");
+		return;
+	}
+#if !EV_TEST_HAVE_PDF
+	g_test_skip ("PDF backend not built");
+	return;
+#else
+	radios = create_radio_view (&document, &model, &view);
+	assert_radio_checked (radios, 0);
+
+	activate_radio (view, radios, 1);
+	assert_radio_checked (radios, 1);
+	activate_radio (view, radios, 2);
+	assert_radio_checked (radios, 2);
+	activate_radio (view, radios, 0);
+	assert_radio_checked (radios, 0);
+	activate_radio (view, radios, 0);
+	assert_radio_checked (radios, 0);
 
 	g_ptr_array_unref (radios);
 	gtk_widget_destroy (gtk_widget_get_toplevel (view));
@@ -2478,6 +2529,8 @@ main (int argc, char *argv[])
 			 test_view_form_field_text_case);
 	g_test_add_func ("/libview/view/form-field-radio-again",
 			 test_view_form_field_radio_again);
+	g_test_add_func ("/libview/view/form-field-radio-checked",
+			 test_view_form_field_radio_checked);
 	g_test_add_func ("/libview/view/link-preview-invalid-dest",
 			 test_view_link_preview_invalid_dest);
 	g_test_add_func ("/libview/view/link-preview-destroyed",
