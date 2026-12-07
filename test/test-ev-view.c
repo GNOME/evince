@@ -26,6 +26,12 @@
 #include <gtk/gtkunixprint.h>
 #include <evince-view.h>
 
+#ifdef EV_TEST_HAVE_XTEST
+#include <gdk/x11/gdkx.h>
+#include <X11/extensions/XTest.h>
+#include <X11/keysym.h>
+#endif
+
 #include "ev-test-utils.h"
 
 typedef struct {
@@ -2236,6 +2242,129 @@ test_view_annotation_popup_document_changed (void)
 	g_object_unref (document);
 }
 
+/* Issue #2131: GtkEventControllerScroll reports nothing unless its flags
+ * have an axis, so the view never saw Ctrl+wheel */
+static void
+test_view_scroll_controller (void)
+{
+	GtkEventControllerScrollFlags flags = GTK_EVENT_CONTROLLER_SCROLL_NONE;
+	GListModel *controllers;
+	GtkWidget *view;
+	guint i;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	view = GTK_WIDGET (g_object_ref_sink (ev_view_new ()));
+	controllers = gtk_widget_observe_controllers (view);
+	for (i = 0; i < g_list_model_get_n_items (controllers); i++) {
+		GObject *controller = g_list_model_get_item (controllers, i);
+
+		if (GTK_IS_EVENT_CONTROLLER_SCROLL (controller))
+			flags |= gtk_event_controller_scroll_get_flags (GTK_EVENT_CONTROLLER_SCROLL (controller));
+		g_object_unref (controller);
+	}
+	g_assert_true (flags & GTK_EVENT_CONTROLLER_SCROLL_VERTICAL);
+
+	g_object_unref (controllers);
+	g_object_unref (view);
+}
+
+#ifdef EV_TEST_HAVE_XTEST
+/* GTK 4 cannot create input events: send real ones through the XTEST
+ * extension of the X server */
+static gboolean
+xtest_available (GtkWidget *widget)
+{
+	GdkDisplay *display = gtk_widget_get_display (widget);
+	int event_base, error_base, major, minor;
+
+	return GDK_IS_X11_DISPLAY (display) &&
+		XTestQueryExtension (gdk_x11_display_get_xdisplay (display),
+				     &event_base, &error_base, &major, &minor);
+}
+
+/* Button 4 is the wheel up, 5 down */
+static void
+xtest_ctrl_wheel (GtkWidget *widget,
+		  gdouble    x,
+		  gdouble    y,
+		  guint      button)
+{
+	Display *xdisplay = gdk_x11_display_get_xdisplay (gtk_widget_get_display (widget));
+	GtkNative *native = gtk_widget_get_native (widget);
+	KeyCode ctrl = XKeysymToKeycode (xdisplay, XK_Control_L);
+	graphene_point_t point;
+	gdouble sx, sy;
+
+	g_assert_true (gtk_widget_compute_point (widget, GTK_WIDGET (native),
+						 &GRAPHENE_POINT_INIT (x, y), &point));
+	gtk_native_get_surface_transform (native, &sx, &sy);
+	XWarpPointer (xdisplay, None,
+		      gdk_x11_surface_get_xid (gtk_native_get_surface (native)),
+		      0, 0, 0, 0, point.x + sx, point.y + sy);
+	XTestFakeKeyEvent (xdisplay, ctrl, True, CurrentTime);
+	XTestFakeButtonEvent (xdisplay, button, True, CurrentTime);
+	XTestFakeButtonEvent (xdisplay, button, False, CurrentTime);
+	XTestFakeKeyEvent (xdisplay, ctrl, False, CurrentTime);
+	XSync (xdisplay, False);
+}
+
+static gboolean
+wait_for_scale_change (EvDocumentModel *model,
+		       gdouble          scale)
+{
+	gboolean timed_out = FALSE;
+	guint timeout_id;
+
+	timeout_id = g_timeout_add_seconds (5, timeout_cb, &timed_out);
+	while (!timed_out && ev_document_model_get_scale (model) == scale)
+		g_main_context_iteration (NULL, TRUE);
+	if (!timed_out)
+		g_source_remove (timeout_id);
+
+	return !timed_out;
+}
+#endif
+
+/* Issue #2131: Ctrl+wheel zooms in and out */
+static void
+test_view_ctrl_wheel_zoom (void)
+{
+#ifdef EV_TEST_HAVE_XTEST
+	ViewFixture f;
+	gdouble scale;
+
+	if (!view_fixture_init (&f, "shapes.pdf"))
+		return;
+
+	if (!xtest_available (f.view)) {
+		g_test_skip ("Synthesizing input needs X11 with XTEST");
+		view_fixture_clear (&f);
+		return;
+	}
+
+	ev_document_model_set_sizing_mode (f.model, EV_SIZING_FREE);
+	ev_document_model_set_scale (f.model, 1.0);
+	process_events ();
+
+	xtest_ctrl_wheel (f.view, 100, 100, 4);
+	g_assert_true (wait_for_scale_change (f.model, 1.0));
+	scale = ev_document_model_get_scale (f.model);
+	g_assert_cmpfloat (scale, >, 1.0);
+
+	xtest_ctrl_wheel (f.view, 100, 100, 5);
+	g_assert_true (wait_for_scale_change (f.model, scale));
+	g_assert_cmpfloat (ev_document_model_get_scale (f.model), <, scale);
+
+	view_fixture_clear (&f);
+#else
+	g_test_skip ("Built without XTEST");
+#endif
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -2270,6 +2399,8 @@ main (int argc, char *argv[])
 			 test_scheduler_wait_cancelled_job);
 	g_test_add_func ("/libview/view/navigation", test_view_navigation);
 	g_test_add_func ("/libview/view/zoom", test_view_zoom);
+	g_test_add_func ("/libview/view/scroll-controller", test_view_scroll_controller);
+	g_test_add_func ("/libview/view/ctrl-wheel-zoom", test_view_ctrl_wheel_zoom);
 	g_test_add_func ("/libview/view/can-zoom-after-set-model",
 			 test_view_can_zoom_after_set_model);
 	g_test_add_func ("/libview/view/sizing", test_view_sizing);

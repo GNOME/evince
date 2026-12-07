@@ -110,13 +110,23 @@ if enable_pdf
   )
 endif
 
+# The view tests synthesize input on X11 with XTEST
+test_xtest_deps = [
+  dependency('gtk4-x11', required: false),
+  dependency('xtst', required: false),
+]
+test_xtest_cflags = []
+if test_xtest_deps[0].found() and test_xtest_deps[1].found()
+  test_xtest_cflags += '-DEV_TEST_HAVE_XTEST'
+endif
+
 foreach name: ['test-ev-view', 'test-ev-jobs']
   exe = executable(
     name,
     name + '.c',
     include_directories: top_inc,
-    dependencies: [libevtest_dep, libevview_dep],
-    c_args: test_backend_cflags,
+    dependencies: [libevtest_dep, libevview_dep, test_xtest_deps],
+    c_args: test_backend_cflags + test_xtest_cflags,
   )
 
   test(
