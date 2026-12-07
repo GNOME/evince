@@ -35,11 +35,7 @@ meson:
     stage: build
 
     script:
-        - >
-            meson
-            -Dlibhandy:examples=false -Dlibhandy:tests=false -Dlibhandy:vapi=false
-            -Dlibhandy:glade_catalog=disabled -Dlibhandy:introspection=disabled
-            "${MESON_BUILD_DIR}"
+        - meson setup "${MESON_BUILD_DIR}"
         - ninja -C "${MESON_BUILD_DIR}" all
 
     artifacts:
@@ -53,7 +49,7 @@ meson-internal-synctex:
     stage: build
 
     script:
-        - meson -Dinternal_synctex=true "${MESON_BUILD_DIR}"
+        - meson setup -Dinternal_synctex=true "${MESON_BUILD_DIR}"
         - ninja -C "${MESON_BUILD_DIR}" all
 
     artifacts:
