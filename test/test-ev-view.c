@@ -2365,6 +2365,86 @@ test_view_ctrl_wheel_zoom (void)
 #endif
 }
 
+#ifdef EV_TEST_HAVE_XTEST
+/* The document point under the pointer stays under it while zooming */
+static void
+assert_zoom_anchor (GtkAdjustment *adjustment,
+		    gdouble        old_value,
+		    gdouble        old_upper,
+		    gdouble        pointer)
+{
+	gdouble expected;
+
+	expected = (old_value + pointer) * gtk_adjustment_get_upper (adjustment) / old_upper;
+	g_assert_cmpfloat_with_epsilon (gtk_adjustment_get_value (adjustment) + pointer,
+					expected, 2.0);
+}
+
+/* The view skips its allocation while the current page is rendered, and
+ * nothing allocates it again when the page is ready */
+static void
+wait_for_zoom_settled (GtkWidget     *view,
+		       GtkAdjustment *adjustment)
+{
+	wait_for_adjustment_settled (adjustment);
+	gtk_widget_queue_resize (view);
+	wait_for_adjustment_settled (adjustment);
+}
+#endif
+
+/* Ctrl+wheel zooms around the pointer, which was read from uninitialized
+ * variables. The margins keep the view away from the origin of the
+ * window */
+static void
+test_view_ctrl_wheel_zoom_anchor (void)
+{
+#ifdef EV_TEST_HAVE_XTEST
+	ViewFixture f;
+	GtkAdjustment *hadjustment;
+	GtkAdjustment *vadjustment;
+	gdouble hvalue, hupper, vvalue, vupper;
+
+	if (!view_fixture_init (&f, "shapes.pdf"))
+		return;
+
+	if (!xtest_available (f.view)) {
+		g_test_skip ("Synthesizing input needs X11 with XTEST");
+		view_fixture_clear (&f);
+		return;
+	}
+
+	gtk_widget_set_margin_start (gtk_widget_get_parent (f.view), 100);
+	gtk_widget_set_margin_top (gtk_widget_get_parent (f.view), 100);
+	hadjustment = gtk_scrollable_get_hadjustment (GTK_SCROLLABLE (f.view));
+	vadjustment = gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (f.view));
+
+	/* Zoomed in enough to scroll in both directions */
+	ev_document_model_set_sizing_mode (f.model, EV_SIZING_FREE);
+	ev_document_model_set_scale (f.model, 6.0);
+	wait_for_zoom_settled (f.view, vadjustment);
+	gtk_adjustment_set_value (hadjustment, 100);
+	gtk_adjustment_set_value (vadjustment, 200);
+	process_events ();
+
+	hvalue = gtk_adjustment_get_value (hadjustment);
+	hupper = gtk_adjustment_get_upper (hadjustment);
+	vvalue = gtk_adjustment_get_value (vadjustment);
+	vupper = gtk_adjustment_get_upper (vadjustment);
+	g_assert_cmpfloat (hvalue, ==, 100);
+	g_assert_cmpfloat (vvalue, ==, 200);
+
+	xtest_ctrl_wheel (f.view, 100, 150, 4);
+	g_assert_true (wait_for_scale_change (f.model, 6.0));
+	wait_for_zoom_settled (f.view, vadjustment);
+	assert_zoom_anchor (hadjustment, hvalue, hupper, 100);
+	assert_zoom_anchor (vadjustment, vvalue, vupper, 150);
+
+	view_fixture_clear (&f);
+#else
+	g_test_skip ("Built without XTEST");
+#endif
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -2401,6 +2481,8 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/view/zoom", test_view_zoom);
 	g_test_add_func ("/libview/view/scroll-controller", test_view_scroll_controller);
 	g_test_add_func ("/libview/view/ctrl-wheel-zoom", test_view_ctrl_wheel_zoom);
+	g_test_add_func ("/libview/view/ctrl-wheel-zoom-anchor",
+			 test_view_ctrl_wheel_zoom_anchor);
 	g_test_add_func ("/libview/view/can-zoom-after-set-model",
 			 test_view_can_zoom_after_set_model);
 	g_test_add_func ("/libview/view/sizing", test_view_sizing);
