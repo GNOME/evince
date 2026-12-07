@@ -2190,6 +2190,54 @@ query_accessible (AtkObject *accessible)
 	}
 }
 
+/* atk_hyperlink_impl_get_hyperlink() returns a reference, which the
+ * caller releases */
+static void
+test_view_accessible_link_hyperlink (void)
+{
+	EvDocument      *document;
+	EvDocumentModel *model;
+	GtkWidget       *window;
+	GtkWidget       *view;
+	AtkObject       *page;
+	gint             i, n_links = 0;
+
+	if (!gtk_init_check (NULL, NULL)) {
+		g_test_skip ("No display available");
+		return;
+	}
+#if !EV_TEST_HAVE_PDF
+	g_test_skip ("PDF backend not built");
+	return;
+#else
+	document = ev_test_load_document_or_fail ("test-more.pdf");
+	model = ev_document_model_new_with_document (document);
+	window = create_view_window (model, &view);
+	g_assert_true (wait_for_page_accessible (view));
+
+	page = atk_object_ref_accessible_child (gtk_widget_get_accessible (view), 0);
+	for (i = 0; i < atk_object_get_n_accessible_children (page); i++) {
+		AtkObject    *child = atk_object_ref_accessible_child (page, i);
+		AtkHyperlink *link;
+
+		if (ATK_IS_HYPERLINK_IMPL (child)) {
+			link = atk_hyperlink_impl_get_hyperlink (ATK_HYPERLINK_IMPL (child));
+			g_assert_true (atk_hyperlink_get_object (link, 0) == child);
+			g_object_unref (link);
+			n_links++;
+		}
+		g_object_unref (child);
+	}
+	g_assert_cmpint (n_links, >, 0);
+	g_object_unref (page);
+
+	gtk_widget_destroy (window);
+	process_events ();
+	g_object_unref (model);
+	g_object_unref (document);
+#endif
+}
+
 /* A screen reader can still ask the accessibles of a view about it after the
  * view is destroyed */
 static void
@@ -2833,6 +2881,8 @@ main (int argc, char *argv[])
 			 test_view_form_field_radio_again);
 	g_test_add_func ("/libview/view/form-field-radio-checked",
 			 test_view_form_field_radio_checked);
+	g_test_add_func ("/libview/view/accessible-link-hyperlink",
+			 test_view_accessible_link_hyperlink);
 	g_test_add_func ("/libview/view/accessible-dead-view",
 			 test_view_accessible_dead_view);
 	g_test_add_func ("/libview/view/link-preview-invalid-dest",
