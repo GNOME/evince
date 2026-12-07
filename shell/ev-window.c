@@ -163,6 +163,9 @@ typedef struct {
 	/* Progress Messages */
 	guint progress_idle;
 	GCancellable *progress_cancellable;
+	/* Set on dispose: the callbacks of file operations still running
+	 * hold a reference to the window, and must not use it then */
+	gboolean      closed;
 
 	/* Loading message */
 	guint loading_message_timeout;
@@ -402,6 +405,7 @@ static void     ev_window_cmd_toggle_edit_annots 	(GSimpleAction *action,
 static gchar *nautilus_sendto = NULL;
 
 G_DEFINE_TYPE_WITH_PRIVATE (EvWindow, ev_window, HDY_TYPE_APPLICATION_WINDOW)
+G_DEFINE_AUTOPTR_CLEANUP_FUNC (EvWindow, g_object_unref)
 
 static gboolean
 ev_window_is_recent_view (EvWindow *ev_window)
@@ -2189,12 +2193,16 @@ set_uri_mtime (GFile        *source,
 	       EvWindow     *ev_window)
 {
 	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
+	g_autoptr (EvWindow) window_ref = ev_window;
 	GFileInfo *info;
 	GError *error = NULL;
 
 	info = g_file_query_info_finish (source, async_result, &error);
 
-	if (error) {
+	if (priv->closed) {
+		g_clear_error (&error);
+		g_clear_object (&info);
+	} else if (error) {
 		priv->uri_mtime = 0;
 		g_error_free (error);
 	} else {
@@ -2217,11 +2225,16 @@ mount_volume_ready_cb (GFile        *source,
 		       GAsyncResult *async_result,
 		       EvWindow     *ev_window)
 {
+	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
+	g_autoptr (EvWindow) window_ref = ev_window;
 	GError *error = NULL;
 
 	g_file_mount_enclosing_volume_finish (source, async_result, &error);
 
-	if (error) {
+	if (priv->closed) {
+		g_clear_error (&error);
+		g_object_unref (source);
+	} else if (error) {
 		ev_window_load_remote_failed (ev_window, error);
 		g_object_unref (source);
 		g_error_free (error);
@@ -2238,7 +2251,14 @@ window_open_file_copy_ready_cb (GFile        *source,
 				EvWindow     *ev_window)
 {
 	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
+	g_autoptr (EvWindow) window_ref = ev_window;
 	GError *error = NULL;
+
+	if (priv->closed) {
+		g_file_copy_finish (source, async_result, NULL);
+		g_object_unref (source);
+		return;
+	}
 
 	ev_window_clear_progress_idle (ev_window);
 	ev_window_set_message_area (ev_window, NULL);
@@ -2251,7 +2271,7 @@ window_open_file_copy_ready_cb (GFile        *source,
 					 0, G_PRIORITY_DEFAULT,
 					 NULL,
 					 (GAsyncReadyCallback)set_uri_mtime,
-					 ev_window);
+					 g_object_ref (ev_window));
 		return;
 	}
 
@@ -2263,7 +2283,7 @@ window_open_file_copy_ready_cb (GFile        *source,
 					       G_MOUNT_MOUNT_NONE,
 					       operation, NULL,
 					       (GAsyncReadyCallback)mount_volume_ready_cb,
-					       ev_window);
+					       g_object_ref (ev_window));
 		g_object_unref (operation);
 	} else if (g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
 		ev_window_clear_load_job (ev_window);
@@ -2291,7 +2311,7 @@ window_open_file_copy_progress_cb (goffset   n_bytes,
 	gchar *status;
 	gdouble fraction;
 
-	if (!priv->message_area)
+	if (priv->closed || !priv->message_area)
 		return;
 
 	if (total_bytes <= 0)
@@ -2353,7 +2373,7 @@ ev_window_load_file_remote (EvWindow *ev_window,
 			   (GFileProgressCallback)window_open_file_copy_progress_cb,
 			   ev_window,
 			   (GAsyncReadyCallback)window_open_file_copy_ready_cb,
-			   ev_window);
+			   g_object_ref (ev_window));
 	g_object_unref (target_file);
 
 	ev_window_show_progress_message (ev_window, 1,
@@ -2394,13 +2414,17 @@ open_uri_check_local_cb (GObject      *object,
                          GAsyncResult *res,
                          gpointer      user_data)
 {
-	EvWindow *ev_window = user_data;
+	g_autoptr (EvWindow) ev_window = user_data;
 	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
 	GFile *source_file = G_FILE (object);
 	g_autoptr (GFileInputStream) source_stream = NULL;
 	GSeekable *seekable;
 
 	source_stream = g_file_read_finish (source_file, res, NULL);
+	if (priv->closed) {
+		g_object_unref (source_file);
+		return;
+	}
 	seekable = G_SEEKABLE (source_stream);
 
 	/* PDF backend needs support to seek pdf file from the end, i.e. G_SEEK_END support,
@@ -2496,7 +2520,7 @@ ev_window_open_uri (EvWindow       *ev_window,
 		 */
 		g_file_read_async (source_file,
 				   G_PRIORITY_DEFAULT, NULL,
-				   open_uri_check_local_cb, ev_window);
+				   open_uri_check_local_cb, g_object_ref (ev_window));
 	}
 }
 
@@ -2654,7 +2678,15 @@ reload_remote_copy_ready_cb (GFile        *remote,
 			     GAsyncResult *async_result,
 			     EvWindow     *ev_window)
 {
+	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
+	g_autoptr (EvWindow) window_ref = ev_window;
 	GError *error = NULL;
+
+	if (priv->closed) {
+		g_file_copy_finish (remote, async_result, NULL);
+		g_object_unref (remote);
+		return;
+	}
 
 	ev_window_clear_progress_idle (ev_window);
 
@@ -2680,7 +2712,7 @@ reload_remote_copy_progress_cb (goffset   n_bytes,
 	gchar *status;
 	gdouble fraction;
 
-	if (!priv->message_area)
+	if (priv->closed || !priv->message_area)
 		return;
 
 	if (total_bytes <= 0)
@@ -2704,12 +2736,20 @@ query_remote_uri_mtime_cb (GFile        *remote,
 			   EvWindow     *ev_window)
 {
 	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
+	g_autoptr (EvWindow) window_ref = ev_window;
 	GFileInfo *info;
 	gint64     mtime;
 	GError    *error = NULL;
 	g_autoptr(GDateTime) dt;
 
 	info = g_file_query_info_finish (remote, async_result, &error);
+	if (priv->closed) {
+		g_clear_error (&error);
+		g_clear_object (&info);
+		g_object_unref (remote);
+
+		return;
+	}
 	if (error) {
 		g_error_free (error);
 		g_object_unref (remote);
@@ -2745,7 +2785,7 @@ query_remote_uri_mtime_cb (GFile        *remote,
 				   (GFileProgressCallback)reload_remote_copy_progress_cb,
 				   ev_window,
 				   (GAsyncReadyCallback)reload_remote_copy_ready_cb,
-				   ev_window);
+				   g_object_ref (ev_window));
 		g_object_unref (target_file);
 		ev_window_show_progress_message (ev_window, 1,
 						 (GSourceFunc)show_reloading_progress);
@@ -2770,7 +2810,7 @@ ev_window_reload_remote (EvWindow *ev_window)
 				 0, G_PRIORITY_DEFAULT,
 				 NULL,
 				 (GAsyncReadyCallback)query_remote_uri_mtime_cb,
-				 ev_window);
+				 g_object_ref (ev_window));
 }
 
 static void
@@ -3019,18 +3059,22 @@ window_save_file_copy_ready_cb (GFile        *src,
 				GAsyncResult *async_result,
 				GFile        *dst)
 {
-	EvWindow *ev_window;
-	GError   *error = NULL;
+	EvWindow        *ev_window;
+	EvWindowPrivate *priv;
+	GError          *error = NULL;
 
 	ev_window = EV_WINDOW (g_object_get_data (G_OBJECT (dst), "ev-window"));
-	ev_window_clear_progress_idle (ev_window);
+	priv = GET_PRIVATE (ev_window);
+	if (!priv->closed)
+		ev_window_clear_progress_idle (ev_window);
 
 	if (g_file_copy_finish (src, async_result, &error)) {
 		ev_tmp_file_unlink (src);
 		return;
 	}
 
-	if (!g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
+	if (!g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED) &&
+	    !priv->closed) {
 		gchar *name;
 
 		name = g_file_get_basename (dst);
@@ -3056,7 +3100,7 @@ window_save_file_copy_progress_cb (goffset n_bytes,
 	ev_window = EV_WINDOW (g_object_get_data (G_OBJECT (dst), "ev-window"));
 	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
 
-	if (!priv->message_area)
+	if (priv->closed || !priv->message_area)
 		return;
 
 	if (total_bytes <= 0)
@@ -3099,7 +3143,9 @@ ev_window_save_remote (EvWindow  *ev_window,
 	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
 
 	ev_window_reset_progress_cancellable (ev_window);
-	g_object_set_data (G_OBJECT (dst), "ev-window", ev_window);
+	/* The upload goes on when the window is closed */
+	g_object_set_data_full (G_OBJECT (dst), "ev-window",
+				g_object_ref (ev_window), g_object_unref);
 	g_object_set_data (G_OBJECT (dst), "save-type", GINT_TO_POINTER (save_type));
 	g_file_copy_async (src, dst,
 			   G_FILE_COPY_OVERWRITE,
@@ -6144,6 +6190,8 @@ ev_window_dispose (GObject *object)
 	EvWindow *window = EV_WINDOW (object);
 	EvWindowPrivate *priv = GET_PRIVATE (window);
 	GObject *mpkeys = ev_application_get_media_keys (EV_APP);
+
+	priv->closed = TRUE;
 
 	if (mpkeys) {
 		g_signal_handlers_disconnect_by_func (mpkeys,
