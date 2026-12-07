@@ -8954,6 +8954,17 @@ ev_view_new (void)
 	return view;
 }
 
+/* The windows of the notes are created when drawing the page, which may
+ * happen before its annotations are loaded */
+static void
+page_cached_cb (EvPageCache *page_cache,
+		gint         page,
+		EvView      *view)
+{
+	if (page >= view->start_page && page <= view->end_page)
+		gtk_widget_queue_draw (GTK_WIDGET (view));
+}
+
 static void
 setup_caches (EvView *view)
 {
@@ -8969,6 +8980,9 @@ setup_caches (EvView *view)
 				 EV_PAGE_DATA_INCLUDE_TEXT |
 				 EV_PAGE_DATA_INCLUDE_TEXT_ATTRS |
 		                 EV_PAGE_DATA_INCLUDE_TEXT_LOG_ATTRS);
+
+	g_signal_connect_object (view->page_cache, "page-cached",
+				 G_CALLBACK (page_cached_cb), view, 0);
 
 	inverted_colors = ev_document_model_get_inverted_colors (view->model);
 	ev_pixbuf_cache_set_inverted_colors (view->pixbuf_cache, inverted_colors);
