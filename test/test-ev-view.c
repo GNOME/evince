@@ -2274,6 +2274,48 @@ test_view_annotation_popup_document_changed (void)
 	g_object_unref (document);
 }
 
+/* The previewer's style must apply to its view: like the main window, the
+ * view has the background of the window around the pages, not the theme's
+ * background for views */
+static void
+test_previewer_css (void)
+{
+	GtkCssProvider *provider;
+	GtkStyleContext *context;
+	GtkWidget *view;
+	GdkRGBA *color;
+	GdkRGBA window_color;
+	gchar *path;
+	GError *error = NULL;
+
+	if (!gtk_init_check (NULL, NULL)) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	path = g_test_build_filename (G_TEST_DIST, "..", "previewer",
+				      "evince-previewer.css", NULL);
+	provider = gtk_css_provider_new ();
+	gtk_css_provider_load_from_path (provider, path, &error);
+	g_assert_no_error (error);
+
+	view = g_object_ref_sink (ev_view_new ());
+	context = gtk_widget_get_style_context (view);
+	gtk_style_context_add_provider (context, GTK_STYLE_PROVIDER (provider),
+					GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+	g_assert_true (gtk_style_context_lookup_color (context, "theme_bg_color",
+						       &window_color));
+	gtk_style_context_get (context, gtk_style_context_get_state (context),
+			       GTK_STYLE_PROPERTY_BACKGROUND_COLOR, &color,
+			       NULL);
+	g_assert_true (gdk_rgba_equal (color, &window_color));
+
+	gdk_rgba_free (color);
+	g_object_unref (view);
+	g_object_unref (provider);
+	g_free (path);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -2347,6 +2389,7 @@ main (int argc, char *argv[])
 			 test_view_annotation_popup_visible);
 	g_test_add_func ("/libview/view/annotation-popup-document-changed",
 			 test_view_annotation_popup_document_changed);
+	g_test_add_func ("/libview/view/previewer-css", test_previewer_css);
 
 	result = g_test_run ();
 
