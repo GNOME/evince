@@ -353,6 +353,14 @@ static const Sample dvi_color_samples[] = {
 	{ 150, 250, WHITE },
 };
 
+/* Components out of range are clamped; hsb takes all three in 0..1 */
+static const Sample dvi_color_range_samples[] = {
+	{  50,  50, 0x00ffff },
+	{ 150,  50, 0xff0000 },
+	{  50, 250, 0xffff00 },
+	{ 150, 250, 0x000000 },
+};
+
 /* Color specials missing their components must not be read past their end */
 static void
 test_dvi_color_specials (void)
@@ -362,6 +370,17 @@ test_dvi_color_specials (void)
 
 	check_render (&dvi_color_test, 0, 0, 2.0,
 		      dvi_color_samples, G_N_ELEMENTS (dvi_color_samples));
+}
+
+static void
+test_dvi_color_range (void)
+{
+	if (skip_if_not_built (&dvi_color_test))
+		return;
+
+	check_render (&dvi_color_test, 1, 0, 2.0,
+		      dvi_color_range_samples,
+		      G_N_ELEMENTS (dvi_color_range_samples));
 }
 
 /* A comic book that is sniffed as an archive but cannot be opened */
@@ -421,6 +440,7 @@ main (int argc, char *argv[])
 	}
 
 	g_test_add_func ("/libdocument/dvi/color-specials", test_dvi_color_specials);
+	g_test_add_func ("/libdocument/dvi/color-range", test_dvi_color_range);
 	g_test_add_func ("/libdocument/comics/not-an-archive", test_comics_not_an_archive);
 
 	result = g_test_run ();

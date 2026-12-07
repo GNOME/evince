@@ -41,7 +41,11 @@ shapes.{pdf,ps,djvu,dvi,tiff,cbz,xps}
 color-specials.dvi
 	One page like shapes.dvi with four squares whose \special{color
 	push ...} lacks components: "rgb 0.5" (dark red), "rgb" (black),
-	"hsb" (black) and "cmyk" (white).
+	"hsb" (black) and "cmyk" (white). A second page with components
+	out of range, which are clamped, and hsb, which dvips passes to
+	PostScript's sethsbcolor (all in 0..1): "hsb 0.5 1 1" (cyan),
+	"rgb 2 -1 nan" (red), "cmyk -1 0 1 0" (yellow) and "hsb 1.5 2 -1"
+	(black).
 
 not-an-archive.cbr
 	"Rar!" followed by text: sniffed as a RAR archive, but libarchive
