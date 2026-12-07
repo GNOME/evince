@@ -1310,12 +1310,14 @@ test_view_caret_find (void)
 	ViewFixture f;
 	EvJob      *job;
 	AtkObject  *page;
+	gint        moved = 0;
 
 	if (!view_fixture_init (&f, "test-a11y.pdf"))
 		return;
 
 	ev_view_set_caret_navigation_enabled (EV_VIEW (f.view), TRUE);
 	process_events ();
+	g_signal_connect_swapped (f.view, "cursor-moved", G_CALLBACK (count_cb), &moved);
 
 	job = ev_job_find_new (f.document, 0, 3, "needle", FALSE);
 	ev_view_find_search_changed (EV_VIEW (f.view));
@@ -1330,6 +1332,9 @@ test_view_caret_find (void)
 	page = atk_object_ref_accessible_child (gtk_widget_get_accessible (f.view), 1);
 	g_assert_cmpint (atk_text_get_caret_offset (ATK_TEXT (page)), ==, 23);
 	g_object_unref (page);
+
+	/* Which the shell saves, and the accessible tells screen readers */
+	g_assert_cmpint (moved, ==, 1);
 
 	ev_view_find_cancel (EV_VIEW (f.view));
 	g_object_unref (job);
