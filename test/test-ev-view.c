@@ -1341,6 +1341,81 @@ test_view_caret_find (void)
 	view_fixture_clear (&f);
 }
 
+static gint
+caret_page (ViewFixture *f)
+{
+	AtkObject *view_accessible = gtk_widget_get_accessible (f->view);
+	gint       page;
+	gint       found = -1;
+
+	for (page = 0; page < atk_object_get_n_accessible_children (view_accessible); page++) {
+		AtkObject *accessible = atk_object_ref_accessible_child (view_accessible, page);
+
+		if (atk_text_get_caret_offset (ATK_TEXT (accessible)) >= 0) {
+			g_assert_cmpint (found, ==, -1);
+			found = page;
+		}
+		g_object_unref (accessible);
+	}
+
+	return found;
+}
+
+/* Issue #453: after going to another page, the caret stayed on the page it
+ * was, and moving it brought the view back there */
+static void
+test_view_caret_goto_page (void)
+{
+	ViewFixture   f;
+	EvLinkDest   *dest;
+	EvLinkAction *action;
+	EvLink       *link;
+	AtkObject    *page;
+	gint          moved = 0;
+
+	if (!view_fixture_init (&f, "test-a11y.pdf"))
+		return;
+
+	ev_view_set_caret_navigation_enabled (EV_VIEW (f.view), TRUE);
+	ev_view_set_caret_cursor_position (EV_VIEW (f.view), 0, 5);
+	process_events ();
+	g_assert_cmpint (caret_page (&f), ==, 0);
+	g_signal_connect_swapped (f.view, "cursor-moved", G_CALLBACK (count_cb), &moved);
+
+	/* As the thumbnails do */
+	ev_document_model_set_page (f.model, 2);
+	process_events ();
+	g_assert_cmpint (caret_page (&f), ==, 2);
+	page = atk_object_ref_accessible_child (gtk_widget_get_accessible (f.view), 2);
+	g_assert_cmpint (atk_text_get_caret_offset (ATK_TEXT (page)), ==, 0);
+	g_object_unref (page);
+	g_assert_cmpint (moved, ==, 1);
+
+	/* As "Go to page" does */
+	dest = ev_link_dest_new_page_label ("2");
+	action = ev_link_action_new_dest (dest);
+	link = ev_link_new (NULL, action);
+	ev_view_handle_link (EV_VIEW (f.view), link);
+	process_events ();
+	g_assert_cmpint (caret_page (&f), ==, 1);
+	g_object_unref (link);
+	g_object_unref (action);
+	g_object_unref (dest);
+
+	/* And a link to a position on a page */
+	dest = ev_link_dest_new_xyz (0, 10, 280, 1, TRUE, TRUE, FALSE);
+	action = ev_link_action_new_dest (dest);
+	link = ev_link_new (NULL, action);
+	ev_view_handle_link (EV_VIEW (f.view), link);
+	process_events ();
+	g_assert_cmpint (caret_page (&f), ==, 0);
+	g_object_unref (link);
+	g_object_unref (action);
+	g_object_unref (dest);
+
+	view_fixture_clear (&f);
+}
+
 static void
 test_view_misc (void)
 {
@@ -2598,6 +2673,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/view/caret-accessible-scrolls",
 			 test_view_caret_accessible_scrolls);
 	g_test_add_func ("/libview/view/caret-find", test_view_caret_find);
+	g_test_add_func ("/libview/view/caret-goto-page", test_view_caret_goto_page);
 	g_test_add_func ("/libview/view/misc", test_view_misc);
 	g_test_add_func ("/libview/view/dual-page-fit", test_view_dual_page_fit);
 	g_test_add_func ("/libview/view/home-end", test_view_home_end);
