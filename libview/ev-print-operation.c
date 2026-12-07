@@ -2253,6 +2253,7 @@ struct _EvPrintOperationPrint {
 	gint               n_pages_to_print;
 	gint               total;
 	EvJob             *job_print;
+	guint              draw_page_finish_idle_id;
 	gchar             *job_name;
 
         /* Page handling tab */
@@ -2446,6 +2447,7 @@ draw_page_finish_idle (EvPrintOperationPrint *print)
         if (ev_job_scheduler_get_running_thread_job () == print->job_print)
 		return G_SOURCE_CONTINUE;
 
+        print->draw_page_finish_idle_id = 0;
         gtk_print_operation_draw_page_finish (print->op);
 
 	return G_SOURCE_REMOVE;
@@ -2460,9 +2462,11 @@ print_job_cancelled (EvJobPrint            *job,
          * print operation. If the job is still
          * running, wait until it finishes.
          */
-        if (ev_job_scheduler_get_running_thread_job () == print->job_print)
-                g_idle_add ((GSourceFunc)draw_page_finish_idle, print);
-        else
+        if (ev_job_scheduler_get_running_thread_job () == print->job_print) {
+                if (print->draw_page_finish_idle_id == 0)
+                        print->draw_page_finish_idle_id =
+                                g_idle_add ((GSourceFunc)draw_page_finish_idle, print);
+        } else
                 gtk_print_operation_draw_page_finish (print->op);
 }
 
@@ -2743,6 +2747,8 @@ ev_print_operation_print_finalize (GObject *object)
 	EvPrintOperationPrint *print = EV_PRINT_OPERATION_PRINT (object);
 	GApplication *application;
 
+	if (print->draw_page_finish_idle_id > 0)
+		g_source_remove (print->draw_page_finish_idle_id);
 	g_clear_object (&print->op);
 	g_clear_pointer (&print->job_name, g_free);
 
