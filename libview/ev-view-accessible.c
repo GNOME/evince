@@ -231,11 +231,11 @@ static gboolean
 ev_view_accessible_idle_do_action (gpointer data)
 {
 	EvViewAccessiblePrivate* priv = EV_VIEW_ACCESSIBLE (data)->priv;
+	GtkWidget *widget = gtk_accessible_get_widget (GTK_ACCESSIBLE (data));
 
-	g_signal_emit_by_name (gtk_accessible_get_widget (GTK_ACCESSIBLE (data)),
-	                       "scroll",
-	                       priv->idle_scroll,
-	                       GTK_ORIENTATION_VERTICAL);
+	if (widget != NULL)
+		g_signal_emit_by_name (widget, "scroll", priv->idle_scroll,
+				       GTK_ORIENTATION_VERTICAL);
 	priv->action_idle_handler = 0;
 	return FALSE;
 }
@@ -380,7 +380,7 @@ page_changed_cb (EvDocumentModel  *model,
 	EvView *view;
 
 	view = EV_VIEW (gtk_accessible_get_widget (GTK_ACCESSIBLE (accessible)));
-	if (!ev_view_is_caret_navigation_enabled (view))
+	if (view != NULL && !ev_view_is_caret_navigation_enabled (view))
 		g_signal_emit_by_name (accessible, "page-changed", new_page + 1);
 #endif
 }
@@ -525,6 +525,8 @@ ev_view_accessible_get_relevant_page (EvViewAccessible *accessible)
 	g_return_val_if_fail (EV_IS_VIEW_ACCESSIBLE (accessible), -1);
 
 	view = EV_VIEW (gtk_accessible_get_widget (GTK_ACCESSIBLE (accessible)));
+	if (view == NULL)
+		return -1;
 
 	return get_relevant_page (view);
 }
@@ -542,6 +544,11 @@ _transform_doc_rect_to_atk_rect (EvViewAccessible *accessible,
 	gint x_widget, y_widget;
 
 	view = EV_VIEW (gtk_accessible_get_widget (GTK_ACCESSIBLE (accessible)));
+	if (view == NULL) {
+		atk_rect->x1 = atk_rect->y1 = atk_rect->x2 = atk_rect->y2 = 0;
+		return;
+	}
+
 	_ev_view_transform_doc_rect_to_view_rect (view, page, doc_rect, &view_rect);
 	view_rect.x -= view->scroll_x;
 	view_rect.y -= view->scroll_y;
@@ -577,7 +584,7 @@ ev_view_accessible_is_doc_rect_showing (EvViewAccessible *accessible,
 	gboolean hidden;
 
 	view = EV_VIEW (gtk_accessible_get_widget (GTK_ACCESSIBLE (accessible)));
-	if (page < view->start_page || page > view->end_page)
+	if (view == NULL || page < view->start_page || page > view->end_page)
 		return FALSE;
 
 	gtk_widget_get_allocation (GTK_WIDGET (view), &allocation);

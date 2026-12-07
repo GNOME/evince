@@ -111,7 +111,7 @@ ev_hyperlink_get_start_index (AtkHyperlink *atk_hyperlink)
 		return impl_priv->start_index;
 
 	view = ev_page_accessible_get_view (impl_priv->page);
-        if (!view->page_cache)
+        if (view == NULL || !view->page_cache)
                 return -1;
 
         ev_page_cache_get_text_layout (view->page_cache,
@@ -159,7 +159,7 @@ ev_hyperlink_get_end_index (AtkHyperlink *atk_hyperlink)
 		return -1;
 
 	view = ev_page_accessible_get_view (impl_priv->page);
-        if (!view->page_cache)
+        if (view == NULL || !view->page_cache)
                 return -1;
 
         ev_page_cache_get_text_layout (view->page_cache,
@@ -262,7 +262,7 @@ ev_link_accessible_ref_state_set (AtkObject *atk_object)
 		atk_state_set_remove_state (copy_set, ATK_STATE_SHOWING);
 
 	view = ev_page_accessible_get_view (self->priv->page);
-	if (!view->focused_element || view->focused_element->data != self->priv->link)
+	if (view == NULL || !view->focused_element || view->focused_element->data != self->priv->link)
 		atk_state_set_remove_state (copy_set, ATK_STATE_FOCUSED);
 
 	g_object_unref (state_set);
@@ -334,7 +334,7 @@ ev_link_accessible_action_do_action (AtkAction *atk_action,
 	EvView *view;
 
 	view = ev_page_accessible_get_view (priv->page);
-	if (!ev_link_get_action (priv->link))
+	if (view == NULL || !ev_link_get_action (priv->link))
 		return FALSE;
 
 	ev_view_handle_link (view, priv->link);
@@ -406,6 +406,9 @@ ev_link_accessible_grab_focus (AtkComponent *atk_component)
 
 	self = EV_LINK_ACCESSIBLE (atk_component);
 	view = ev_page_accessible_get_view (self->priv->page);
+	if (view == NULL)
+		return FALSE;
+
 	page = ev_page_accessible_get_page (self->priv->page);
 	link_mapping = ev_page_cache_get_link_mapping (view->page_cache, page);
 	mapping = ev_mapping_list_find (link_mapping, self->priv->link);

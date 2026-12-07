@@ -8074,7 +8074,11 @@ ev_view_dispose (GObject *object)
         gtk_scrollable_set_hadjustment (GTK_SCROLLABLE (view), NULL);
         gtk_scrollable_set_vadjustment (GTK_SCROLLABLE (view), NULL);
 
-	g_clear_object(&view->accessible);
+	/* GTK only unsets the widget of the accessibles it creates */
+	if (view->accessible) {
+		gtk_accessible_set_widget (GTK_ACCESSIBLE (view->accessible), NULL);
+		g_clear_object (&view->accessible);
+	}
 
 	G_OBJECT_CLASS (ev_view_parent_class)->dispose (object);
 }

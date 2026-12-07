@@ -109,7 +109,7 @@ ev_page_accessible_initialize_children (EvPageAccessible *self)
 		return;
 
 	view = ev_page_accessible_get_view (self);
-	if (!ev_page_cache_is_page_cached (view->page_cache, self->priv->page))
+	if (view == NULL || !ev_page_cache_is_page_cached (view->page_cache, self->priv->page))
 		return;
 
 	self->priv->children_initialized = TRUE;
@@ -247,12 +247,15 @@ ev_page_accessible_ref_relation_set (AtkObject *accessible)
 
 		next_page = atk_object_ref_accessible_child (ATK_OBJECT (self->priv->view_accessible),
 							     self->priv->page + 1);
-		accessible_array [0] = next_page;
-		relation = atk_relation_new (accessible_array, 1, ATK_RELATION_FLOWS_TO);
-		atk_relation_set_add (relation_set, relation);
+		/* NULL once the view is destroyed */
+		if (next_page != NULL) {
+			accessible_array [0] = next_page;
+			relation = atk_relation_new (accessible_array, 1, ATK_RELATION_FLOWS_TO);
+			atk_relation_set_add (relation_set, relation);
 
-		g_object_unref (relation);
-		g_object_unref (next_page);
+			g_object_unref (relation);
+			g_object_unref (next_page);
+		}
 	}
 
 	if (self->priv->page > 0 && !atk_relation_set_contains (relation_set, ATK_RELATION_FLOWS_FROM)) {
@@ -260,12 +263,15 @@ ev_page_accessible_ref_relation_set (AtkObject *accessible)
 
 		prev_page = atk_object_ref_accessible_child (ATK_OBJECT (self->priv->view_accessible),
 							     self->priv->page - 1);
-		accessible_array [0] = prev_page;
-		relation = atk_relation_new (accessible_array, 1, ATK_RELATION_FLOWS_FROM);
-		atk_relation_set_add (relation_set, relation);
+		/* NULL once the view is destroyed */
+		if (prev_page != NULL) {
+			accessible_array [0] = prev_page;
+			relation = atk_relation_new (accessible_array, 1, ATK_RELATION_FLOWS_FROM);
+			atk_relation_set_add (relation_set, relation);
 
-		g_object_unref (relation);
-		g_object_unref (prev_page);
+			g_object_unref (relation);
+			g_object_unref (prev_page);
+		}
 	}
 
 	return relation_set;
@@ -290,6 +296,10 @@ ev_page_accessible_ref_state_set (AtkObject *accessible)
 
 	state_set = ATK_OBJECT_CLASS (ev_page_accessible_parent_class)->ref_state_set (accessible);
 	atk_state_set_clear_states (state_set);
+	if (view == NULL) {
+		atk_state_set_add_state (state_set, ATK_STATE_DEFUNCT);
+		return state_set;
+	}
 
 	view_accessible_state_set = atk_object_ref_state_set (ATK_OBJECT (self->priv->view_accessible));
 	copy_set = atk_state_set_or_sets (state_set, view_accessible_state_set);
@@ -482,7 +492,7 @@ ev_page_accessible_get_substring (AtkText *text,
 	gchar *substring, *normalized;
 	const gchar* page_text;
 
-	if (!view->page_cache)
+	if (view == NULL || !view->page_cache)
 		return NULL;
 
 	page_text = ev_page_cache_get_text (view->page_cache, self->priv->page);
@@ -536,7 +546,7 @@ ev_page_accessible_get_range_for_boundary (AtkText          *text,
 	PangoLogAttr *log_attrs = NULL;
 	gulong n_attrs;
 
-	if (!view->page_cache)
+	if (view == NULL || !view->page_cache)
 		return;
 
 	ev_page_cache_get_text_log_attrs (view->page_cache, self->priv->page, &log_attrs, &n_attrs);
@@ -612,7 +622,7 @@ ev_page_accessible_get_caret_offset (AtkText *text)
 	EvPageAccessible *self = EV_PAGE_ACCESSIBLE (text);
 	EvView *view = ev_page_accessible_get_view (self);
 
-	if (self->priv->page == view->cursor_page && view->caret_enabled)
+	if (view != NULL && self->priv->page == view->cursor_page && view->caret_enabled)
 		return view->cursor_offset;
 
 	return -1;
@@ -623,6 +633,9 @@ ev_page_accessible_set_caret_offset (AtkText *text, gint offset)
 {
 	EvPageAccessible *self = EV_PAGE_ACCESSIBLE (text);
 	EvView *view = ev_page_accessible_get_view (self);
+
+	if (view == NULL)
+		return FALSE;
 
 	ev_view_set_caret_cursor_position (view,
 					   self->priv->page,
@@ -638,6 +651,9 @@ ev_page_accessible_get_character_count (AtkText *text)
 	EvPageAccessible *self = EV_PAGE_ACCESSIBLE (text);
 	EvView *view = ev_page_accessible_get_view (self);
 	const gchar *page_text;
+
+	if (view == NULL)
+		return 0;
 
 	page_text = ev_page_cache_get_text (view->page_cache, self->priv->page);
 	if (!page_text)
@@ -690,7 +706,7 @@ ev_page_accessible_get_n_selections (AtkText *text)
 	gint n_selections = 0;
 	GList *l;
 
-	if (!EV_IS_SELECTION (view->document) || !view->selection_info.selections)
+	if (view == NULL || !EV_IS_SELECTION (view->document) || !view->selection_info.selections)
 		return 0;
 
 	for (l = view->selection_info.selections; l != NULL; l = l->next) {
@@ -721,7 +737,7 @@ ev_page_accessible_get_selection (AtkText *text,
 	*start_pos = -1;
 	*end_pos = -1;
 
-	if (selection_num != 0)
+	if (view == NULL || selection_num != 0)
 		return NULL;
 
 	if (!EV_IS_SELECTION (view->document) || !view->selection_info.selections)
@@ -868,7 +884,7 @@ ev_page_accessible_get_run_attributes (AtkText *text,
 	if (offset < 0)
 		return NULL;
 
-	if (!view->page_cache)
+	if (view == NULL || !view->page_cache)
 		return NULL;
 
 	page_text = ev_page_cache_get_text (view->page_cache, self->priv->page);
@@ -907,7 +923,7 @@ ev_page_accessible_get_character_extents (AtkText      *text,
 	gint x_widget, y_widget;
 	GdkRectangle view_rect;
 
-	if (!view->page_cache)
+	if (view == NULL || !view->page_cache)
 		return;
 
 	ev_page_cache_get_text_layout (view->page_cache, self->priv->page, &areas, &n_areas);
@@ -958,7 +974,7 @@ ev_page_accessible_get_offset_at_point (AtkText      *text,
 	GtkBorder border;
 	GdkRectangle page_area;
 
-	if (!view->page_cache)
+	if (view == NULL || !view->page_cache)
 		return -1;
 
 	ev_page_cache_get_text_layout (view->page_cache, self->priv->page, &areas, &n_areas);
@@ -1003,7 +1019,7 @@ ev_page_accessible_remove_selection (AtkText *text,
 	EvPageAccessible *self = EV_PAGE_ACCESSIBLE (text);
 	EvView *view = ev_page_accessible_get_view (self);
 
-	if (ev_view_get_has_selection (view)) {
+	if (view != NULL && ev_view_get_has_selection (view)) {
 		_ev_view_clear_selection (view);
 		return TRUE;
 	}
@@ -1023,6 +1039,9 @@ ev_page_accessible_set_selection (AtkText *text,
 	guint n_areas = 0;
 	GdkRectangle start_rect, end_rect;
 	GdkPoint start_point, end_point;
+
+	if (view == NULL)
+		return FALSE;
 
 	ev_page_cache_get_text_layout (view->page_cache, self->priv->page, &areas, &n_areas);
 	if (start_pos < 0 || end_pos >= n_areas)
@@ -1063,7 +1082,7 @@ ev_page_accessible_scroll_substring_to (AtkText       *text,
 	EvRectangle *areas = NULL;
 	guint n_areas = 0;
 
-	if (end_pos < start_pos)
+	if (view == NULL || end_pos < start_pos)
 		return FALSE;
 
 	ev_page_cache_get_text_layout (view->page_cache, self->priv->page, &areas, &n_areas);
@@ -1133,7 +1152,7 @@ ev_page_accessible_scroll_substring_to_point (AtkText      *text,
 	GdkRectangle page_area;
 	gdouble doc_x, doc_y;
 
-	if (end_pos < start_pos)
+	if (view == NULL || end_pos < start_pos)
 		return FALSE;
 
 	ev_page_cache_get_text_layout (view->page_cache, self->priv->page, &areas, &n_areas);
@@ -1235,7 +1254,7 @@ ev_page_accessible_get_link (AtkHypertext *hypertext,
 	EvPageAccessible *self = EV_PAGE_ACCESSIBLE (hypertext);
 	EvView *view = ev_page_accessible_get_view (self);
 
-	if (link_index < 0)
+	if (view == NULL || link_index < 0)
 		return NULL;
 
 	if (!EV_IS_DOCUMENT_LINKS (view->document))
@@ -1271,7 +1290,7 @@ ev_page_accessible_get_n_links (AtkHypertext *hypertext)
 	EvPageAccessible *self = EV_PAGE_ACCESSIBLE (hypertext);
 	EvView *view = ev_page_accessible_get_view (self);
 
-	if (!EV_IS_DOCUMENT_LINKS (view->document))
+	if (view == NULL || !EV_IS_DOCUMENT_LINKS (view->document))
 		return 0;
 
 	link_mapping = ev_page_cache_get_link_mapping (view->page_cache,
@@ -1326,6 +1345,9 @@ ev_page_accessible_get_extents (AtkComponent *atk_component,
 
 	self = EV_PAGE_ACCESSIBLE (atk_component);
 	view = ev_page_accessible_get_view (self);
+	if (view == NULL)
+		return;
+
 	ev_view_get_page_extents (view, self->priv->page, &page_area, &border);
 
 	doc_rect.x1 = page_area.x;

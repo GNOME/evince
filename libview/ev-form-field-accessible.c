@@ -73,6 +73,9 @@ ev_form_field_accessible_grab_focus (AtkComponent *atk_component)
 
 	self = EV_FORM_FIELD_ACCESSIBLE (atk_component);
 	view = ev_page_accessible_get_view (self->priv->page);
+	if (view == NULL)
+		return FALSE;
+
 	_ev_view_focus_form_field (view, self->priv->form_field);
 
 	return TRUE;
@@ -105,7 +108,7 @@ get_indices_in_parent (AtkObject *atk_object,
 	}
 
 	view = ev_page_accessible_get_view (priv->page);
-	if (!view->page_cache)
+	if (view == NULL || !view->page_cache)
 		return FALSE;
 
 	ev_page_cache_get_text_layout (view->page_cache,
