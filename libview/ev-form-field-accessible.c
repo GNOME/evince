@@ -330,12 +330,9 @@ ev_form_field_accessible_update_state (EvFormFieldAccessible *accessible)
 	}
 
 	g_object_unref (accessible->priv->saved_states);
+	accessible->priv->saved_states = states;
 
-	atk_state_set_clear_states (changed_states);
-	accessible->priv->saved_states = atk_state_set_or_sets (changed_states, states);
-
-	g_object_unref (changed_states);
-	g_object_unref (states);
+	g_clear_object (&changed_states);
 }
 
 static void
