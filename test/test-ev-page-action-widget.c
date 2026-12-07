@@ -115,6 +115,47 @@ test_page_label_with_outline (void)
 	g_object_unref (document);
 }
 
+/* Each focus out adds an idle: destroying the widget must remove them all */
+static void
+test_focus_out_then_destroy (void)
+{
+	EvDocument *document;
+	EvDocumentModel *model;
+	GtkWidget *action_widget;
+	GdkEvent *event;
+	gboolean handled;
+	gint i;
+
+	if (!gtk_init_check (NULL, NULL)) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+#if EV_TEST_HAVE_PDF
+	document = ev_test_load_document_or_fail ("test-labels-outline.pdf");
+#else
+	g_test_skip ("PDF backend not built");
+	return;
+#endif
+	model = ev_document_model_new_with_document (document);
+	action_widget = g_object_ref_sink (g_object_new (EV_TYPE_PAGE_ACTION_WIDGET, NULL));
+	ev_page_action_widget_set_model (EV_PAGE_ACTION_WIDGET (action_widget), model);
+
+	event = gdk_event_new (GDK_FOCUS_CHANGE);
+	for (i = 0; i < 2; i++)
+		g_signal_emit_by_name (get_entry (action_widget),
+				       "focus-out-event", event, &handled);
+	gdk_event_free (event);
+
+	gtk_widget_destroy (action_widget);
+	g_object_unref (action_widget);
+
+	while (g_main_context_iteration (NULL, FALSE));
+
+	g_object_unref (model);
+	g_object_unref (document);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -127,6 +168,8 @@ main (int argc, char *argv[])
 
 	g_test_add_func ("/libmisc/page-action-widget/page-label-with-outline",
 			 test_page_label_with_outline);
+	g_test_add_func ("/libmisc/page-action-widget/focus-out-then-destroy",
+			 test_focus_out_then_destroy);
 
 	result = g_test_run ();
 
