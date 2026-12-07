@@ -1249,6 +1249,59 @@ test_view_caret (void)
 	view_fixture_clear (&f);
 }
 
+static gboolean
+page_is_in_view (ViewFixture *f,
+		 gint         page)
+{
+	GtkAdjustment *vadjustment;
+	GdkRectangle   area;
+	GtkBorder      border;
+	gdouble        value;
+
+	vadjustment = gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (f->view));
+	value = gtk_adjustment_get_value (vadjustment);
+	g_assert_true (ev_view_get_page_extents (EV_VIEW (f->view), page, &area, &border));
+
+	return area.y < value + gtk_adjustment_get_page_size (vadjustment) &&
+		area.y + area.height > value;
+}
+
+/* Issue #1675: a screen reader moves the caret while it reads, but the
+ * view stayed where it was */
+static void
+test_view_caret_accessible_scrolls (void)
+{
+	ViewFixture f;
+	AtkObject  *page;
+
+	if (!view_fixture_init (&f, "test-a11y.pdf"))
+		return;
+
+	ev_view_set_caret_navigation_enabled (EV_VIEW (f.view), TRUE);
+	process_events ();
+	g_assert_true (page_is_in_view (&f, 0));
+	g_assert_false (page_is_in_view (&f, 2));
+
+	page = atk_object_ref_accessible_child (gtk_widget_get_accessible (f.view), 2);
+	g_assert_true (atk_text_set_caret_offset (ATK_TEXT (page), 25));
+	process_events ();
+	g_assert_cmpint (atk_text_get_caret_offset (ATK_TEXT (page)), ==, 25);
+	g_assert_true (page_is_in_view (&f, 2));
+	g_object_unref (page);
+
+	/* Also when the view shows one page at a time */
+	ev_document_model_set_continuous (f.model, FALSE);
+	ev_document_model_set_page (f.model, 0);
+	process_events ();
+	page = atk_object_ref_accessible_child (gtk_widget_get_accessible (f.view), 1);
+	g_assert_true (atk_text_set_caret_offset (ATK_TEXT (page), 25));
+	process_events ();
+	g_assert_cmpint (ev_document_model_get_page (f.model), ==, 1);
+	g_object_unref (page);
+
+	view_fixture_clear (&f);
+}
+
 static void
 test_view_misc (void)
 {
@@ -2503,6 +2556,8 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/view/layers-link", test_view_layers_link);
 	g_test_add_func ("/libview/view/find", test_view_find);
 	g_test_add_func ("/libview/view/caret", test_view_caret);
+	g_test_add_func ("/libview/view/caret-accessible-scrolls",
+			 test_view_caret_accessible_scrolls);
 	g_test_add_func ("/libview/view/misc", test_view_misc);
 	g_test_add_func ("/libview/view/dual-page-fit", test_view_dual_page_fit);
 	g_test_add_func ("/libview/view/home-end", test_view_home_end);
