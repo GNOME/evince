@@ -106,6 +106,37 @@ if enable_pdf
   )
 endif
 
+# The media player is not exported by libevview either
+if enable_multimedia
+  test_ev_media_player = executable(
+    'test-ev-media-player',
+    'test-ev-media-player.c',
+    objects: libevview.extract_all_objects(recursive: false),
+    include_directories: [top_inc, libview_inc],
+    dependencies: [
+      libevtest_dep,
+      libevview_dep.partial_dependency(includes: true, sources: true),
+      gspell_dep,
+      gstreamer_base_dep,
+      gstreamer_dep,
+      gstreamer_video_dep,
+      gtk_unix_print_dep,
+      gthread_dep,
+      m_dep,
+    ],
+    c_args: ['-DEVINCE_COMPILATION'],
+  )
+
+  test(
+    'test-ev-media-player',
+    test_ev_media_player,
+    env: test_env,
+    protocol: 'tap',
+    args: ['--tap'],
+    suite: 'libview',
+  )
+endif
+
 foreach name: ['test-ev-view', 'test-ev-jobs']
   exe = executable(
     name,
