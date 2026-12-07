@@ -288,8 +288,9 @@ focus_out_cb (EvPageActionWidget *action_widget)
                                                 ev_document_model_get_page (action_widget->doc_model));
         g_object_set (action_widget->entry, "xalign", 1.0, NULL);
         ev_page_action_widget_update_max_width (action_widget);
-        action_widget->idle_completion_id =
-		g_idle_add ((GSourceFunc)disable_completion_search, action_widget);
+        if (action_widget->idle_completion_id == 0)
+                action_widget->idle_completion_id =
+                        g_idle_add ((GSourceFunc)disable_completion_search, action_widget);
 
         return GDK_EVENT_PROPAGATE;
 }
