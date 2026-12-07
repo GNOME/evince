@@ -8752,6 +8752,9 @@ ev_view_set_model (EvView          *view,
 	g_signal_connect (priv->model, "page-changed",
 			  G_CALLBACK (ev_view_page_changed_cb),
 			  view);
+
+	/* The scale limits were set before connecting to their changes */
+	update_can_zoom (view);
 #if 0
 	if (priv->accessible)
 		ev_view_accessible_set_model (EV_VIEW_ACCESSIBLE (priv->accessible),

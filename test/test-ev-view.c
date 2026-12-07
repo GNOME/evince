@@ -993,6 +993,39 @@ test_view_zoom (void)
 	view_fixture_clear (&f);
 }
 
+/* A model that already has a document gives the view its scale limits
+ * when it is set, and the view must know it can zoom even if the scale
+ * never changes afterwards */
+static void
+test_view_can_zoom_after_set_model (void)
+{
+	EvDocument *document;
+	EvDocumentModel *model;
+	GtkWidget *view;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	document = load_shapes_or_skip ();
+	if (!document)
+		return;
+
+	model = ev_document_model_new_with_document (document);
+	ev_document_model_set_sizing_mode (model, EV_SIZING_FREE);
+	view = GTK_WIDGET (g_object_ref_sink (ev_view_new ()));
+	ev_view_set_model (EV_VIEW (view), model);
+
+	g_assert_true (ev_view_can_zoom_in (EV_VIEW (view)));
+	g_assert_true (ev_view_can_zoom_out (EV_VIEW (view)));
+
+	g_object_unref (view);
+	process_events ();
+	g_object_unref (model);
+	g_object_unref (document);
+}
+
 static void
 test_view_sizing (void)
 {
@@ -2237,6 +2270,8 @@ main (int argc, char *argv[])
 			 test_scheduler_wait_cancelled_job);
 	g_test_add_func ("/libview/view/navigation", test_view_navigation);
 	g_test_add_func ("/libview/view/zoom", test_view_zoom);
+	g_test_add_func ("/libview/view/can-zoom-after-set-model",
+			 test_view_can_zoom_after_set_model);
 	g_test_add_func ("/libview/view/sizing", test_view_sizing);
 	g_test_add_func ("/libview/view/selection", test_view_selection);
 	g_test_add_func ("/libview/view/links", test_view_links);
