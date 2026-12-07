@@ -357,3 +357,4 @@ void _ev_view_focus_form_field    (EvView      *view,
 
 void _ev_view_ensure_rectangle_is_visible (EvView       *view,
 					   GdkRectangle *rect);
+void _ev_view_scroll_to_caret (EvView *view);

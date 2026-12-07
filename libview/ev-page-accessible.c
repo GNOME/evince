@@ -627,6 +627,7 @@ ev_page_accessible_set_caret_offset (AtkText *text, gint offset)
 	ev_view_set_caret_cursor_position (view,
 					   self->priv->page,
 					   offset);
+	_ev_view_scroll_to_caret (view);
 
 	return TRUE;
 }

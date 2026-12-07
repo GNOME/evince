@@ -4426,6 +4426,22 @@ ev_view_set_caret_cursor_position (EvView *view,
 			gtk_widget_queue_draw (GTK_WIDGET (view));
 	}
 }
+/* Show the caret, as moving it with the keyboard does */
+void
+_ev_view_scroll_to_caret (EvView *view)
+{
+	GdkRectangle rect;
+
+	if (!get_caret_cursor_area (view, view->cursor_page, view->cursor_offset, &rect))
+		return;
+
+	rect.x += view->scroll_x;
+	rect.y += view->scroll_y;
+
+	ev_document_model_set_page (view->model, view->cursor_page);
+	_ev_view_ensure_rectangle_is_visible (view, &rect);
+}
+
 /*** GtkWidget implementation ***/
 
 static void
