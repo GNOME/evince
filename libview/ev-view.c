@@ -2599,30 +2599,8 @@ ev_view_form_field_button_toggle (EvView      *view,
 		return;
 
 	region = ev_view_form_field_get_region (view, field);
-
-	/* For radio buttons and checkbox buttons that are in a set
-	 * we need to update also the region for the current selected item
-	 */
 	forms_mapping = ev_page_cache_get_form_field_mapping (view->page_cache,
 							      field->page->index);
-
-	for (l = ev_mapping_list_get_list (forms_mapping); l; l = g_list_next (l)) {
-		EvFormField *button = ((EvMapping *)(l->data))->data;
-		cairo_region_t *button_region;
-
-		if (button->id == field->id)
-			continue;
-
-		/* FIXME: only buttons in the same group should be updated */
-		if (!EV_IS_FORM_FIELD_BUTTON (button) ||
-		    EV_FORM_FIELD_BUTTON (button)->type != field_button->type ||
-		    EV_FORM_FIELD_BUTTON (button)->state != TRUE)
-			continue;
-
-		button_region = ev_view_form_field_get_region (view, button);
-		cairo_region_union (region, button_region);
-		cairo_region_destroy (button_region);
-	}
 
 	/* Update state */
 	ev_document_forms_form_field_button_set_state (EV_DOCUMENT_FORMS (view->document),
@@ -2634,6 +2612,37 @@ ev_view_form_field_button_toggle (EvView      *view,
 		ev_view_accessible_update_element_state (EV_VIEW_ACCESSIBLE (view->accessible),
 							 ev_mapping_list_find (forms_mapping, field),
 							 field->page->index);
+
+	/* For radio buttons and checkbox buttons that are in a set, the
+	 * document also changed the state of the others
+	 */
+	for (l = ev_mapping_list_get_list (forms_mapping); l; l = g_list_next (l)) {
+		EvMapping *mapping = l->data;
+		EvFormField *button = mapping->data;
+		cairo_region_t *button_region;
+		gboolean button_state;
+
+		if (button->id == field->id ||
+		    !EV_IS_FORM_FIELD_BUTTON (button) ||
+		    EV_FORM_FIELD_BUTTON (button)->type != field_button->type)
+			continue;
+
+		button_state = ev_document_forms_form_field_button_get_state (EV_DOCUMENT_FORMS (view->document),
+									      button);
+		if (button_state == EV_FORM_FIELD_BUTTON (button)->state)
+			continue;
+
+		EV_FORM_FIELD_BUTTON (button)->state = button_state;
+
+		button_region = ev_view_form_field_get_region (view, button);
+		cairo_region_union (region, button_region);
+		cairo_region_destroy (button_region);
+
+		if (view->accessible)
+			ev_view_accessible_update_element_state (EV_VIEW_ACCESSIBLE (view->accessible),
+								 mapping,
+								 field->page->index);
+	}
 
 	ev_view_reload_page (view, field->page->index, region);
 	cairo_region_destroy (region);
