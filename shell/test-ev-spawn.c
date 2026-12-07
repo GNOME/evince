@@ -78,36 +78,27 @@ child_pid_cb (GDesktopAppInfo *appinfo,
 	*(GPid *) user_data = pid;
 }
 
-/* Launches the script the way ev_spawn() launches evince, and returns the
- * arguments it received. GLib passes the local file URI as a path.
- */
+/* Launches the command line and returns the arguments the script received */
 static gchar **
-launch_with_find (Fixture     *fixture,
-		  const gchar *value)
+launch (Fixture     *fixture,
+	const gchar *cmdline,
+	GList       *uris)
 {
 	GError    *error = NULL;
 	GAppInfo  *app;
-	GList      uris = { fixture->uri, NULL, NULL };
 	GPid       pid = 0;
-	gchar     *script, *quoted, *cmdline, *out, *contents;
+	gchar     *out, *contents;
 	gsize      length;
 	GPtrArray *args;
 	gsize      i;
 
-	script = ev_spawn_quote_argument (fixture->script);
-	quoted = ev_spawn_quote_argument (value);
-	cmdline = g_strdup_printf ("%s --find=%s", script, quoted);
-	g_free (script);
-	g_free (quoted);
-
 	app = g_app_info_create_from_commandline (cmdline, NULL,
-						  G_APP_INFO_CREATE_SUPPORTS_URIS,
+						  uris ? G_APP_INFO_CREATE_SUPPORTS_URIS : 0,
 						  &error);
 	g_assert_no_error (error);
-	g_free (cmdline);
 
 	g_desktop_app_info_launch_uris_as_manager (G_DESKTOP_APP_INFO (app),
-						   &uris, NULL,
+						   uris, NULL,
 						   G_SPAWN_DO_NOT_REAP_CHILD,
 						   NULL, NULL,
 						   child_pid_cb, &pid,
@@ -130,6 +121,29 @@ launch_with_find (Fixture     *fixture,
 	g_free (contents);
 
 	return (gchar **) g_ptr_array_free (args, FALSE);
+}
+
+/* Launches the script the way ev_spawn() launches evince, and returns the
+ * arguments it received. GLib passes the local file URI as a path.
+ */
+static gchar **
+launch_with_find (Fixture     *fixture,
+		  const gchar *value)
+{
+	GList   uris = { fixture->uri, NULL, NULL };
+	gchar  *script, *quoted, *cmdline;
+	gchar **args;
+
+	script = ev_spawn_quote_argument (fixture->script);
+	quoted = ev_spawn_quote_argument (value);
+	cmdline = g_strdup_printf ("%s --find=%s", script, quoted);
+	g_free (script);
+	g_free (quoted);
+
+	args = launch (fixture, cmdline, &uris);
+	g_free (cmdline);
+
+	return args;
 }
 
 static const gchar *find_values[] = {
@@ -165,6 +179,37 @@ test_spawn_find_string (Fixture       *fixture,
 	}
 }
 
+/* evince --preview runs evince-previewer with the same print settings and
+ * file */
+static void
+test_spawn_previewer (Fixture       *fixture,
+		      gconstpointer  data)
+{
+	gsize i;
+
+	for (i = 0; i < G_N_ELEMENTS (find_values); i++) {
+		gchar **args;
+		gchar  *script, *file, *cmdline;
+
+		script = ev_spawn_quote_argument (fixture->script);
+		file = g_strconcat (find_values[i], ".pdf", NULL);
+		cmdline = ev_previewer_command_line (script, find_values[i],
+						     TRUE, file);
+		args = launch (fixture, cmdline, NULL);
+
+		g_assert_cmpuint (g_strv_length (args), ==, 4);
+		g_assert_cmpstr (args[0], ==, "--print-settings");
+		g_assert_cmpstr (args[1], ==, find_values[i]);
+		g_assert_cmpstr (args[2], ==, "--unlink-tempfile");
+		g_assert_cmpstr (args[3], ==, file);
+
+		g_strfreev (args);
+		g_free (cmdline);
+		g_free (file);
+		g_free (script);
+	}
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -172,6 +217,8 @@ main (int argc, char *argv[])
 
 	g_test_add ("/shell/spawn/find-string", Fixture, NULL,
 		    fixture_setup, test_spawn_find_string, fixture_teardown);
+	g_test_add ("/shell/spawn/previewer", Fixture, NULL,
+		    fixture_setup, test_spawn_previewer, fixture_teardown);
 
 	return g_test_run ();
 }
