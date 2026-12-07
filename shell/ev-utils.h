@@ -37,5 +37,9 @@ void           		file_chooser_dialog_add_writable_pixbuf_formats (GtkFileChooser
 GdkPixbufFormat* 	get_gdk_pixbuf_format_by_extension (const gchar *uri);
 gchar*                  ev_str_replace (const char *str, const char *substr, const char *repl);
 gchar*                  ev_spawn_quote_argument (const gchar *arg);
+gchar*                  ev_previewer_command_line (const gchar *program,
+						   const gchar *print_settings,
+						   gboolean     unlink_temp_file,
+						   const gchar *file);
 
 G_END_DECLS

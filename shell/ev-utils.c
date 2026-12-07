@@ -376,3 +376,35 @@ ev_spawn_quote_argument (const gchar *arg)
 
 	return escaped;
 }
+
+gchar *
+ev_previewer_command_line (const gchar *program,
+			   const gchar *print_settings,
+			   gboolean     unlink_temp_file,
+			   const gchar *file)
+{
+	GString *cmd_str;
+
+	cmd_str = g_string_new (program);
+
+	if (print_settings) {
+		gchar *quoted;
+
+		quoted = g_shell_quote (print_settings);
+		g_string_append_printf (cmd_str, " --print-settings %s", quoted);
+		g_free (quoted);
+	}
+
+	if (unlink_temp_file)
+		g_string_append (cmd_str, " --unlink-tempfile");
+
+	if (file) {
+		gchar *quoted;
+
+		quoted = g_shell_quote (file);
+		g_string_append_printf (cmd_str, " %s", quoted);
+		g_free (quoted);
+	}
+
+	return g_string_free (cmd_str, FALSE);
+}

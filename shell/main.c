@@ -31,6 +31,7 @@
 #include "ev-init.h"
 #include "ev-file-helpers.h"
 #include "ev-stock-icons.h"
+#include "ev-utils.h"
 #include "ev-metadata.h"
 
 #ifdef G_OS_WIN32
@@ -87,7 +88,6 @@ static const GOptionEntry goption_options[] =
 static gboolean
 launch_previewer (void)
 {
-	GString *cmd_str;
 	gchar   *cmd;
 	gboolean retval = FALSE;
 	GError  *error = NULL;
@@ -96,28 +96,10 @@ launch_previewer (void)
 	 * not supported by the previewer and taking only
 	 * the first path given
 	 */
-	cmd_str = g_string_new ("evince-previewer");
-
-	if (print_settings) {
-		gchar *quoted;
-
-		quoted = g_shell_quote (print_settings);
-		g_string_append_printf (cmd_str, " --print-settings %s", quoted);
-		g_free (quoted);
-	}
-
-	if (unlink_temp_file)
-		g_string_append (cmd_str, " --unlink-tempfile");
-
-	if (file_arguments) {
-		gchar *quoted;
-
-		quoted = g_shell_quote (file_arguments[0]);
-		g_string_append_printf (cmd_str, " %s", quoted);
-		g_free (quoted);
-	}
-
-	cmd = g_string_free (cmd_str, FALSE);
+	cmd = ev_previewer_command_line ("evince-previewer",
+					 print_settings,
+					 unlink_temp_file,
+					 file_arguments ? file_arguments[0] : NULL);
 
 	if (!error) {
 		GAppInfo *app;
