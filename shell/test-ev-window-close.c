@@ -1,0 +1,121 @@
+/*
+ * Copyright (C) 2026 Germán Poo-Caamaño <gpoo@gnome.org>
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2, or (at your option)
+ * any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
+ */
+
+#include <config.h>
+
+#include <gtk/gtk.h>
+
+#include "ev-application.h"
+#include "ev-init.h"
+#include "ev-window.h"
+
+static gboolean
+timeout_cb (gpointer user_data)
+{
+	*(gboolean *) user_data = TRUE;
+
+	return G_SOURCE_REMOVE;
+}
+
+static void
+run_main_loop (guint ms)
+{
+	gboolean timed_out = FALSE;
+
+	g_timeout_add (ms, timeout_cb, &timed_out);
+	while (!timed_out)
+		g_main_context_iteration (NULL, TRUE);
+}
+
+/* The window starts reading or copying the file in the background; it was
+ * freed under those operations when closed before they finished */
+static void
+test_window_close_while_loading (gconstpointer data)
+{
+	const gchar *uri = data;
+	GtkWidget   *window;
+
+	/* GIO's resources have no edit name, which the window asks for */
+	if (g_str_has_prefix (uri, "resource:")) {
+		g_test_expect_message ("GLib-GIO", G_LOG_LEVEL_CRITICAL,
+				       "*standard::edit-name*");
+		g_test_expect_message ("GLib-GIO", G_LOG_LEVEL_CRITICAL,
+				       "*g_file_info_get_edit_name*");
+	}
+
+	window = ev_window_new ();
+	ev_window_open_uri (EV_WINDOW (window), uri, NULL,
+			    EV_WINDOW_MODE_NORMAL, NULL);
+	gtk_widget_destroy (window);
+
+	run_main_loop (1000);
+	g_test_assert_expected_messages ();
+}
+
+int
+main (int argc, char *argv[])
+{
+	EvApplication *application;
+	GtkWidget     *first;
+	GError        *error = NULL;
+	gchar         *local_uri;
+	int            result;
+
+	/* Keep the settings and the metadata of the files of the user */
+	g_setenv ("GSETTINGS_BACKEND", "memory", TRUE);
+	g_setenv ("GIO_USE_VFS", "local", TRUE);
+
+	g_test_init (&argc, &argv, NULL);
+
+	if (!gtk_init_check (&argc, &argv)) {
+		g_print ("1..0 # SKIP No display available\n");
+		return 0;
+	}
+
+	if (!ev_init ())
+		g_error ("No document backends found");
+
+	application = ev_application_new ();
+	g_application_register (G_APPLICATION (application), NULL, &error);
+	g_assert_no_error (error);
+
+	/* libhandy sets up its style in the background once a window exists,
+	 * and a window closed before that gives a critical, unrelated to the
+	 * tests: keep this one open until the end */
+	first = ev_window_new ();
+	run_main_loop (1000);
+
+	local_uri = g_filename_to_uri (EV_TEST_PDF, NULL, &error);
+	g_assert_no_error (error);
+
+	g_test_add_data_func ("/shell/window/close-while-loading-local",
+			      local_uri, test_window_close_while_loading);
+	/* Not a native file: it is copied to a temporary file first */
+	g_test_add_data_func ("/shell/window/close-while-loading-remote",
+			      "resource:///org/gnome/evince/ui/thumbnail-frame.png",
+			      test_window_close_while_loading);
+
+	result = g_test_run ();
+
+	gtk_widget_destroy (first);
+	g_free (local_uri);
+	g_object_unref (application);
+	ev_shutdown ();
+
+	return result;
+}
