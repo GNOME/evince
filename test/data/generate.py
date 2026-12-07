@@ -238,6 +238,10 @@ DVI_COLOR_TEX = r'''
   \square{rgb 0.5}{20}{20}\square{rgb}{120}{20}%
   \square{hsb}{20}{220}\square{cmyk}{120}{220}\hfil}%
   \vfil}
+\shipout\vbox to 300pt{\hbox to 200pt{%
+  \square{hsb 0.5 1 1}{20}{20}\square{rgb 2 -1 nan}{120}{20}%
+  \square{cmyk -1 0 1 0}{20}{220}\square{hsb 1.5 2 -1}{120}{220}\hfil}%
+  \vfil}
 \end
 '''
 
