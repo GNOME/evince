@@ -2010,6 +2010,20 @@ goto_xyz_dest (EvView *view, EvLinkDest *dest)
 	ev_view_change_page (view, page);
 }
 
+/* After going to another page, the caret goes to its start */
+static void
+move_caret_to_page (EvView *view,
+		    gint    page)
+{
+	if (!view->caret_enabled || view->cursor_page == page)
+		return;
+
+	view->cursor_page = page;
+	view->cursor_offset = 0;
+	g_signal_emit (view, signals[SIGNAL_CURSOR_MOVED], 0,
+		       view->cursor_page, view->cursor_offset);
+}
+
 static void
 goto_dest (EvView *view, EvLinkDest *dest)
 {
@@ -2052,8 +2066,10 @@ goto_dest (EvView *view, EvLinkDest *dest)
 			g_assert_not_reached ();
  	}
 
-	if (current_page != view->current_page)
+	if (current_page != view->current_page) {
 		ev_document_model_set_page (view->model, view->current_page);
+		move_caret_to_page (view, view->current_page);
+	}
 }
 
 static void
@@ -8861,6 +8877,7 @@ ev_view_page_changed_cb (EvDocumentModel *model,
 
 	if (view->current_page != new_page) {
 		ev_view_change_page (view, new_page);
+		move_caret_to_page (view, new_page);
 	} else {
 		gtk_widget_queue_draw (GTK_WIDGET (view));
 	}
