@@ -136,6 +136,7 @@ ev_page_accessible_initialize_children (EvPageAccessible *self)
 			AtkHyperlink *atk_link = atk_hyperlink_impl_get_hyperlink (ATK_HYPERLINK_IMPL (link));
 
 			child = atk_hyperlink_get_object (atk_link, 0);
+			g_object_unref (atk_link);
 		} else if (images && ev_mapping_list_find (images, mapping->data))
 			child = ATK_OBJECT (ev_image_accessible_new (self, EV_IMAGE (mapping->data), &mapping->area));
 		else if (fields && ev_mapping_list_find (fields, mapping->data))
@@ -1242,6 +1243,19 @@ ev_page_accessible_get_links (EvPageAccessible *accessible)
 	return priv->links;
 }
 
+/* AtkHypertext returns links without a reference: the link accessible
+ * keeps its hyperlink */
+static AtkHyperlink *
+ev_link_accessible_peek_hyperlink (EvLinkAccessible *atk_link)
+{
+	AtkHyperlink *hyperlink;
+
+	hyperlink = atk_hyperlink_impl_get_hyperlink (ATK_HYPERLINK_IMPL (atk_link));
+	g_object_unref (hyperlink);
+
+	return hyperlink;
+}
+
 static AtkHyperlink *
 ev_page_accessible_get_link (AtkHypertext *hypertext,
 			     gint          link_index)
@@ -1264,7 +1278,7 @@ ev_page_accessible_get_link (AtkHypertext *hypertext,
 
 	atk_link = g_hash_table_lookup (links, GINT_TO_POINTER (link_index));
 	if (atk_link)
-		return atk_hyperlink_impl_get_hyperlink (ATK_HYPERLINK_IMPL (atk_link));
+		return ev_link_accessible_peek_hyperlink (atk_link);
 
 	link_mapping = ev_page_cache_get_link_mapping (view->page_cache, self->priv->page);
 	if (!link_mapping)
@@ -1280,7 +1294,7 @@ ev_page_accessible_get_link (AtkHypertext *hypertext,
 					   &mapping->area);
 	g_hash_table_insert (links, GINT_TO_POINTER (link_index), atk_link);
 
-	return atk_hyperlink_impl_get_hyperlink (ATK_HYPERLINK_IMPL (atk_link));
+	return ev_link_accessible_peek_hyperlink (atk_link);
 }
 
 static gint

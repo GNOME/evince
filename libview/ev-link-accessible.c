@@ -310,14 +310,14 @@ ev_link_accessible_get_hyperlink (AtkHyperlinkImpl *hyperlink_impl)
         EvLinkAccessible *link = EV_LINK_ACCESSIBLE (hyperlink_impl);
 
         if (link->priv->hyperlink)
-                return ATK_HYPERLINK (link->priv->hyperlink);
+                return g_object_ref (ATK_HYPERLINK (link->priv->hyperlink));
 
         link->priv->hyperlink = g_object_new (EV_TYPE_HYPERLINK, NULL);
 
         link->priv->hyperlink->link_impl = link;
         g_object_add_weak_pointer (G_OBJECT (link), (gpointer *)&link->priv->hyperlink->link_impl);
 
-        return ATK_HYPERLINK (link->priv->hyperlink);
+        return g_object_ref (ATK_HYPERLINK (link->priv->hyperlink));
 }
 
 static void
