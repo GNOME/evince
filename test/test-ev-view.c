@@ -1302,6 +1302,40 @@ test_view_caret_accessible_scrolls (void)
 	view_fixture_clear (&f);
 }
 
+/* Issue #1679: the caret stayed where it was after a search found a word
+ * on another page */
+static void
+test_view_caret_find (void)
+{
+	ViewFixture f;
+	EvJob      *job;
+	AtkObject  *page;
+
+	if (!view_fixture_init (&f, "test-a11y.pdf"))
+		return;
+
+	ev_view_set_caret_navigation_enabled (EV_VIEW (f.view), TRUE);
+	process_events ();
+
+	job = ev_job_find_new (f.document, 0, 3, "needle", FALSE);
+	ev_view_find_search_changed (EV_VIEW (f.view));
+	ev_view_find_started (EV_VIEW (f.view), EV_JOB_FIND (job));
+	while (ev_job_run (job))
+		;
+	process_events ();
+	ev_view_find_next (EV_VIEW (f.view));
+	process_events ();
+
+	/* "Page two, line one\nThe needle" */
+	page = atk_object_ref_accessible_child (gtk_widget_get_accessible (f.view), 1);
+	g_assert_cmpint (atk_text_get_caret_offset (ATK_TEXT (page)), ==, 23);
+	g_object_unref (page);
+
+	ev_view_find_cancel (EV_VIEW (f.view));
+	g_object_unref (job);
+	view_fixture_clear (&f);
+}
+
 static void
 test_view_misc (void)
 {
@@ -2558,6 +2592,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/view/caret", test_view_caret);
 	g_test_add_func ("/libview/view/caret-accessible-scrolls",
 			 test_view_caret_accessible_scrolls);
+	g_test_add_func ("/libview/view/caret-find", test_view_caret_find);
 	g_test_add_func ("/libview/view/misc", test_view_misc);
 	g_test_add_func ("/libview/view/dual-page-fit", test_view_dual_page_fit);
 	g_test_add_func ("/libview/view/home-end", test_view_home_end);

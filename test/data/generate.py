@@ -740,10 +740,13 @@ def make_a11y_pdf():
     texts = [['Page one, line one', 'Page one, line two', 'Card:'],
              ['Page two, line one', 'The needle is here', 'Page two, line three'],
              ['Page three, line one', 'Page three, line two', 'Page three, end']]
+    # At 179.268, poppler finds "needle" a little higher than the top of
+    # its characters, because of rounding (issue #1679)
+    heights = [[260, 230, 200], [260, 179.268, 149.268], [260, 230, 200]]
     contents = []
-    for lines in texts:
-        ops = ''.join('BT /F1 12 Tf 20 %d Td (%s) Tj ET\n' % (260 - i * 30, line)
-                      for i, line in enumerate(lines))
+    for lines, ys in zip(texts, heights):
+        ops = ''.join('BT /F1 12 Tf 20 %g Td (%s) Tj ET\n' % (y, line)
+                      for y, line in zip(ys, lines))
         contents.append(w.stream('', ops))
 
     # A radio button group with one widget per button, "One" checked
