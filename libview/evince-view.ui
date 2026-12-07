@@ -26,6 +26,7 @@
     </child>
     <child>
       <object class="GtkEventControllerScroll">
+        <property name="flags">vertical|horizontal</property>
         <signal name="scroll" handler="ev_view_scroll_event" />
       </object>
     </child>
