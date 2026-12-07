@@ -347,20 +347,17 @@ dvi_document_file_exporter_iface_init (EvFileExporterInterface *iface)
 
 #define RGB2ULONG(r,g,b) ((0xFFUL << 24) | ((Ulong) (r) << 16) | ((Ulong) (g) << 8) | (Ulong) (b))
 
-static gboolean
+/* As PostScript's sethsbcolor: all in 0..1 */
+static void
 hsb2rgb (float h, float s, float v, guchar *red, guchar *green, guchar *blue)
 {
         float f, p, q, t, r, g, b;
         int i;
 
-        s /= 100;
-        v /= 100;
-        h /= 60;
+        h *= 6;
+        if (h >= 6)
+                h = 0;
         i = floor (h);
-        if (i == 6)
-                i = 0;
-        else if ((i > 6) || (i < 0))
-                return FALSE;
         f = h - i;
         p = v * (1 - s);
         q = v * (1 - (s * f));
@@ -396,8 +393,6 @@ hsb2rgb (float h, float s, float v, guchar *red, guchar *green, guchar *blue)
         *red   = (guchar)floor(r * 255.0);
         *green = (guchar)floor(g * 255.0);
         *blue  = (guchar)floor(b * 255.0);
-
-        return TRUE;
 }
 
 static void
@@ -414,6 +409,8 @@ parse_color (const gchar *ptr,
 	for (i = 0; i < n_color; i++) {
 		while (isspace (*p)) p++;
 		color[i] = g_ascii_strtod (p, NULL);
+		/* Also turns NaN into 0 */
+		color[i] = color[i] >= 0.0 ? MIN (color[i], 1.0) : 0.0;
 		while (!isspace (*p) && *p != '\0') p++;
 		if (*p == '\0')
 			break;
@@ -442,14 +439,14 @@ dvi_document_do_color_special (DviContext *dvi, const char *prefix, const char *
                         blue = 255 * rgb[2];
 
                         mdvi_push_color (dvi, RGB2ULONG (red, green, blue), 0xFFFFFFFF);
-                } else if (!strncmp ("hsb", tmp, 4)) {
+                } else if (!strncmp ("hsb", tmp, 3)) {
                         gdouble hsb[3];
                         guchar red, green, blue;
 
 			parse_color (tmp + 3, hsb, 3);
 
-                        if (hsb2rgb (hsb[0], hsb[1], hsb[2], &red, &green, &blue))
-                                mdvi_push_color (dvi, RGB2ULONG (red, green, blue), 0xFFFFFFFF);
+                        hsb2rgb (hsb[0], hsb[1], hsb[2], &red, &green, &blue);
+                        mdvi_push_color (dvi, RGB2ULONG (red, green, blue), 0xFFFFFFFF);
                 } else if (!strncmp ("cmyk", tmp, 4)) {
 			gdouble cmyk[4];
                         double r, g, b;
