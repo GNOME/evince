@@ -4482,7 +4482,7 @@ ev_view_scroll_event (GtkEventControllerScroll *self, gdouble dx, gdouble dy, Gt
 	GdkEvent *event;
 	guint state;
 	GdkScrollDirection direction;
-	double x, y;
+	gint x, y;
 
 	ev_view_link_preview_popover_cleanup (view);
 
@@ -4490,12 +4490,10 @@ ev_view_scroll_event (GtkEventControllerScroll *self, gdouble dx, gdouble dy, Gt
 	state = gtk_event_controller_get_current_event_state (GTK_EVENT_CONTROLLER (self))
 			 & gtk_accelerator_get_default_mod_mask ();
 	direction = gdk_scroll_event_get_direction (event);
-	gdk_event_get_axis (GDK_EVENT (event), GDK_AXIS_X, &x);
-	gdk_event_get_axis (GDK_EVENT (event), GDK_AXIS_Y, &y);
-
 
 	if (state == GDK_CONTROL_MASK) {
 		ev_document_model_set_sizing_mode (priv->model, EV_SIZING_FREE);
+		ev_document_misc_get_pointer_position (widget, &x, &y);
 		priv->zoom_center_x = x;
 		priv->zoom_center_y = y;
 
