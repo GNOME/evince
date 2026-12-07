@@ -1019,6 +1019,14 @@ ev_view_last_page (EvView *view)
 	ev_document_model_set_page (view->model, n_pages - 1);
 }
 
+static gboolean get_caret_cursor_area (EvView       *view,
+				       gint          page,
+				       gint          offset,
+				       GdkRectangle *area);
+static gboolean position_caret_cursor_near_location (EvView  *view,
+						     gdouble  x,
+						     gdouble  y);
+
 static void
 view_scroll (EvView        *view,
 	     GtkScrollType  scroll,
@@ -1132,6 +1140,30 @@ view_scroll (EvView        *view,
 	}
 
 	value = CLAMP (value, lower, upper - page_size);
+
+	/* Keep the caret where it is on the screen, as in a text editor,
+	 * or at the top of the view if it was not shown */
+	if (view->caret_enabled && !horizontal &&
+	    (scroll == GTK_SCROLL_PAGE_BACKWARD || scroll == GTK_SCROLL_PAGE_FORWARD)) {
+		GtkAllocation allocation;
+		GdkRectangle  area;
+		gdouble       caret_x = 0, caret_y = 0;
+
+		gtk_widget_get_allocation (GTK_WIDGET (view), &allocation);
+		if (get_caret_cursor_area (view, view->cursor_page, view->cursor_offset, &area) &&
+		    area.y >= 0 && area.y + area.height <= allocation.height) {
+			caret_x = area.x + area.width / 2;
+			caret_y = area.y + area.height / 2;
+		}
+
+		gtk_adjustment_set_value (adjustment, value);
+		if (position_caret_cursor_near_location (view, caret_x, caret_y)) {
+			g_signal_emit (view, signals[SIGNAL_CURSOR_MOVED], 0,
+				       view->cursor_page, view->cursor_offset);
+			gtk_widget_queue_draw (GTK_WIDGET (view));
+		}
+		return;
+	}
 
 	gtk_adjustment_set_value (adjustment, value);
 }
@@ -5732,6 +5764,59 @@ position_caret_cursor_at_location (EvView *view,
 		return FALSE;
 
 	return position_caret_cursor_at_doc_point (view, page, doc_x, doc_y);
+}
+
+/* Like position_caret_cursor_at_location(), but where there is no text
+ * at the location, at the character of the shown pages closest to it */
+static gboolean
+position_caret_cursor_near_location (EvView  *view,
+				     gdouble  x,
+				     gdouble  y)
+{
+	gdouble best_dx = G_MAXDOUBLE, best_dy = G_MAXDOUBLE;
+	gint    best_page = -1, best_offset = -1;
+	gint    page;
+
+	if (!view->caret_enabled || view->rotation != 0 || !view->page_cache)
+		return FALSE;
+
+	for (page = view->start_page; page >= 0 && page <= view->end_page; page++) {
+		EvRectangle *areas = NULL;
+		guint        n_areas = 0;
+		guint        i;
+
+		ev_page_cache_get_text_layout (view->page_cache, page, &areas, &n_areas);
+		for (i = 0; areas && i < n_areas; i++) {
+			GdkRectangle rect;
+			gdouble      dx, dy;
+
+			/* Line breaks have empty areas */
+			if (areas[i].x1 == areas[i].x2 || areas[i].y1 == areas[i].y2)
+				continue;
+
+			_ev_view_transform_doc_rect_to_view_rect (view, page, areas + i, &rect);
+			rect.x -= view->scroll_x;
+			rect.y -= view->scroll_y;
+
+			dx = x < rect.x ? rect.x - x : MAX (0, x - (rect.x + rect.width));
+			dy = y < rect.y ? rect.y - y : MAX (0, y - (rect.y + rect.height));
+			if (dy < best_dy || (dy == best_dy && dx < best_dx)) {
+				best_dx = dx;
+				best_dy = dy;
+				best_page = page;
+				best_offset = i;
+			}
+		}
+	}
+
+	if (best_page == -1 ||
+	    (view->cursor_page == best_page && view->cursor_offset == best_offset))
+		return FALSE;
+
+	view->cursor_page = best_page;
+	view->cursor_offset = best_offset;
+
+	return TRUE;
 }
 
 static gboolean
