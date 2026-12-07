@@ -1417,6 +1417,53 @@ test_view_caret_goto_page (void)
 }
 
 static void
+page_scroll (ViewFixture  *f,
+	     GtkScrollType scroll)
+{
+	g_signal_emit_by_name (f->view, "scroll", scroll, GTK_ORIENTATION_VERTICAL);
+	process_events ();
+}
+
+/* Issue #365: Page Up and Page Down scrolled, but left the caret where it
+ * was, out of the view */
+static void
+test_view_caret_page_keys (void)
+{
+	ViewFixture f;
+	gint        page;
+	gint        moved = 0;
+
+	if (!view_fixture_init (&f, "test-a11y.pdf"))
+		return;
+
+	ev_view_set_caret_navigation_enabled (EV_VIEW (f.view), TRUE);
+	ev_view_set_caret_cursor_position (EV_VIEW (f.view), 0, 0);
+	process_events ();
+	g_signal_connect_swapped (f.view, "cursor-moved", G_CALLBACK (count_cb), &moved);
+
+	page = caret_page (&f);
+	while (page < 2) {
+		page_scroll (&f, GTK_SCROLL_PAGE_FORWARD);
+		g_assert_cmpint (moved, >, 0);
+		g_assert_cmpint (caret_page (&f), >=, page);
+		page = caret_page (&f);
+		g_assert_true (page_is_in_view (&f, page));
+		moved = 0;
+	}
+
+	while (page > 0) {
+		page_scroll (&f, GTK_SCROLL_PAGE_BACKWARD);
+		g_assert_cmpint (moved, >, 0);
+		g_assert_cmpint (caret_page (&f), <=, page);
+		page = caret_page (&f);
+		g_assert_true (page_is_in_view (&f, page));
+		moved = 0;
+	}
+
+	view_fixture_clear (&f);
+}
+
+static void
 test_view_misc (void)
 {
 	ViewFixture f;
@@ -2674,6 +2721,7 @@ main (int argc, char *argv[])
 			 test_view_caret_accessible_scrolls);
 	g_test_add_func ("/libview/view/caret-find", test_view_caret_find);
 	g_test_add_func ("/libview/view/caret-goto-page", test_view_caret_goto_page);
+	g_test_add_func ("/libview/view/caret-page-keys", test_view_caret_page_keys);
 	g_test_add_func ("/libview/view/misc", test_view_misc);
 	g_test_add_func ("/libview/view/dual-page-fit", test_view_dual_page_fit);
 	g_test_add_func ("/libview/view/home-end", test_view_home_end);
