@@ -2158,6 +2158,89 @@ test_view_form_field_radio_checked (void)
 }
 
 static void
+query_accessible (AtkObject *accessible)
+{
+	AtkStateSet *states;
+	gint         x, y, width, height;
+	gint         i;
+
+	AtkRelationSet *relations;
+
+	states = atk_object_ref_state_set (accessible);
+	g_clear_object (&states);
+	atk_object_get_name (accessible);
+	atk_object_get_index_in_parent (accessible);
+	atk_object_get_n_accessible_children (accessible);
+	relations = atk_object_ref_relation_set (accessible);
+	g_clear_object (&relations);
+
+	if (ATK_IS_COMPONENT (accessible))
+		atk_component_get_extents (ATK_COMPONENT (accessible), &x, &y,
+					   &width, &height, ATK_XY_WINDOW);
+	if (ATK_IS_TEXT (accessible)) {
+		g_free (atk_text_get_text (ATK_TEXT (accessible), 0, -1));
+		atk_text_get_caret_offset (ATK_TEXT (accessible));
+		atk_text_get_character_count (ATK_TEXT (accessible));
+		atk_text_get_n_selections (ATK_TEXT (accessible));
+		atk_text_get_offset_at_point (ATK_TEXT (accessible), 10, 10, ATK_XY_WINDOW);
+	}
+	if (ATK_IS_ACTION (accessible)) {
+		for (i = 0; i < atk_action_get_n_actions (ATK_ACTION (accessible)); i++)
+			atk_action_get_name (ATK_ACTION (accessible), i);
+	}
+}
+
+/* A screen reader can still ask the accessibles of a view about it after the
+ * view is destroyed */
+static void
+test_view_accessible_dead_view (void)
+{
+	EvDocument      *document;
+	EvDocumentModel *model;
+	GtkWidget       *window;
+	GtkWidget       *view;
+	GPtrArray       *accessibles;
+	AtkObject       *view_accessible;
+	gint             i, j;
+
+	if (!gtk_init_check (NULL, NULL)) {
+		g_test_skip ("No display available");
+		return;
+	}
+#if !EV_TEST_HAVE_PDF
+	g_test_skip ("PDF backend not built");
+	return;
+#else
+	document = ev_test_load_document_or_fail ("test-more.pdf");
+	model = ev_document_model_new_with_document (document);
+	window = create_view_window (model, &view);
+	g_assert_true (wait_for_page_accessible (view));
+
+	accessibles = g_ptr_array_new_with_free_func (g_object_unref);
+	view_accessible = g_object_ref (gtk_widget_get_accessible (view));
+	g_ptr_array_add (accessibles, view_accessible);
+	for (i = 0; i < atk_object_get_n_accessible_children (view_accessible); i++) {
+		AtkObject *page = atk_object_ref_accessible_child (view_accessible, i);
+
+		g_ptr_array_add (accessibles, page);
+		for (j = 0; j < atk_object_get_n_accessible_children (page); j++)
+			g_ptr_array_add (accessibles, atk_object_ref_accessible_child (page, j));
+	}
+	g_assert_cmpuint (accessibles->len, >, 3);
+
+	gtk_widget_destroy (window);
+	process_events ();
+
+	for (i = 0; i < accessibles->len; i++)
+		query_accessible (g_ptr_array_index (accessibles, i));
+
+	g_ptr_array_unref (accessibles);
+	g_object_unref (model);
+	g_object_unref (document);
+#endif
+}
+
+static void
 motion_at (GtkWidget *view,
 	   gdouble    x,
 	   gdouble    y)
@@ -2750,6 +2833,8 @@ main (int argc, char *argv[])
 			 test_view_form_field_radio_again);
 	g_test_add_func ("/libview/view/form-field-radio-checked",
 			 test_view_form_field_radio_checked);
+	g_test_add_func ("/libview/view/accessible-dead-view",
+			 test_view_accessible_dead_view);
 	g_test_add_func ("/libview/view/link-preview-invalid-dest",
 			 test_view_link_preview_invalid_dest);
 	g_test_add_func ("/libview/view/link-preview-destroyed",
