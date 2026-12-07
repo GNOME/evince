@@ -20,7 +20,7 @@ RUN apt-get -yqq update \
     poppler-data libpoppler-glib-dev \
     git ccache systemd ninja-build meson \
     desktop-file-utils gi-docgen \
-    dbus mutter xvfb xauth \
+    dbus mutter xvfb xauth libxtst-dev \
 && apt-get clean \
 && useradd -u 1984 -ms /bin/sh user
 
