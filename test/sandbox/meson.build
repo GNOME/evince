@@ -32,6 +32,18 @@ test_sandbox = executable(
   c_args: test_backend_cflags,
 )
 
+# Not a test: loads any document through the helper, see the file
+ev_sandbox_render = executable(
+  'ev-sandbox-render',
+  'ev-sandbox-render.c',
+  include_directories: top_inc,
+  dependencies: libevsandbox_dep,
+  c_args: [
+    '-DEV_RENDER_HELPER="@0@"'.format(evince_document_helper.full_path()),
+    '-DEV_RENDER_BACKENDS_DIR="@0@"'.format(meson.project_build_root() / 'backend'),
+  ],
+)
+
 # The environment of the other tests (backends, no desktop services),
 # plus the helper and its test programs
 test_sandbox_env = test_env
