@@ -469,6 +469,20 @@ if enable_pdf and enable_ps
   evince_mime_types += mime_types_list.get('illustrator')
 endif
 
+# *** Sandboxed document helper ***
+# libseccomp is required: without it nothing would stop the helper from
+# creating user namespaces, a large kernel attack surface.  2.5.0 knows
+# every syscall the filter names (newer ones go by their kernel-header
+# numbers); the helper refuses to run otherwise.
+enable_sandbox = false
+if host_machine.system() == 'linux' and not get_option('sandbox').disabled()
+  seccomp_dep = dependency('libseccomp', version: '>= 2.5.0', required: get_option('sandbox'))
+  enable_sandbox = seccomp_dep.found()
+  sandbox_gio_unix_dep = dependency('gio-unix-2.0', version: glib_req_version)
+elif get_option('sandbox').enabled()
+  error('The document sandbox is only supported on Linux')
+endif
+
 mime_types_conf = configuration_data()
 mime_types_conf.set('EVINCE_MIME_TYPES', ';'.join(evince_mime_types))
 mime_types_conf.set('app_id', application_id)
@@ -569,4 +583,5 @@ summary({'Gtk-doc reference..........': enable_gtk_doc,
          'Thumbnail cache ...........': enable_thumbnail_cache,
          'SyncTex ...................': external_synctex.to_string('external', 'internal'),
          'Sysprof ...................': external_sysprof.to_string('external', 'internal'),
+         'Document sandbox ..........': enable_sandbox,
         }, section: 'Features', bool_yn: true)

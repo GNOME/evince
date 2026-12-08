@@ -208,3 +208,32 @@ if enable_introspection
     install: true,
   )
 endif
+
+# Sandboxed document helper.  Private: nothing here is installed except
+# the helper itself, and nothing is exported from libevdocument.
+if enable_sandbox
+  libevsandbox = static_library(
+    'evsandbox',
+    sources: files(
+      'ev-sandbox.c',
+      'ev-sandbox-seccomp.c',
+    ) + [enum_sources[1], version_header],
+    include_directories: top_inc,
+    dependencies: deps + [sandbox_gio_unix_dep, seccomp_dep],
+    c_args: [
+      '-DG_LOG_DOMAIN="EvinceDocument"',
+      '-DEV_LIBDIR="@0@"'.format(ev_libdir),
+      '-DEV_DATADIR="@0@"'.format(ev_datadir),
+      '-DEV_LIBEXECDIR="@0@"'.format(ev_libexecdir),
+      '-DEVINCE_COMPILATION',
+    ],
+    link_with: libevdocument,
+    gnu_symbol_visibility: 'hidden',
+  )
+
+  libevsandbox_dep = declare_dependency(
+    include_directories: libdocument_inc,
+    dependencies: [libevdocument_dep, sandbox_gio_unix_dep, seccomp_dep],
+    link_with: libevsandbox,
+  )
+endif
