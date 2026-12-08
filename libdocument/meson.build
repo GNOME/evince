@@ -151,13 +151,36 @@ cflags = [
   '-DEVINCE_COMPILATION',
 ]
 
+# The factory loads documents through the sandboxed helper when asked
+# (EV_SANDBOX); the sandbox code is compiled in with hidden visibility,
+# so the exported symbols do not change.
+sandbox_sources = []
+sandbox_deps = []
+sandbox_cflags = []
+if enable_sandbox
+  sandbox_sources = files(
+    'ev-sandbox.c',
+    'ev-sandbox-document.c',
+    'ev-sandbox-marshal.c',
+    'ev-sandbox-protocol.c',
+    'ev-sandbox-seccomp.c',
+  )
+  sandbox_deps = [sandbox_gio_unix_dep, seccomp_dep]
+  sandbox_cflags = [
+    '-DENABLE_SANDBOX',
+    '-DEV_LIBDIR="@0@"'.format(ev_libdir),
+    '-DEV_DATADIR="@0@"'.format(ev_datadir),
+    '-DEV_LIBEXECDIR="@0@"'.format(ev_libexecdir),
+  ]
+endif
+
 libevdocument = shared_library(
   'evdocument-' + ev_api_version,
   version: ev_document_version,
-  sources: sources + enum_sources + [version_header],
+  sources: sources + sandbox_sources + enum_sources + [version_header],
   include_directories: top_inc,
-  dependencies: deps,
-  c_args: cflags,
+  dependencies: deps + sandbox_deps,
+  c_args: cflags + sandbox_cflags,
   install: true,
   gnu_symbol_visibility: 'hidden',
 )

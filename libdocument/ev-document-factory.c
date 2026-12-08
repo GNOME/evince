@@ -32,6 +32,10 @@
 #include "ev-backend-info.h"
 #include "ev-document-factory.h"
 #include "ev-file-helpers.h"
+#ifdef ENABLE_SANDBOX
+#include "ev-sandbox.h"
+#include "ev-sandbox-document.h"
+#endif
 
 /* Backends manager */
 
@@ -297,6 +301,119 @@ _ev_document_factory_shutdown (void)
 	g_clear_pointer (&ev_backends_dir, g_free);
 }
 
+/*
+ * Whether to load documents through the sandboxed helper; if so, a new
+ * unloaded proxy for it is returned in @document.  Until the proxy
+ * implements the interfaces the viewer uses, this happens only when
+ * EV_SANDBOX is set; afterwards "auto" (unset) will use the helper
+ * whenever it is available.  Returns %FALSE with @error set when the
+ * sandbox is required but cannot be used.  The helper can read the
+ * directory of @file, if it is a local file (see
+ * _ev_sandbox_get_document_dir()).
+ */
+static gboolean
+sandbox_document_new (EvDocument   **document,
+		      GFile         *file,
+		      GCancellable  *cancellable,
+		      GError       **error)
+{
+	*document = NULL;
+#ifdef ENABLE_SANDBOX
+	{
+		static gsize initialized = 0;
+		static gboolean requested;
+		g_autofree gchar *path = NULL;
+		EvSandboxMethod method;
+		EvSandboxFlags flags;
+		GError *err = NULL;
+
+		/* Read once, like the policy itself */
+		if (g_once_init_enter (&initialized)) {
+			requested = g_getenv ("EV_SANDBOX") != NULL &&
+				    g_getenv (EV_SANDBOX_HELPER_ENV) == NULL;
+			g_once_init_leave (&initialized, 1);
+		}
+		if (!requested)
+			return TRUE;
+
+		if (!_ev_sandbox_select (&method, &flags, &err)) {
+			if (err == NULL)
+				return TRUE;
+			g_propagate_error (error, err);
+			return FALSE;
+		}
+
+		if (file != NULL)
+			path = g_file_get_path (file);
+		*document = _ev_sandbox_document_new_full (method, flags, path, cancellable, error);
+		return *document != NULL;
+	}
+#else
+	return TRUE;
+#endif
+}
+
+/*
+ * Loads the document in the proxy, which is then replaced by one with
+ * the interfaces of the backend.  As for the backends, an encrypted
+ * document is returned with the error.  The backend info is the one
+ * of the backend that the helper used, so that the file filters answer
+ * as for an in-process document.
+ */
+static EvDocument *
+sandbox_document_load (EvDocument          *document,
+		       const gchar         *uri,
+		       GFile               *file,
+		       int                  fd,
+		       const gchar         *mime_type,
+		       EvDocumentLoadFlags  flags,
+		       GCancellable        *cancellable,
+		       GError             **error)
+{
+#ifdef ENABLE_SANDBOX
+	EvBackendInfo *info = NULL;
+	const gchar *module;
+	GError *err = NULL;
+	GList *l;
+
+	document = _ev_sandbox_document_load_typed (document, uri, file, fd, mime_type,
+						    flags, cancellable, &err);
+	if (document == NULL) {
+		if (err == NULL)
+			g_set_error_literal (&err, EV_DOCUMENT_ERROR, EV_DOCUMENT_ERROR_INVALID,
+					     _("Unknown MIME Type"));
+		g_propagate_error (error, err);
+		return NULL;
+	}
+
+	module = _ev_sandbox_document_get_module (EV_SANDBOX_DOCUMENT (document));
+	for (l = ev_backends_list; l != NULL && module != NULL; l = l->next) {
+		if (g_strcmp0 (((EvBackendInfo *) l->data)->module_name, module) == 0) {
+			info = l->data;
+			break;
+		}
+	}
+	if (info == NULL) {
+		g_clear_error (&err);
+		g_set_error (error, EV_DOCUMENT_ERROR, EV_DOCUMENT_ERROR_INVALID,
+			     "The document helper used an unknown backend");
+		g_object_unref (document);
+		return NULL;
+	}
+	g_object_set_data_full (G_OBJECT (document), BACKEND_DATA_KEY,
+				_ev_backend_info_ref (info),
+				(GDestroyNotify) _ev_backend_info_unref);
+
+	if (err != NULL)
+		g_propagate_error (error, err);
+
+	return document;
+#else
+	g_assert_not_reached ();
+	return NULL;
+#endif
+}
+
 /**
  * ev_document_factory_get_document_full:
  * @uri: an URI
@@ -316,6 +433,7 @@ ev_document_factory_get_document_full (const char           *uri,
 				       EvDocumentLoadFlags   flags,
 				       GError              **error)
 {
+	g_autoptr(GFile) file = NULL;
 	EvDocument *document;
 	int result;
 	EvCompressionType compression;
@@ -323,6 +441,12 @@ ev_document_factory_get_document_full (const char           *uri,
 	GError *err = NULL;
 
 	g_return_val_if_fail (uri != NULL, NULL);
+
+	file = g_file_new_for_uri (uri);
+	if (!sandbox_document_new (&document, file, NULL, error))
+		return NULL;
+	if (document != NULL)
+		return sandbox_document_load (document, uri, NULL, -1, NULL, flags, NULL, error);
 
 	document = new_document_for_uri (uri, TRUE, &compression, &err);
 	g_assert (document != NULL || err != NULL);
@@ -474,6 +598,11 @@ ev_document_factory_get_document_for_gfile (GFile *file,
         g_return_val_if_fail (G_IS_FILE (file), NULL);
         g_return_val_if_fail (error == NULL || *error == NULL, NULL);
 
+        if (!sandbox_document_new (&document, file, cancellable, error))
+                return NULL;
+        if (document != NULL)
+                return sandbox_document_load (document, NULL, file, -1, NULL, flags,
+                                              cancellable, error);
 
         file_info = g_file_query_info (file,
                                        G_FILE_ATTRIBUTE_STANDARD_CONTENT_TYPE,
@@ -540,6 +669,16 @@ ev_document_factory_get_document_for_stream (GInputStream *stream,
 
         g_return_val_if_fail (G_IS_INPUT_STREAM (stream), NULL);
         g_return_val_if_fail (error == NULL || *error == NULL, NULL);
+
+        if (!sandbox_document_new (&document, NULL, cancellable, error))
+                return NULL;
+        if (document != NULL) {
+                /* The helper gets documents as files, not streams */
+                g_object_unref (document);
+                g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+                                     "Cannot load a document from a stream in the sandbox");
+                return NULL;
+        }
 
         if (mime_type == NULL && G_IS_FILE_INPUT_STREAM (stream)) {
                 GFileInfo *file_info;
@@ -621,6 +760,15 @@ ev_document_factory_get_document_for_fd (int fd,
                 close (fd);
                 return NULL;
         }
+
+        if (!sandbox_document_new (&document, NULL, cancellable, error)) {
+                close (fd);
+                return NULL;
+        }
+        /* Takes ownership of fd; the helper uses the backend for mime_type */
+        if (document != NULL)
+                return sandbox_document_load (document, NULL, NULL, fd, mime_type, flags,
+                                              cancellable, error);
 
         document = ev_document_factory_new_document_for_mime_type (mime_type, error);
         if (document == NULL) {
