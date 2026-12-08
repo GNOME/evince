@@ -1576,10 +1576,6 @@ test_view_focus_document_changed (void)
 	GtkWidget *view;
 	GLogLevelFlags fatal_mask;
 
-	/* Without it, activating the view uses freed memory */
-	g_test_skip ("Needs the fix of #2124 (!786)");
-	return;
-
 	if (!ev_test_init_gtk ()) {
 		g_test_skip ("No display available");
 		return;
