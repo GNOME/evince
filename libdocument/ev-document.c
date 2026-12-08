@@ -29,6 +29,7 @@
 
 #include "ev-document.h"
 #include "ev-document-misc.h"
+#include "ev-sandbox-document.h"
 #include "synctex_parser.h"
 
 enum {
@@ -362,11 +363,26 @@ ev_document_setup_cache (EvDocument *document)
 		g_clear_pointer (&priv->page_labels, g_strfreev);
 }
 
+/* The SyncTeX functions of a sandboxed document */
+static const EvSandboxSynctex *
+get_sandbox_synctex (EvDocument *document)
+{
+#ifdef ENABLE_SANDBOX
+	return g_object_get_data (G_OBJECT (document), EV_SANDBOX_SYNCTEX_DATA_KEY);
+#else
+	return NULL;
+#endif
+}
+
 static void
 ev_document_initialize_synctex (EvDocument  *document,
 				const gchar *uri)
 {
 	EvDocumentPrivate *priv = GET_PRIVATE (document);
+
+	/* Untrusted input: the document helper parses it */
+	if (get_sandbox_synctex (document) != NULL)
+		return;
 
 	if (_ev_document_support_synctex (document)) {
 		gchar *filename;
@@ -722,8 +738,14 @@ _ev_document_support_synctex (EvDocument *document)
 gboolean
 ev_document_has_synctex (EvDocument *document)
 {
+	const EvSandboxSynctex *sandbox;
+
 	g_return_val_if_fail (EV_IS_DOCUMENT (document), FALSE);
 	EvDocumentPrivate *priv = GET_PRIVATE (document);
+
+	sandbox = get_sandbox_synctex (document);
+	if (sandbox != NULL)
+		return sandbox->has_synctex (document);
 
 	return priv->synctex_scanner != NULL;
 }
@@ -751,9 +773,14 @@ ev_document_synctex_backward_search (EvDocument *document,
 {
         EvSourceLink *result = NULL;
         synctex_scanner_p scanner;
+	const EvSandboxSynctex *sandbox;
 
         g_return_val_if_fail (EV_IS_DOCUMENT (document), NULL);
 	EvDocumentPrivate *priv = GET_PRIVATE (document);
+
+	sandbox = get_sandbox_synctex (document);
+	if (sandbox != NULL)
+		return sandbox->backward_search (document, page_index, x, y);
 
         scanner = priv->synctex_scanner;
         if (!scanner)
@@ -798,9 +825,14 @@ ev_document_synctex_forward_search (EvDocument   *document,
 {
         EvMapping        *result = NULL;
         synctex_scanner_p scanner;
+	const EvSandboxSynctex *sandbox;
 
         g_return_val_if_fail (EV_IS_DOCUMENT (document), NULL);
 	EvDocumentPrivate *priv = GET_PRIVATE (document);
+
+	sandbox = get_sandbox_synctex (document);
+	if (sandbox != NULL)
+		return sandbox->forward_search (document, link);
 
         scanner = priv->synctex_scanner;
         if (!scanner)

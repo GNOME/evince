@@ -35,7 +35,7 @@
 
 /* Backends manager */
 
-#define BACKEND_DATA_KEY "ev-backend-info"
+#define BACKEND_DATA_KEY EV_BACKEND_INFO_DATA_KEY
 
 static GList *ev_backends_list = NULL;
 static GHashTable *ev_module_hash = NULL;

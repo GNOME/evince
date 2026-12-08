@@ -216,6 +216,9 @@ if enable_sandbox
     'evsandbox',
     sources: files(
       'ev-sandbox.c',
+      'ev-sandbox-document.c',
+      'ev-sandbox-marshal.c',
+      'ev-sandbox-protocol.c',
       'ev-sandbox-seccomp.c',
     ) + [enum_sources[1], version_header],
     include_directories: top_inc,
@@ -235,5 +238,19 @@ if enable_sandbox
     include_directories: libdocument_inc,
     dependencies: [libevdocument_dep, sandbox_gio_unix_dep, seccomp_dep],
     link_with: libevsandbox,
+  )
+
+  evince_document_helper = executable(
+    'evince-document-helper',
+    'evince-document-helper.c',
+    include_directories: top_inc,
+    dependencies: [libevsandbox_dep, m_dep],
+    c_args: [
+      '-DG_LOG_DOMAIN="EvinceDocumentHelper"',
+      # For the private ev-backend-info.h
+      '-DEVINCE_COMPILATION',
+    ],
+    install: true,
+    install_dir: ev_libexecdir,
   )
 endif

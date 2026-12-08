@@ -1,0 +1,1223 @@
+/*
+ * Copyright (C) 2026 Germán Poo-Caamaño <gpoo@gnome.org>
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2, or (at your option)
+ * any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
+ */
+
+#include "config.h"
+
+#include <math.h>
+#include <string.h>
+
+#include <pango/pango.h>
+
+#include "ev-document-links.h"
+#include "ev-sandbox-marshal.h"
+#include "ev-sandbox-protocol.h"
+
+/* EvLinkDest's "change" flags (EvDestChange, private to ev-link-dest.c) */
+#define LINK_DEST_CHANGE_MASK 0x7
+
+static gboolean
+set_invalid (GError     **error,
+	     const gchar *what)
+{
+	g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+		     "Invalid %s from the document helper", what);
+	return FALSE;
+}
+
+/**
+ * _ev_sandbox_optional_new:
+ * @type: the type of @value
+ * @value: (nullable) (transfer floating): a value
+ *
+ * Returns: (transfer floating): an array with @value, or empty
+ */
+GVariant *
+_ev_sandbox_optional_new (const gchar *type,
+			  GVariant    *value)
+{
+	return g_variant_new_array (G_VARIANT_TYPE (type), &value, value != NULL ? 1 : 0);
+}
+
+/**
+ * _ev_sandbox_optional_get:
+ * @array: an array from _ev_sandbox_optional_new()
+ * @value: (out) (transfer full) (nullable): its value, or %NULL
+ *
+ * Returns: %FALSE if @array has more than one element
+ */
+gboolean
+_ev_sandbox_optional_get (GVariant  *array,
+			  GVariant **value,
+			  GError   **error)
+{
+	gsize n = g_variant_n_children (array);
+
+	*value = NULL;
+	if (n > 1)
+		return set_invalid (error, "optional value");
+	if (n == 1)
+		*value = g_variant_get_child_value (array, 0);
+
+	return TRUE;
+}
+
+/* Helper side: GVariant strings must be UTF-8 */
+
+static GVariant *
+new_maybe_string (const gchar *string)
+{
+	g_autofree gchar *valid = NULL;
+
+	if (string == NULL)
+		return _ev_sandbox_optional_new ("s", NULL);
+
+	valid = g_utf8_make_valid (string, -1);
+
+	return _ev_sandbox_optional_new ("s", g_variant_new_string (valid));
+}
+
+/* Named destinations are byte strings in PDF */
+static GVariant *
+new_maybe_bytestring (const gchar *string)
+{
+	return _ev_sandbox_optional_new ("ay", string != NULL ? g_variant_new_bytestring (string) : NULL);
+}
+
+/* Viewer side */
+
+static gboolean
+is_valid_coordinate (gdouble value)
+{
+	return isfinite (value) && fabs (value) <= EV_SANDBOX_MAX_COORDINATE;
+}
+
+static gboolean
+parse_maybe_string (GVariant  *maybe,
+		    gchar    **string,
+		    GError   **error)
+{
+	g_autoptr(GVariant) child = NULL;
+	const gchar *value;
+	gsize length;
+
+	*string = NULL;
+	if (!_ev_sandbox_optional_get (maybe, &child, error))
+		return FALSE;
+	if (child == NULL)
+		return TRUE;
+
+	value = g_variant_get_string (child, &length);
+	if (length > EV_SANDBOX_MAX_STRING_LENGTH)
+		return set_invalid (error, "string");
+
+	*string = g_strndup (value, length);
+	return TRUE;
+}
+
+/* A NUL-terminated byte string without other NULs */
+static gboolean
+parse_bytestring (GVariant  *bytes,
+		  gchar    **string,
+		  GError   **error)
+{
+	const gchar *value;
+	gsize size;
+
+	value = g_variant_get_fixed_array (bytes, &size, 1);
+	if (size == 0 || size > EV_SANDBOX_MAX_STRING_LENGTH + 1 ||
+	    value[size - 1] != '\0' || strlen (value) != size - 1)
+		return set_invalid (error, "byte string");
+
+	*string = g_strdup (value);
+	return TRUE;
+}
+
+static gboolean
+parse_maybe_bytestring (GVariant  *maybe,
+			gchar    **string,
+			GError   **error)
+{
+	g_autoptr(GVariant) child = NULL;
+
+	*string = NULL;
+	if (!_ev_sandbox_optional_get (maybe, &child, error))
+		return FALSE;
+	if (child == NULL)
+		return TRUE;
+
+	return parse_bytestring (child, string, error);
+}
+
+GVariant *
+_ev_sandbox_link_dest_serialize (EvLinkDest *dest)
+{
+	guint change = 0;
+
+	g_object_get (dest, "change", &change, NULL);
+
+	return g_variant_new ("(uidddddu@aay@as)",
+			      (guint32) ev_link_dest_get_dest_type (dest),
+			      (gint32) ev_link_dest_get_page (dest),
+			      ev_link_dest_get_left (dest, NULL),
+			      ev_link_dest_get_top (dest, NULL),
+			      ev_link_dest_get_bottom (dest),
+			      ev_link_dest_get_right (dest),
+			      ev_link_dest_get_zoom (dest, NULL),
+			      (guint32) change,
+			      new_maybe_bytestring (ev_link_dest_get_named_dest (dest)),
+			      new_maybe_string (ev_link_dest_get_page_label (dest)));
+}
+
+/**
+ * _ev_sandbox_link_dest_parse:
+ * @value: an %EV_SANDBOX_LINK_DEST_TYPE
+ * @n_pages: pages are -1 (none) up to @n_pages - 1
+ */
+EvLinkDest *
+_ev_sandbox_link_dest_parse (GVariant  *value,
+			     gint       n_pages,
+			     GError   **error)
+{
+	g_autoptr(GVariant) named_value = NULL;
+	g_autoptr(GVariant) label_value = NULL;
+	g_autofree gchar *named = NULL;
+	g_autofree gchar *label = NULL;
+	gdouble left, top, bottom, right, zoom;
+	guint32 type, change;
+	gint32 page;
+
+	g_variant_get (value, "(uidddddu@aay@as)", &type, &page, &left, &top, &bottom,
+		       &right, &zoom, &change, &named_value, &label_value);
+
+	if (type > EV_LINK_DEST_TYPE_UNKNOWN || page < -1 || page >= n_pages ||
+	    (change & ~LINK_DEST_CHANGE_MASK) != 0 ||
+	    !is_valid_coordinate (left) || !is_valid_coordinate (top) ||
+	    !is_valid_coordinate (bottom) || !is_valid_coordinate (right) ||
+	    !is_valid_coordinate (zoom) || zoom < 0) {
+		set_invalid (error, "link destination");
+		return NULL;
+	}
+
+	if (!parse_maybe_bytestring (named_value, &named, error) ||
+	    !parse_maybe_string (label_value, &label, error))
+		return NULL;
+
+	return g_object_new (EV_TYPE_LINK_DEST,
+			     "type", type,
+			     "page", page,
+			     "left", left,
+			     "top", top,
+			     "bottom", bottom,
+			     "right", right,
+			     "zoom", zoom,
+			     "change", change,
+			     "named", named,
+			     "page-label", label,
+			     NULL);
+}
+
+static GVariant *
+link_action_serialize (EvLinkAction *action)
+{
+	GVariantBuilder fields;
+	EvLinkDest *dest = ev_link_action_get_dest (action);
+	GList *l;
+
+	g_variant_builder_init (&fields, G_VARIANT_TYPE_STRING_ARRAY);
+	for (l = ev_link_action_get_reset_fields (action); l != NULL; l = l->next) {
+		g_autofree gchar *field = g_utf8_make_valid (l->data, -1);
+
+		g_variant_builder_add (&fields, "s", field);
+	}
+
+	return g_variant_new ("(u@a" EV_SANDBOX_LINK_DEST_TYPE "@as@as@as@asasb)",
+			      (guint32) ev_link_action_get_action_type (action),
+			      _ev_sandbox_optional_new (EV_SANDBOX_LINK_DEST_TYPE,
+							dest != NULL ? _ev_sandbox_link_dest_serialize (dest) : NULL),
+			      new_maybe_string (ev_link_action_get_uri (action)),
+			      new_maybe_string (ev_link_action_get_filename (action)),
+			      new_maybe_string (ev_link_action_get_params (action)),
+			      new_maybe_string (ev_link_action_get_name (action)),
+			      &fields,
+			      ev_link_action_get_exclude_reset_fields (action));
+}
+
+static EvLinkAction *
+link_action_parse (GVariant  *value,
+		   gint       n_pages,
+		   GError   **error)
+{
+	g_autoptr(GVariant) dest_value = NULL;
+	g_autoptr(GVariant) uri_value = NULL;
+	g_autoptr(GVariant) filename_value = NULL;
+	g_autoptr(GVariant) params_value = NULL;
+	g_autoptr(GVariant) name_value = NULL;
+	g_autoptr(GVariant) fields_value = NULL;
+	g_autoptr(GVariant) dest_child = NULL;
+	g_autoptr(EvLinkDest) dest = NULL;
+	g_autofree gchar *uri = NULL;
+	g_autofree gchar *filename = NULL;
+	g_autofree gchar *params = NULL;
+	g_autofree gchar *name = NULL;
+	GList *fields = NULL;
+	gboolean exclude;
+	guint32 type;
+	gsize i, n_fields;
+
+	g_variant_get (value, "(u@a" EV_SANDBOX_LINK_DEST_TYPE "@as@as@as@as@asb)",
+		       &type, &dest_value, &uri_value, &filename_value, &params_value,
+		       &name_value, &fields_value, &exclude);
+
+	if (type > EV_LINK_ACTION_TYPE_RESET_FORM) {
+		set_invalid (error, "link action");
+		return NULL;
+	}
+
+	/* Layers are not proxied: such a link would do nothing but fail */
+	if (type == EV_LINK_ACTION_TYPE_LAYERS_STATE) {
+		set_invalid (error, "layers state link");
+		return NULL;
+	}
+
+	if (!_ev_sandbox_optional_get (dest_value, &dest_child, error))
+		return NULL;
+	if (dest_child != NULL) {
+		/* A destination in another document has its own pages */
+		dest = _ev_sandbox_link_dest_parse (dest_child,
+						    type == EV_LINK_ACTION_TYPE_GOTO_REMOTE ?
+						    EV_SANDBOX_MAX_PAGES : n_pages,
+						    error);
+		if (dest == NULL)
+			return NULL;
+	}
+
+	if (!parse_maybe_string (uri_value, &uri, error) ||
+	    !parse_maybe_string (filename_value, &filename, error) ||
+	    !parse_maybe_string (params_value, &params, error) ||
+	    !parse_maybe_string (name_value, &name, error))
+		return NULL;
+
+	n_fields = g_variant_n_children (fields_value);
+	if (n_fields > EV_SANDBOX_MAX_LIST_LENGTH) {
+		set_invalid (error, "link action");
+		return NULL;
+	}
+	for (i = 0; i < n_fields; i++) {
+		const gchar *field;
+		gsize length;
+
+		g_variant_get_child (fields_value, i, "&s", &field);
+		length = strlen (field);
+		if (length > EV_SANDBOX_MAX_STRING_LENGTH) {
+			g_list_free_full (fields, g_free);
+			set_invalid (error, "string");
+			return NULL;
+		}
+		fields = g_list_prepend (fields, g_strndup (field, length));
+	}
+	fields = g_list_reverse (fields);
+
+	/* Takes the list of fields */
+	return g_object_new (EV_TYPE_LINK_ACTION,
+			     "type", type,
+			     "dest", dest,
+			     "uri", uri,
+			     "filename", filename,
+			     "params", params,
+			     "name", name,
+			     "reset-fields", fields,
+			     "exclude-reset-fields", exclude,
+			     NULL);
+}
+
+GVariant *
+_ev_sandbox_link_serialize (EvLink *link)
+{
+	EvLinkAction *action = ev_link_get_action (link);
+
+	return g_variant_new ("(@as@a" EV_SANDBOX_LINK_ACTION_TYPE ")",
+			      new_maybe_string (ev_link_get_title (link)),
+			      _ev_sandbox_optional_new (EV_SANDBOX_LINK_ACTION_TYPE,
+							action != NULL ? link_action_serialize (action) : NULL));
+}
+
+EvLink *
+_ev_sandbox_link_parse (GVariant  *value,
+			gint       n_pages,
+			GError   **error)
+{
+	g_autoptr(GVariant) title_value = NULL;
+	g_autoptr(GVariant) action_value = NULL;
+	g_autoptr(GVariant) action_child = NULL;
+	g_autoptr(EvLinkAction) action = NULL;
+	g_autofree gchar *title = NULL;
+
+	g_variant_get (value, "(@as@a" EV_SANDBOX_LINK_ACTION_TYPE ")",
+		       &title_value, &action_value);
+
+	if (!parse_maybe_string (title_value, &title, error))
+		return NULL;
+
+	if (!_ev_sandbox_optional_get (action_value, &action_child, error))
+		return NULL;
+	if (action_child != NULL) {
+		action = link_action_parse (action_child, n_pages, error);
+		if (action == NULL)
+			return NULL;
+	}
+
+	return ev_link_new (title, action);
+}
+
+gboolean
+_ev_sandbox_rectangle_parse (GVariant     *value,
+			     EvRectangle  *rectangle,
+			     GError      **error)
+{
+	g_variant_get (value, EV_SANDBOX_RECTANGLE_TYPE,
+		       &rectangle->x1, &rectangle->y1, &rectangle->x2, &rectangle->y2);
+
+	if (!is_valid_coordinate (rectangle->x1) || !is_valid_coordinate (rectangle->y1) ||
+	    !is_valid_coordinate (rectangle->x2) || !is_valid_coordinate (rectangle->y2))
+		return set_invalid (error, "rectangle");
+
+	return TRUE;
+}
+
+/**
+ * _ev_sandbox_source_link_serialize:
+ * @link: (nullable): the result of a SyncTeX backward search
+ *
+ * Returns: an optional %EV_SANDBOX_SOURCE_LINK_TYPE
+ */
+GVariant *
+_ev_sandbox_source_link_serialize (EvSourceLink *link)
+{
+	return _ev_sandbox_optional_new (EV_SANDBOX_SOURCE_LINK_TYPE,
+					 link != NULL ?
+					 g_variant_new ("(^ayii)", link->filename, link->line, link->col) :
+					 NULL);
+}
+
+/* The file name is a byte string, as in the SyncTeX file */
+gboolean
+_ev_sandbox_source_link_parse (GVariant      *value,
+			       EvSourceLink **link,
+			       GError       **error)
+{
+	g_autoptr(GVariant) child = NULL;
+	g_autoptr(GVariant) bytes = NULL;
+	g_autofree gchar *filename = NULL;
+	gint32 line, column;
+
+	*link = NULL;
+	if (!_ev_sandbox_optional_get (value, &child, error))
+		return FALSE;
+	if (child == NULL)
+		return TRUE;
+
+	g_variant_get (child, "(@ayii)", &bytes, &line, &column);
+	if (!parse_bytestring (bytes, &filename, error))
+		return FALSE;
+	if (*filename == '\0' || line < 0 || column < -1)
+		return set_invalid (error, "source link");
+
+	*link = ev_source_link_new (filename, line, column);
+	return TRUE;
+}
+
+/**
+ * _ev_sandbox_synctex_mapping_serialize:
+ * @mapping: (nullable): the result of a SyncTeX forward search
+ *
+ * Returns: an optional %EV_SANDBOX_SYNCTEX_MAPPING_TYPE
+ */
+GVariant *
+_ev_sandbox_synctex_mapping_serialize (EvMapping *mapping)
+{
+	return _ev_sandbox_optional_new (EV_SANDBOX_SYNCTEX_MAPPING_TYPE,
+					 mapping != NULL ?
+					 g_variant_new ("(i(dddd))", GPOINTER_TO_INT (mapping->data),
+							mapping->area.x1, mapping->area.y1,
+							mapping->area.x2, mapping->area.y2) :
+					 NULL);
+}
+
+/* The page index is in mapping->data, as ev_document_synctex_forward_search() */
+gboolean
+_ev_sandbox_synctex_mapping_parse (GVariant   *value,
+				   gint        n_pages,
+				   EvMapping **mapping,
+				   GError    **error)
+{
+	g_autoptr(GVariant) child = NULL;
+	g_autoptr(GVariant) area = NULL;
+	EvRectangle rectangle;
+	gint32 page;
+
+	*mapping = NULL;
+	if (!_ev_sandbox_optional_get (value, &child, error))
+		return FALSE;
+	if (child == NULL)
+		return TRUE;
+
+	g_variant_get (child, "(i@" EV_SANDBOX_RECTANGLE_TYPE ")", &page, &area);
+	if (page < 0 || page >= n_pages)
+		return set_invalid (error, "page");
+	if (!_ev_sandbox_rectangle_parse (area, &rectangle, error))
+		return FALSE;
+
+	*mapping = g_new (EvMapping, 1);
+	(*mapping)->area = rectangle;
+	(*mapping)->data = GINT_TO_POINTER (page);
+	return TRUE;
+}
+
+/**
+ * _ev_sandbox_region_serialize:
+ * @region: (nullable): a region
+ *
+ * Returns: an %EV_SANDBOX_REGION_TYPE, empty for %NULL
+ */
+GVariant *
+_ev_sandbox_region_serialize (cairo_region_t *region)
+{
+	g_autofree cairo_rectangle_int_t *rectangles = NULL;
+	gint i, n;
+
+	n = region != NULL ? MIN (cairo_region_num_rectangles (region), EV_SANDBOX_MAX_RECTANGLES) : 0;
+	rectangles = g_new (cairo_rectangle_int_t, MAX (n, 1));
+	for (i = 0; i < n; i++)
+		cairo_region_get_rectangle (region, i, &rectangles[i]);
+
+	return g_variant_new_fixed_array (G_VARIANT_TYPE ("(iiii)"), rectangles, n,
+					  sizeof (cairo_rectangle_int_t));
+}
+
+cairo_region_t *
+_ev_sandbox_region_parse (GVariant  *value,
+			  GError   **error)
+{
+	const cairo_rectangle_int_t *rectangles;
+	gsize i, n;
+
+	/* (iiii) has the layout of cairo_rectangle_int_t */
+	G_STATIC_ASSERT (sizeof (cairo_rectangle_int_t) == 4 * sizeof (gint32));
+
+	rectangles = g_variant_get_fixed_array (value, &n, sizeof (cairo_rectangle_int_t));
+	if (n > EV_SANDBOX_MAX_RECTANGLES) {
+		set_invalid (error, "region");
+		return NULL;
+	}
+
+	for (i = 0; i < n; i++) {
+		const cairo_rectangle_int_t *r = &rectangles[i];
+
+		if (r->x < -EV_SANDBOX_MAX_REGION_COORDINATE || r->x > EV_SANDBOX_MAX_REGION_COORDINATE ||
+		    r->y < -EV_SANDBOX_MAX_REGION_COORDINATE || r->y > EV_SANDBOX_MAX_REGION_COORDINATE ||
+		    r->width < 0 || r->width > EV_SANDBOX_MAX_REGION_COORDINATE ||
+		    r->height < 0 || r->height > EV_SANDBOX_MAX_REGION_COORDINATE) {
+			set_invalid (error, "region");
+			return NULL;
+		}
+	}
+
+	return cairo_region_create_rectangles (rectangles, n);
+}
+
+/**
+ * _ev_sandbox_rectangles_parse:
+ * @value: an %EV_SANDBOX_RECTANGLES_TYPE
+ * @areas: (out) (transfer full): the rectangles, allocated with g_new()
+ *   as the backends do, or %NULL if there are none
+ */
+gboolean
+_ev_sandbox_rectangles_parse (GVariant     *value,
+			      EvRectangle **areas,
+			      guint        *n_areas,
+			      GError      **error)
+{
+	const EvRectangle *rectangles;
+	gsize i, n;
+
+	G_STATIC_ASSERT (sizeof (EvRectangle) == 4 * sizeof (gdouble));
+
+	*areas = NULL;
+	*n_areas = 0;
+
+	rectangles = g_variant_get_fixed_array (value, &n, sizeof (gdouble));
+	if (n % 4 != 0 || n / 4 > EV_SANDBOX_MAX_RECTANGLES)
+		return set_invalid (error, "rectangles");
+	n /= 4;
+	if (n == 0)
+		return TRUE;
+
+	for (i = 0; i < n; i++) {
+		const EvRectangle *r = &rectangles[i];
+
+		if (!is_valid_coordinate (r->x1) || !is_valid_coordinate (r->y1) ||
+		    !is_valid_coordinate (r->x2) || !is_valid_coordinate (r->y2))
+			return set_invalid (error, "rectangle");
+	}
+
+	*areas = g_memdup2 (rectangles, n * sizeof (EvRectangle));
+	*n_areas = n;
+
+	return TRUE;
+}
+
+/*
+ * The attributes that backends set (the PDF backend: family, size,
+ * underline, foreground), and a few more; others are left out.
+ */
+GVariant *
+_ev_sandbox_text_attrs_serialize (PangoAttrList *attrs)
+{
+	GVariantBuilder builder;
+	GSList *list, *l;
+	guint n = 0;
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_TEXT_ATTR_TYPE));
+	list = attrs != NULL ? pango_attr_list_get_attributes (attrs) : NULL;
+	for (l = list; l != NULL; l = l->next) {
+		PangoAttribute *attr = l->data;
+		const gchar *type = NULL;
+		GVariant *value = NULL;
+
+		switch (attr->klass->type) {
+		case PANGO_ATTR_FAMILY: {
+			g_autofree gchar *family = g_utf8_make_valid (((PangoAttrString *) attr)->value, -1);
+
+			type = "family";
+			value = g_variant_new_string (family);
+			break;
+		}
+		case PANGO_ATTR_SIZE:
+			type = "size";
+			value = g_variant_new_int32 (((PangoAttrSize *) attr)->size);
+			break;
+		case PANGO_ATTR_UNDERLINE:
+			type = "underline";
+			value = g_variant_new_int32 (((PangoAttrInt *) attr)->value);
+			break;
+		case PANGO_ATTR_WEIGHT:
+			type = "weight";
+			value = g_variant_new_int32 (((PangoAttrInt *) attr)->value);
+			break;
+		case PANGO_ATTR_STYLE:
+			type = "style";
+			value = g_variant_new_int32 (((PangoAttrInt *) attr)->value);
+			break;
+		case PANGO_ATTR_FOREGROUND: {
+			PangoColor *color = &((PangoAttrColor *) attr)->color;
+
+			type = "foreground";
+			value = g_variant_new ("(qqq)", color->red, color->green, color->blue);
+			break;
+		}
+		default:
+			break;
+		}
+
+		if (type != NULL && n++ < EV_SANDBOX_MAX_RECTANGLES)
+			g_variant_builder_add (&builder, EV_SANDBOX_TEXT_ATTR_TYPE,
+					       attr->start_index, attr->end_index, type, value);
+		else if (value != NULL)
+			g_variant_unref (g_variant_ref_sink (value));
+	}
+	g_slist_free_full (list, (GDestroyNotify) pango_attribute_destroy);
+
+	return g_variant_builder_end (&builder);
+}
+
+static PangoAttribute *
+text_attr_parse (const gchar *type,
+		 GVariant    *value)
+{
+	gint32 i;
+
+	if (g_str_equal (type, "family") && g_variant_is_of_type (value, G_VARIANT_TYPE_STRING)) {
+		gsize length;
+		const gchar *family = g_variant_get_string (value, &length);
+
+		return length <= EV_SANDBOX_MAX_NAME_LENGTH ? pango_attr_family_new (family) : NULL;
+	}
+
+	if (g_str_equal (type, "foreground") && g_variant_is_of_type (value, G_VARIANT_TYPE ("(qqq)"))) {
+		guint16 red, green, blue;
+
+		g_variant_get (value, "(qqq)", &red, &green, &blue);
+		return pango_attr_foreground_new (red, green, blue);
+	}
+
+	if (!g_variant_is_of_type (value, G_VARIANT_TYPE_INT32))
+		return NULL;
+
+	i = g_variant_get_int32 (value);
+	if (g_str_equal (type, "size") && i >= 0)
+		return pango_attr_size_new (i);
+	if (g_str_equal (type, "underline") && i >= PANGO_UNDERLINE_NONE && i <= PANGO_UNDERLINE_ERROR_LINE)
+		return pango_attr_underline_new (i);
+	if (g_str_equal (type, "weight") && i >= PANGO_WEIGHT_THIN && i <= PANGO_WEIGHT_ULTRAHEAVY)
+		return pango_attr_weight_new (i);
+	if (g_str_equal (type, "style") && i >= PANGO_STYLE_NORMAL && i <= PANGO_STYLE_ITALIC)
+		return pango_attr_style_new (i);
+
+	return NULL;
+}
+
+/* Refused as a whole if any attribute fails the checks, or ends past
+ * @n_bytes, the length of the page's text */
+PangoAttrList *
+_ev_sandbox_text_attrs_parse (GVariant  *value,
+			      guint      n_bytes,
+			      GError   **error)
+{
+	PangoAttrList *attrs;
+	gsize i, n;
+
+	n = g_variant_n_children (value);
+	if (n > EV_SANDBOX_MAX_RECTANGLES) {
+		set_invalid (error, "text attributes");
+		return NULL;
+	}
+
+	attrs = pango_attr_list_new ();
+	for (i = 0; i < n; i++) {
+		g_autoptr(GVariant) attr_value = NULL;
+		PangoAttribute *attr;
+		const gchar *type;
+		guint32 start, end;
+
+		g_variant_get_child (value, i, "(uu&sv)", &start, &end, &type, &attr_value);
+		attr = start <= end && end <= n_bytes ? text_attr_parse (type, attr_value) : NULL;
+		if (attr == NULL) {
+			pango_attr_list_unref (attrs);
+			set_invalid (error, "text attribute");
+			return NULL;
+		}
+
+		attr->start_index = start;
+		attr->end_index = end;
+		pango_attr_list_insert (attrs, attr);
+	}
+
+	return attrs;
+}
+
+#define INFO_FIELDS_MASK ((EV_DOCUMENT_INFO_CONTAINS_JS << 1) - 1)
+
+static void
+add_info_string (GVariantBuilder *builder,
+		 const gchar     *key,
+		 const gchar     *value)
+{
+	g_autofree gchar *valid = NULL;
+
+	if (value == NULL)
+		return;
+
+	valid = g_utf8_make_valid (value, -1);
+	g_variant_builder_add (builder, "{sv}", key, g_variant_new_string (valid));
+}
+
+static void
+add_info_datetime (GVariantBuilder *builder,
+		   const gchar     *key,
+		   GDateTime       *datetime)
+{
+	g_autofree gchar *iso = NULL;
+
+	if (datetime == NULL)
+		return;
+
+	iso = g_date_time_format_iso8601 (datetime);
+	if (iso != NULL)
+		g_variant_builder_add (builder, "{sv}", key, g_variant_new_string (iso));
+}
+
+/* Helper side: only the fields in fields_mask */
+GVariant *
+_ev_sandbox_document_info_serialize (EvDocumentInfo *info)
+{
+	GVariantBuilder builder;
+	guint mask = info->fields_mask;
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE_VARDICT);
+	g_variant_builder_add (&builder, "{sv}", "fields-mask",
+			       g_variant_new_uint32 (mask & INFO_FIELDS_MASK));
+	if (mask & EV_DOCUMENT_INFO_TITLE)
+		add_info_string (&builder, "title", info->title);
+	if (mask & EV_DOCUMENT_INFO_FORMAT)
+		add_info_string (&builder, "format", info->format);
+	if (mask & EV_DOCUMENT_INFO_AUTHOR)
+		add_info_string (&builder, "author", info->author);
+	if (mask & EV_DOCUMENT_INFO_SUBJECT)
+		add_info_string (&builder, "subject", info->subject);
+	if (mask & EV_DOCUMENT_INFO_KEYWORDS)
+		add_info_string (&builder, "keywords", info->keywords);
+	if (mask & EV_DOCUMENT_INFO_CREATOR)
+		add_info_string (&builder, "creator", info->creator);
+	if (mask & EV_DOCUMENT_INFO_PRODUCER)
+		add_info_string (&builder, "producer", info->producer);
+	if (mask & EV_DOCUMENT_INFO_LINEARIZED)
+		add_info_string (&builder, "linearized", info->linearized);
+	if (mask & EV_DOCUMENT_INFO_SECURITY)
+		add_info_string (&builder, "security", info->security);
+	if (mask & EV_DOCUMENT_INFO_CREATION_DATETIME)
+		add_info_datetime (&builder, "created", ev_document_info_get_created_datetime (info));
+	if (mask & EV_DOCUMENT_INFO_MOD_DATETIME)
+		add_info_datetime (&builder, "modified", ev_document_info_get_modified_datetime (info));
+	if (mask & EV_DOCUMENT_INFO_N_PAGES)
+		g_variant_builder_add (&builder, "{sv}", "n-pages", g_variant_new_int32 (info->n_pages));
+	if (mask & EV_DOCUMENT_INFO_LAYOUT)
+		g_variant_builder_add (&builder, "{sv}", "layout", g_variant_new_uint32 (info->layout));
+	if (mask & EV_DOCUMENT_INFO_START_MODE)
+		g_variant_builder_add (&builder, "{sv}", "mode", g_variant_new_uint32 (info->mode));
+	if (mask & EV_DOCUMENT_INFO_UI_HINTS)
+		g_variant_builder_add (&builder, "{sv}", "ui-hints", g_variant_new_uint32 (info->ui_hints));
+	if (mask & EV_DOCUMENT_INFO_PERMISSIONS)
+		g_variant_builder_add (&builder, "{sv}", "permissions", g_variant_new_uint32 (info->permissions));
+	if (mask & EV_DOCUMENT_INFO_PAPER_SIZE)
+		g_variant_builder_add (&builder, "{sv}", "paper-size",
+				       g_variant_new ("(dd)", info->paper_width, info->paper_height));
+	if (mask & EV_DOCUMENT_INFO_CONTAINS_JS)
+		g_variant_builder_add (&builder, "{sv}", "contains-js", g_variant_new_uint32 (info->contains_js));
+	if ((mask & EV_DOCUMENT_INFO_LICENSE) && info->license != NULL) {
+		EvDocumentLicense *license = info->license;
+		g_autofree gchar *text = g_utf8_make_valid (license->text != NULL ? license->text : "", -1);
+		g_autofree gchar *uri = g_utf8_make_valid (license->uri != NULL ? license->uri : "", -1);
+		g_autofree gchar *web = g_utf8_make_valid (license->web_statement != NULL ? license->web_statement : "", -1);
+
+		g_variant_builder_add (&builder, "{sv}", "license",
+				       g_variant_new ("(@as@as@as)",
+						      _ev_sandbox_optional_new ("s", license->text != NULL ? g_variant_new_string (text) : NULL),
+						      _ev_sandbox_optional_new ("s", license->uri != NULL ? g_variant_new_string (uri) : NULL),
+						      _ev_sandbox_optional_new ("s", license->web_statement != NULL ? g_variant_new_string (web) : NULL)));
+	}
+
+	return g_variant_builder_end (&builder);
+}
+
+/* A field in the sent mask without a value keeps its bit, as in-process */
+static gchar *
+lookup_info_string (GVariant    *dict,
+		    const gchar *key,
+		    guint        sent,
+		    guint       *mask,
+		    guint        field)
+{
+	g_autoptr(GVariant) value = NULL;
+	gsize length;
+
+	if (!(sent & field))
+		return NULL;
+
+	value = g_variant_lookup_value (dict, key, NULL);
+	if (value == NULL) {
+		*mask |= field;
+		return NULL;
+	}
+
+	if (!g_variant_is_of_type (value, G_VARIANT_TYPE_STRING))
+		return NULL;
+	g_variant_get_string (value, &length);
+	if (length > EV_SANDBOX_MAX_STRING_LENGTH)
+		return NULL;
+
+	*mask |= field;
+	return g_variant_dup_string (value, NULL);
+}
+
+static gboolean
+lookup_info_uint (GVariant    *dict,
+		  const gchar *key,
+		  guint32      max,
+		  guint32     *value)
+{
+	return g_variant_lookup (dict, key, "u", value) && *value <= max;
+}
+
+static GDateTime *
+lookup_info_datetime (GVariant    *dict,
+		      const gchar *key)
+{
+	const gchar *value;
+
+	if (!g_variant_lookup (dict, key, "&s", &value) || strlen (value) > 64)
+		return NULL;
+
+	return g_date_time_new_from_iso8601 (value, NULL);
+}
+
+/*
+ * Viewer side: a field that fails the checks is left out (it is not
+ * in fields_mask), as if the document did not have it.
+ */
+EvDocumentInfo *
+_ev_sandbox_document_info_parse (GVariant *dict)
+{
+	EvDocumentInfo *info = ev_document_info_new ();
+	g_autoptr(GVariant) license = NULL;
+	GDateTime *datetime;
+	gdouble width, height;
+	guint32 value, sent = 0;
+	gint32 n_pages;
+
+	if (g_variant_lookup (dict, "fields-mask", "u", &sent))
+		sent &= INFO_FIELDS_MASK;
+
+	info->title = lookup_info_string (dict, "title", sent, &info->fields_mask, EV_DOCUMENT_INFO_TITLE);
+	info->format = lookup_info_string (dict, "format", sent, &info->fields_mask, EV_DOCUMENT_INFO_FORMAT);
+	info->author = lookup_info_string (dict, "author", sent, &info->fields_mask, EV_DOCUMENT_INFO_AUTHOR);
+	info->subject = lookup_info_string (dict, "subject", sent, &info->fields_mask, EV_DOCUMENT_INFO_SUBJECT);
+	info->keywords = lookup_info_string (dict, "keywords", sent, &info->fields_mask, EV_DOCUMENT_INFO_KEYWORDS);
+	info->creator = lookup_info_string (dict, "creator", sent, &info->fields_mask, EV_DOCUMENT_INFO_CREATOR);
+	info->producer = lookup_info_string (dict, "producer", sent, &info->fields_mask, EV_DOCUMENT_INFO_PRODUCER);
+	info->linearized = lookup_info_string (dict, "linearized", sent, &info->fields_mask, EV_DOCUMENT_INFO_LINEARIZED);
+	info->security = lookup_info_string (dict, "security", sent, &info->fields_mask, EV_DOCUMENT_INFO_SECURITY);
+
+	datetime = (sent & EV_DOCUMENT_INFO_CREATION_DATETIME) ? lookup_info_datetime (dict, "created") : NULL;
+	if (datetime != NULL) {
+		ev_document_info_take_created_datetime (info, datetime);
+		info->fields_mask |= EV_DOCUMENT_INFO_CREATION_DATETIME;
+	}
+	datetime = (sent & EV_DOCUMENT_INFO_MOD_DATETIME) ? lookup_info_datetime (dict, "modified") : NULL;
+	if (datetime != NULL) {
+		ev_document_info_take_modified_datetime (info, datetime);
+		info->fields_mask |= EV_DOCUMENT_INFO_MOD_DATETIME;
+	}
+
+	if ((sent & EV_DOCUMENT_INFO_N_PAGES) && g_variant_lookup (dict, "n-pages", "i", &n_pages) &&
+	    n_pages >= 0 && n_pages <= EV_SANDBOX_MAX_PAGES) {
+		info->n_pages = n_pages;
+		info->fields_mask |= EV_DOCUMENT_INFO_N_PAGES;
+	}
+	if ((sent & EV_DOCUMENT_INFO_LAYOUT) && lookup_info_uint (dict, "layout", EV_DOCUMENT_LAYOUT_TWO_PAGE_RIGHT, &value)) {
+		info->layout = value;
+		info->fields_mask |= EV_DOCUMENT_INFO_LAYOUT;
+	}
+	if ((sent & EV_DOCUMENT_INFO_START_MODE) && lookup_info_uint (dict, "mode", EV_DOCUMENT_MODE_USE_ATTACHMENTS, &value)) {
+		info->mode = value;
+		info->fields_mask |= EV_DOCUMENT_INFO_START_MODE;
+	}
+	if ((sent & EV_DOCUMENT_INFO_UI_HINTS) && lookup_info_uint (dict, "ui-hints", G_MAXUINT32, &value) &&
+	    (value & ~(guint32) ((EV_DOCUMENT_UI_HINT_DIRECTION_RTL << 1) - 1)) == 0) {
+		info->ui_hints = value;
+		info->fields_mask |= EV_DOCUMENT_INFO_UI_HINTS;
+	}
+	if ((sent & EV_DOCUMENT_INFO_PERMISSIONS) && lookup_info_uint (dict, "permissions", G_MAXUINT32, &value) &&
+	    (value & ~(guint32) EV_DOCUMENT_PERMISSIONS_FULL) == 0) {
+		info->permissions = value;
+		info->fields_mask |= EV_DOCUMENT_INFO_PERMISSIONS;
+	}
+	if ((sent & EV_DOCUMENT_INFO_CONTAINS_JS) && lookup_info_uint (dict, "contains-js", EV_DOCUMENT_CONTAINS_JS_YES, &value)) {
+		info->contains_js = value;
+		info->fields_mask |= EV_DOCUMENT_INFO_CONTAINS_JS;
+	}
+	if ((sent & EV_DOCUMENT_INFO_PAPER_SIZE) &&
+	    g_variant_lookup (dict, "paper-size", "(dd)", &width, &height) &&
+	    is_valid_coordinate (width) && is_valid_coordinate (height) &&
+	    width >= 0 && height >= 0) {
+		info->paper_width = width;
+		info->paper_height = height;
+		info->fields_mask |= EV_DOCUMENT_INFO_PAPER_SIZE;
+	}
+
+	license = (sent & EV_DOCUMENT_INFO_LICENSE) ?
+		g_variant_lookup_value (dict, "license", G_VARIANT_TYPE ("(asasas)")) : NULL;
+	if (license != NULL) {
+		g_autoptr(GVariant) text = NULL, uri = NULL, web = NULL;
+		EvDocumentLicense *l = ev_document_license_new ();
+
+		g_variant_get (license, "(@as@as@as)", &text, &uri, &web);
+		if (parse_maybe_string (text, &l->text, NULL) &&
+		    parse_maybe_string (uri, &l->uri, NULL) &&
+		    parse_maybe_string (web, &l->web_statement, NULL)) {
+			info->license = l;
+			info->fields_mask |= EV_DOCUMENT_INFO_LICENSE;
+		} else {
+			ev_document_license_free (l);
+		}
+	}
+
+	return info;
+}
+
+GVariant *
+_ev_sandbox_link_mapping_serialize (EvMappingList *mapping_list)
+{
+	GVariantBuilder builder;
+	GList *l;
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_LINK_MAPPING_TYPE));
+	for (l = mapping_list != NULL ? ev_mapping_list_get_list (mapping_list) : NULL; l != NULL; l = l->next) {
+		EvMapping *mapping = l->data;
+
+		if (!EV_IS_LINK (mapping->data))
+			continue;
+		g_variant_builder_add (&builder, "((dddd)@" EV_SANDBOX_LINK_TYPE ")",
+				       mapping->area.x1, mapping->area.y1,
+				       mapping->area.x2, mapping->area.y2,
+				       _ev_sandbox_link_serialize (mapping->data));
+	}
+
+	return g_variant_builder_end (&builder);
+}
+
+/**
+ * _ev_sandbox_link_mapping_parse:
+ * @value: an array of %EV_SANDBOX_LINK_MAPPING_TYPE
+ *
+ * A link that fails the checks is left out, with a debug message, as a
+ * broken link would not work in-process either; a list that is too
+ * long is refused.
+ */
+EvMappingList *
+_ev_sandbox_link_mapping_parse (GVariant  *value,
+				guint      page,
+				gint       n_pages,
+				GError   **error)
+{
+	GList *list = NULL;
+	gsize i, n;
+
+	n = g_variant_n_children (value);
+	if (n > EV_SANDBOX_MAX_LIST_LENGTH) {
+		set_invalid (error, "link list");
+		return NULL;
+	}
+
+	for (i = 0; i < n; i++) {
+		g_autoptr(GVariant) child = g_variant_get_child_value (value, i);
+		g_autoptr(GVariant) area = NULL;
+		g_autoptr(GVariant) link_value = NULL;
+		g_autoptr(GError) link_error = NULL;
+		EvRectangle rectangle;
+		EvMapping *mapping;
+		EvLink *link;
+
+		g_variant_get (child, "(@(dddd)@" EV_SANDBOX_LINK_TYPE ")", &area, &link_value);
+		if (!_ev_sandbox_rectangle_parse (area, &rectangle, &link_error) ||
+		    (link = _ev_sandbox_link_parse (link_value, n_pages, &link_error)) == NULL) {
+			g_debug ("Link %" G_GSIZE_FORMAT " of page %u left out: %s",
+				 i, page, link_error->message);
+			continue;
+		}
+
+		mapping = g_new (EvMapping, 1);
+		mapping->area = rectangle;
+		mapping->data = link;
+		list = g_list_prepend (list, mapping);
+	}
+
+	return ev_mapping_list_new (page, g_list_reverse (list), g_object_unref);
+}
+
+static gint
+get_named_page (EvLink                *link,
+		EvSandboxFindLinkPage  find_link_page,
+		gpointer               user_data)
+{
+	EvLinkAction *action = link != NULL ? ev_link_get_action (link) : NULL;
+	EvLinkDest *dest = action != NULL ? ev_link_action_get_dest (action) : NULL;
+
+	if (dest == NULL || ev_link_action_get_action_type (action) != EV_LINK_ACTION_TYPE_GOTO_DEST ||
+	    ev_link_dest_get_dest_type (dest) != EV_LINK_DEST_TYPE_NAMED ||
+	    ev_link_dest_get_named_dest (dest) == NULL)
+		return -2;
+
+	return find_link_page (ev_link_dest_get_named_dest (dest), user_data);
+}
+
+static void
+serialize_outline_level (GListModel            *model,
+			 guint                  depth,
+			 GVariantBuilder       *builder,
+			 guint                 *n_items,
+			 EvSandboxFindLinkPage  find_link_page,
+			 gpointer               user_data)
+{
+	guint i, n = g_list_model_get_n_items (model);
+
+	for (i = 0; i < n; i++) {
+		g_autoptr(EvOutlineItem) item = g_list_model_get_item (model, i);
+		EvLink *link = ev_outline_item_get_link (item);
+		GListModel *children = ev_outline_item_get_children (item);
+
+		if (*n_items >= EV_SANDBOX_MAX_OUTLINE_ITEMS)
+			return;
+
+		g_variant_builder_add (builder, "(u@asb@a" EV_SANDBOX_LINK_TYPE "i)",
+				       depth,
+				       new_maybe_string (ev_outline_item_get_title (item)),
+				       ev_outline_item_get_expand (item),
+				       _ev_sandbox_optional_new (EV_SANDBOX_LINK_TYPE,
+								 EV_IS_LINK (link) ? _ev_sandbox_link_serialize (link) : NULL),
+				       get_named_page (EV_IS_LINK (link) ? link : NULL,
+						       find_link_page, user_data));
+		(*n_items)++;
+
+		/* Deeper items are left out, as the viewer would refuse them */
+		if (children != NULL && depth < EV_SANDBOX_MAX_OUTLINE_DEPTH)
+			serialize_outline_level (children, depth + 1, builder, n_items,
+						 find_link_page, user_data);
+	}
+}
+
+/**
+ * _ev_sandbox_links_model_serialize:
+ * @model: (nullable): a model from ev_document_links_get_links_model()
+ * @find_link_page: resolves named destinations, so that the viewer
+ *   does not ask for each item
+ *
+ * Returns: an optional array of %EV_SANDBOX_OUTLINE_ITEM_TYPE, the
+ *   items in depth-first order
+ */
+GVariant *
+_ev_sandbox_links_model_serialize (GListModel            *model,
+				   EvSandboxFindLinkPage  find_link_page,
+				   gpointer               user_data)
+{
+	GVariantBuilder builder;
+	guint n_items = 0;
+
+	if (model == NULL)
+		return _ev_sandbox_optional_new ("a" EV_SANDBOX_OUTLINE_ITEM_TYPE, NULL);
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_OUTLINE_ITEM_TYPE));
+	serialize_outline_level (model, 0, &builder, &n_items, find_link_page, user_data);
+
+	return _ev_sandbox_optional_new ("a" EV_SANDBOX_OUTLINE_ITEM_TYPE,
+					 g_variant_builder_end (&builder));
+}
+
+/* The depth of the item after @i, or 0 if it is the last one */
+static guint32
+get_next_depth (GVariant *items,
+		gsize     i)
+{
+	g_autoptr(GVariant) next = NULL;
+	guint32 depth;
+
+	if (i + 1 >= g_variant_n_children (items))
+		return 0;
+
+	next = g_variant_get_child_value (items, i + 1);
+	g_variant_get_child (next, 0, "u", &depth);
+
+	return depth;
+}
+
+/**
+ * _ev_sandbox_links_model_parse:
+ * @value: an optional array of %EV_SANDBOX_OUTLINE_ITEM_TYPE
+ * @named_page: (nullable): called with the pages of named destinations
+ *
+ * Builds the model that ev_document_links_get_links_model() returns.
+ * The tree structure is checked; an item whose link fails the checks
+ * keeps its title, without the link.
+ *
+ * Returns: (transfer full) (nullable): the model, or %NULL without
+ *   error if the document has no outline
+ */
+GListModel *
+_ev_sandbox_links_model_parse (GVariant            *value,
+			       gint                 n_pages,
+			       EvSandboxNamedPage   named_page,
+			       gpointer             user_data,
+			       GError             **error)
+{
+	g_autoptr(GVariant) items = NULL;
+	/* Owned by the items that hold them, but the first */
+	GListStore *stores[EV_SANDBOX_MAX_OUTLINE_DEPTH + 1];
+	guint32 previous_depth = 0;
+	gsize i, n;
+
+	if (!_ev_sandbox_optional_get (value, &items, error) || items == NULL)
+		return NULL;
+
+	n = g_variant_n_children (items);
+	if (n > EV_SANDBOX_MAX_OUTLINE_ITEMS) {
+		set_invalid (error, "outline");
+		return NULL;
+	}
+
+	stores[0] = g_list_store_new (EV_TYPE_OUTLINE_ITEM);
+
+	for (i = 0; i < n; i++) {
+		g_autoptr(GVariant) child = g_variant_get_child_value (items, i);
+		g_autoptr(GVariant) title_value = NULL;
+		g_autoptr(GVariant) link_value = NULL;
+		g_autoptr(GVariant) link_child = NULL;
+		g_autoptr(GError) link_error = NULL;
+		g_autoptr(EvLink) link = NULL;
+		g_autoptr(GListStore) children = NULL;
+		g_autoptr(EvOutlineItem) item = NULL;
+		g_autofree gchar *title = NULL;
+		gboolean expand;
+		guint32 depth;
+		gint32 page;
+
+		g_variant_get (child, "(u@asb@a" EV_SANDBOX_LINK_TYPE "i)",
+			       &depth, &title_value, &expand, &link_value, &page);
+
+		if (depth > EV_SANDBOX_MAX_OUTLINE_DEPTH ||
+		    (i == 0 && depth != 0) || depth > previous_depth + 1 ||
+		    !parse_maybe_string (title_value, &title, error)) {
+			if (error != NULL && *error == NULL)
+				set_invalid (error, "outline");
+			g_object_unref (stores[0]);
+			return NULL;
+		}
+
+		if (!_ev_sandbox_optional_get (link_value, &link_child, &link_error)) {
+			g_debug ("Link of outline item %" G_GSIZE_FORMAT " left out: %s",
+				 i, link_error->message);
+		} else if (link_child != NULL) {
+			link = _ev_sandbox_link_parse (link_child, n_pages, &link_error);
+			if (link == NULL)
+				g_debug ("Link of outline item %" G_GSIZE_FORMAT " left out: %s",
+					 i, link_error->message);
+		}
+
+		/* Items without children have none, not an empty list */
+		if (depth < EV_SANDBOX_MAX_OUTLINE_DEPTH && get_next_depth (items, i) == depth + 1) {
+			children = g_list_store_new (EV_TYPE_OUTLINE_ITEM);
+			stores[depth + 1] = children;
+		}
+
+		item = ev_outline_item_new (title, link, expand, G_LIST_MODEL (children));
+		g_list_store_append (stores[depth], item);
+
+		if (named_page != NULL && link != NULL && page >= -1 && page < n_pages) {
+			EvLinkAction *action = ev_link_get_action (link);
+			EvLinkDest *dest = action != NULL ? ev_link_action_get_dest (action) : NULL;
+
+			if (dest != NULL &&
+			    ev_link_action_get_action_type (action) == EV_LINK_ACTION_TYPE_GOTO_DEST &&
+			    ev_link_dest_get_dest_type (dest) == EV_LINK_DEST_TYPE_NAMED &&
+			    ev_link_dest_get_named_dest (dest) != NULL)
+				named_page (ev_link_dest_get_named_dest (dest), page, user_data);
+		}
+
+		previous_depth = depth;
+	}
+
+	return G_LIST_MODEL (stores[0]);
+}

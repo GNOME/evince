@@ -29,6 +29,9 @@ G_BEGIN_DECLS
 
 typedef struct _EvBackendInfo EvBackendInfo;
 
+/* The factory attaches the EvBackendInfo of the backend to each document */
+#define EV_BACKEND_INFO_DATA_KEY "ev-backend-info"
+
 struct _EvBackendInfo {
         /* These two fields must be first for API/ABI compat with EvTypeInfo */
         gchar       *type_desc;

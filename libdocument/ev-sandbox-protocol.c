@@ -1,0 +1,377 @@
+/*
+ * Copyright (C) 2026 Germán Poo-Caamaño <gpoo@gnome.org>
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2, or (at your option)
+ * any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
+ */
+
+#include "config.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "ev-document.h"
+#include "ev-document-find.h"
+#include "ev-document-links.h"
+#include "ev-document-security.h"
+#include "ev-document-text.h"
+#include "ev-selection.h"
+#include "ev-sandbox-protocol.h"
+
+/* Surfaces are always sent as CAIRO_FORMAT_ARGB32 */
+#define EV_SANDBOX_SURFACE_FORMAT CAIRO_FORMAT_ARGB32
+
+/* The helper can neither change nor truncate a surface once sent */
+#define EV_SANDBOX_REQUIRED_SEALS (F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE)
+
+/* EvDocumentError travels with its code, so EV_DOCUMENT_ERROR_ENCRYPTED
+ * still triggers the password dialog */
+void
+_ev_sandbox_register_error_domain (void)
+{
+	static const GDBusErrorEntry entries[] = {
+		{ EV_DOCUMENT_ERROR_INVALID, EV_SANDBOX_INTERFACE ".Error.Invalid" },
+		{ EV_DOCUMENT_ERROR_UNSUPPORTED_CONTENT, EV_SANDBOX_INTERFACE ".Error.UnsupportedContent" },
+		{ EV_DOCUMENT_ERROR_ENCRYPTED, EV_SANDBOX_INTERFACE ".Error.Encrypted" },
+	};
+	static gsize registered = 0;
+
+	g_dbus_error_register_error_domain (g_quark_to_string (EV_DOCUMENT_ERROR),
+					    &registered, entries, G_N_ELEMENTS (entries));
+}
+
+/* An interface (vfunc_offset 0), or an optional method of one */
+typedef struct {
+	const gchar   *name;
+	EvSandboxCaps  cap;
+	EvSandboxCaps  iface_cap;
+	GType        (*get_type) (void);
+	gsize          vfunc_offset;
+} CapEntry;
+
+#define IFACE(name, cap, get_type) \
+	{ name, cap, cap, get_type, 0 }
+#define VFUNC(name, cap, iface_cap, get_type, iface_struct, member) \
+	{ name, cap, iface_cap, get_type, G_STRUCT_OFFSET (iface_struct, member) }
+
+static const CapEntry cap_entries[] = {
+	IFACE ("EvDocumentSecurity", EV_SANDBOX_CAP_SECURITY, ev_document_security_get_type),
+	IFACE ("EvDocumentText", EV_SANDBOX_CAP_TEXT, ev_document_text_get_type),
+	VFUNC ("EvDocumentText.get_text", EV_SANDBOX_CAP_TEXT_GET_TEXT, EV_SANDBOX_CAP_TEXT,
+	       ev_document_text_get_type, EvDocumentTextInterface, get_text),
+	VFUNC ("EvDocumentText.get_text_mapping", EV_SANDBOX_CAP_TEXT_MAPPING, EV_SANDBOX_CAP_TEXT,
+	       ev_document_text_get_type, EvDocumentTextInterface, get_text_mapping),
+	VFUNC ("EvDocumentText.get_text_layout", EV_SANDBOX_CAP_TEXT_LAYOUT, EV_SANDBOX_CAP_TEXT,
+	       ev_document_text_get_type, EvDocumentTextInterface, get_text_layout),
+	VFUNC ("EvDocumentText.get_text_attrs", EV_SANDBOX_CAP_TEXT_ATTRS, EV_SANDBOX_CAP_TEXT,
+	       ev_document_text_get_type, EvDocumentTextInterface, get_text_attrs),
+	IFACE ("EvDocumentLinks", EV_SANDBOX_CAP_LINKS, ev_document_links_get_type),
+	IFACE ("EvDocumentFind", EV_SANDBOX_CAP_FIND, ev_document_find_get_type),
+	/* The only find method here takes options and returns
+	 * EvFindRectangles: find_text_extended() of the GTK 3 API, whose
+	 * name the protocol keeps.  There is no find_text_with_options(). */
+	VFUNC ("EvDocumentFind.find_text_extended", EV_SANDBOX_CAP_FIND_EXTENDED,
+	       EV_SANDBOX_CAP_FIND, ev_document_find_get_type, EvDocumentFindInterface,
+	       find_text),
+	VFUNC ("EvDocumentFind.get_supported_options", EV_SANDBOX_CAP_FIND_SUPPORTED_OPTIONS,
+	       EV_SANDBOX_CAP_FIND, ev_document_find_get_type, EvDocumentFindInterface,
+	       get_supported_options),
+	IFACE ("EvSelection", EV_SANDBOX_CAP_SELECTION, ev_selection_get_type),
+	VFUNC ("EvSelection.render_selection", EV_SANDBOX_CAP_SELECTION_RENDER,
+	       EV_SANDBOX_CAP_SELECTION, ev_selection_get_type, EvSelectionInterface,
+	       render_selection),
+	VFUNC ("EvSelection.get_selection_region", EV_SANDBOX_CAP_SELECTION_REGION,
+	       EV_SANDBOX_CAP_SELECTION, ev_selection_get_type, EvSelectionInterface,
+	       get_selection_region),
+};
+
+/**
+ * _ev_sandbox_caps_for_type:
+ *
+ * Helper side: what the proxy must implement for a backend of @type.
+ */
+EvSandboxCaps
+_ev_sandbox_caps_for_type (GType type)
+{
+	EvSandboxCaps caps = 0;
+	gpointer klass;
+	guint i;
+
+	klass = g_type_class_ref (type);
+	for (i = 0; i < G_N_ELEMENTS (cap_entries); i++) {
+		const CapEntry *entry = &cap_entries[i];
+		gpointer vtable;
+
+		vtable = g_type_interface_peek (klass, entry->get_type ());
+		if (vtable == NULL)
+			continue;
+		if (entry->vfunc_offset == 0 ||
+		    G_STRUCT_MEMBER (gpointer, vtable, entry->vfunc_offset) != NULL)
+			caps |= entry->cap;
+	}
+	g_type_class_unref (klass);
+
+	return caps;
+}
+
+GVariant *
+_ev_sandbox_caps_to_variant (EvSandboxCaps caps)
+{
+	GVariantBuilder builder;
+	guint i;
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE_STRING_ARRAY);
+	for (i = 0; i < G_N_ELEMENTS (cap_entries); i++) {
+		if (caps & cap_entries[i].cap)
+			g_variant_builder_add (&builder, "s", cap_entries[i].name);
+	}
+
+	return g_variant_builder_end (&builder);
+}
+
+/**
+ * _ev_sandbox_caps_from_variant:
+ * @names: an array of strings
+ *
+ * Viewer side: unknown names are ignored, and so are methods of
+ * interfaces that are not in @names.
+ */
+EvSandboxCaps
+_ev_sandbox_caps_from_variant (GVariant *names)
+{
+	EvSandboxCaps caps = 0;
+	GVariantIter iter;
+	const gchar *name;
+	guint i;
+
+	g_return_val_if_fail (g_variant_is_of_type (names, G_VARIANT_TYPE_STRING_ARRAY), 0);
+
+	g_variant_iter_init (&iter, names);
+	while (g_variant_iter_next (&iter, "&s", &name)) {
+		for (i = 0; i < G_N_ELEMENTS (cap_entries); i++) {
+			if (g_str_equal (name, cap_entries[i].name))
+				caps |= cap_entries[i].cap;
+		}
+	}
+
+	for (i = 0; i < G_N_ELEMENTS (cap_entries); i++) {
+		if (!(caps & cap_entries[i].iface_cap))
+			caps &= ~cap_entries[i].cap;
+	}
+
+	return caps;
+}
+
+static gboolean
+set_error_from_errno (GError     **error,
+		      const gchar *what)
+{
+	int errsv = errno;
+
+	g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errsv),
+		     "%s: %s", what, g_strerror (errsv));
+	return FALSE;
+}
+
+/**
+ * _ev_sandbox_memfd_from_surface:
+ *
+ * Helper side: copies @surface into a sealed memfd.
+ *
+ * Returns: the memfd, or -1 on error
+ */
+gint
+_ev_sandbox_memfd_from_surface (cairo_surface_t *surface,
+				gint            *width,
+				gint            *height,
+				gint            *stride,
+				GError         **error)
+{
+	cairo_surface_t *image;
+	const guchar *data;
+	gsize size, written = 0;
+	gint fd;
+
+	g_return_val_if_fail (surface != NULL, -1);
+
+	if (cairo_surface_get_type (surface) == CAIRO_SURFACE_TYPE_IMAGE &&
+	    cairo_image_surface_get_format (surface) == EV_SANDBOX_SURFACE_FORMAT) {
+		image = cairo_surface_reference (surface);
+	} else {
+		double x1, y1, x2, y2;
+		cairo_t *cr;
+
+		cr = cairo_create (surface);
+		cairo_clip_extents (cr, &x1, &y1, &x2, &y2);
+		cairo_destroy (cr);
+
+		image = cairo_image_surface_create (EV_SANDBOX_SURFACE_FORMAT,
+						    (gint) (x2 - x1), (gint) (y2 - y1));
+		cr = cairo_create (image);
+		cairo_set_source_surface (cr, surface, -x1, -y1);
+		cairo_paint (cr);
+		cairo_destroy (cr);
+	}
+
+	cairo_surface_flush (image);
+	if (cairo_surface_status (image) != CAIRO_STATUS_SUCCESS) {
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+				     cairo_status_to_string (cairo_surface_status (image)));
+		cairo_surface_destroy (image);
+		return -1;
+	}
+
+	*width = cairo_image_surface_get_width (image);
+	*height = cairo_image_surface_get_height (image);
+	*stride = cairo_image_surface_get_stride (image);
+	data = cairo_image_surface_get_data (image);
+	size = (gsize) *stride * *height;
+
+	fd = memfd_create ("evince-page", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+	if (fd == -1) {
+		set_error_from_errno (error, "memfd_create");
+		cairo_surface_destroy (image);
+		return -1;
+	}
+
+	while (written < size) {
+		ssize_t n = write (fd, data + written, size - written);
+
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n <= 0) {
+			set_error_from_errno (error, "Cannot write surface");
+			goto fail;
+		}
+		written += n;
+	}
+
+	cairo_surface_destroy (image);
+	image = NULL;
+
+	if (fcntl (fd, F_ADD_SEALS, EV_SANDBOX_REQUIRED_SEALS | F_SEAL_SEAL) == -1) {
+		set_error_from_errno (error, "Cannot seal surface");
+		goto fail;
+	}
+
+	return fd;
+ fail:
+	if (image != NULL)
+		cairo_surface_destroy (image);
+	close (fd);
+	return -1;
+}
+
+typedef struct {
+	gpointer data;
+	gsize    size;
+} MappedSurface;
+
+static const cairo_user_data_key_t mapped_surface_key;
+
+static void
+mapped_surface_free (gpointer user_data)
+{
+	MappedSurface *mapped = user_data;
+
+	munmap (mapped->data, mapped->size);
+	g_free (mapped);
+}
+
+/**
+ * _ev_sandbox_surface_from_memfd:
+ *
+ * Viewer side: validates a surface received from the helper and maps
+ * it.  The mapping is private, so the viewer may modify the surface
+ * (e.g. to invert colors) and the helper cannot change it afterwards.
+ * @fd is not consumed.
+ *
+ * Returns: (transfer full): an image surface, or %NULL on error
+ */
+cairo_surface_t *
+_ev_sandbox_surface_from_memfd (gint     fd,
+				gint     width,
+				gint     height,
+				gint     stride,
+				GError **error)
+{
+	cairo_surface_t *surface;
+	MappedSurface *mapped;
+	struct stat statbuf;
+	guint64 size;
+	gpointer data;
+	int seals;
+
+	if (width <= 0 || width > EV_SANDBOX_MAX_SURFACE_SIZE ||
+	    height <= 0 || height > EV_SANDBOX_MAX_SURFACE_SIZE ||
+	    stride != cairo_format_stride_for_width (EV_SANDBOX_SURFACE_FORMAT, width)) {
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+			     "Invalid surface geometry %dx%d, stride %d",
+			     width, height, stride);
+		return NULL;
+	}
+
+	seals = fcntl (fd, F_GET_SEALS);
+	if (seals == -1 ||
+	    (seals & EV_SANDBOX_REQUIRED_SEALS) != EV_SANDBOX_REQUIRED_SEALS) {
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+				     "Surface is not a sealed memfd");
+		return NULL;
+	}
+
+	size = (guint64) stride * height;
+	if (size > G_MAXSIZE) {
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+				     "Surface too large");
+		return NULL;
+	}
+
+	if (fstat (fd, &statbuf) == -1) {
+		set_error_from_errno (error, "Cannot stat surface");
+		return NULL;
+	}
+
+	if (!S_ISREG (statbuf.st_mode) || (guint64) statbuf.st_size < size) {
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+				     "Surface data is too short");
+		return NULL;
+	}
+
+	data = mmap (NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
+	if (data == MAP_FAILED) {
+		set_error_from_errno (error, "Cannot map surface");
+		return NULL;
+	}
+
+	surface = cairo_image_surface_create_for_data (data, EV_SANDBOX_SURFACE_FORMAT,
+						       width, height, stride);
+	if (cairo_surface_status (surface) != CAIRO_STATUS_SUCCESS) {
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+				     cairo_status_to_string (cairo_surface_status (surface)));
+		cairo_surface_destroy (surface);
+		munmap (data, size);
+		return NULL;
+	}
+
+	mapped = g_new (MappedSurface, 1);
+	mapped->data = data;
+	mapped->size = size;
+	cairo_surface_set_user_data (surface, &mapped_surface_key,
+				     mapped, mapped_surface_free);
+
+	return surface;
+}

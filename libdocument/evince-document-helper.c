@@ -1,0 +1,1352 @@
+/*
+ * Copyright (C) 2026 Germán Poo-Caamaño <gpoo@gnome.org>
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2, or (at your option)
+ * any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
+ */
+
+/*
+ * evince-document-helper: loads one document with the regular backends
+ * and serves it over a private D-Bus connection on EV_SANDBOX_SOCKET_FD.
+ * It is meant to run inside the sandbox set up by ev-sandbox.c and
+ * restricts itself further (seccomp) before reading the document.
+ */
+
+#include "config.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <locale.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <gio/gunixfdlist.h>
+#include <glib/gstdio.h>
+
+#include <evince-document.h>
+
+#include "ev-backend-info.h"
+#include "ev-sandbox.h"
+#include "ev-sandbox-protocol.h"
+#include "ev-sandbox-seccomp.h"
+
+EV_SANDBOX_SANITIZER_OPTIONS
+
+typedef struct {
+	GMainLoop  *loop;
+	EvDocument *document;
+	gchar      *uri;
+	gchar      *tmp_dir;
+	gchar      *link;
+	gint        fd;
+	/* From Load(): without a MIME type, the backend is chosen by
+	 * looking at the file, as for a URI */
+	gchar      *mime_type;
+	EvDocumentLoadFlags flags;
+	gboolean    loaded;
+	/* The last page used: backends cache per page (poppler extracts
+	 * the text once for the text, its layout and searches) */
+	EvPage     *page;
+	/* The SyncTeX file from Load(), next to the document's link */
+	gchar      *synctex_link;
+	gint        synctex_fd;
+	/* Links to the files of the document's directory */
+	GPtrArray  *directory_links;
+} Helper;
+
+static EvPage *
+get_page (Helper *helper,
+	  gint    index)
+{
+	if (helper->page == NULL || helper->page->index != index) {
+		g_clear_object (&helper->page);
+		helper->page = ev_document_get_page (helper->document, index);
+	}
+
+	return g_object_ref (helper->page);
+}
+
+static void
+return_error (GDBusMethodInvocation *invocation,
+	      GError                *error)
+{
+	g_dbus_method_invocation_return_gerror (invocation, error);
+	g_error_free (error);
+}
+
+static gboolean
+check_loaded (Helper                *helper,
+	      GDBusMethodInvocation *invocation)
+{
+	if (!helper->loaded) {
+		g_dbus_method_invocation_return_error_literal (invocation, G_IO_ERROR,
+							       G_IO_ERROR_NOT_INITIALIZED,
+							       "No document loaded");
+		return FALSE;
+	}
+
+	return TRUE;
+}
+
+static gboolean
+get_page_arg (Helper                *helper,
+	      gint                   index,
+	      GDBusMethodInvocation *invocation)
+{
+	if (!check_loaded (helper, invocation))
+		return FALSE;
+
+	if (index < 0 || index >= ev_document_get_n_pages (helper->document)) {
+		g_dbus_method_invocation_return_error (invocation, G_IO_ERROR,
+						       G_IO_ERROR_INVALID_ARGUMENT,
+						       "Invalid page %d", index);
+		return FALSE;
+	}
+
+	return TRUE;
+}
+
+/* For tests: proves that the helper did restrict itself */
+static void
+add_restrictions (GVariantBuilder *builder,
+		  gint             document_fd)
+{
+	g_autofree gchar *status = NULL;
+	g_auto(GStrv) lines = NULL;
+	guint i;
+
+	g_variant_builder_add (builder, "{sv}", "landlock",
+			       g_variant_new_boolean (_ev_sandbox_has_landlock ()));
+	g_variant_builder_add (builder, "{sv}", "document-writable",
+			       g_variant_new_boolean ((fcntl (document_fd, F_GETFL) & O_ACCMODE) != O_RDONLY));
+
+	if (!g_file_get_contents ("/proc/self/status", &status, NULL, NULL))
+		return;
+
+	lines = g_strsplit (status, "\n", -1);
+	for (i = 0; lines[i] != NULL; i++) {
+		if (g_str_has_prefix (lines[i], "Seccomp:"))
+			g_variant_builder_add (builder, "{sv}", "seccomp-mode",
+					       g_variant_new_int32 (atoi (lines[i] + 8)));
+		else if (g_str_has_prefix (lines[i], "NoNewPrivs:"))
+			g_variant_builder_add (builder, "{sv}", "no-new-privs",
+					       g_variant_new_boolean (atoi (lines[i] + 11) == 1));
+	}
+}
+
+/* What the viewer needs to create a proxy of the right type */
+static void
+add_backend_description (GVariantBuilder *builder,
+			 EvDocument      *document)
+{
+	GVariantBuilder ifaces;
+	EvBackendInfo *backend_info;
+	const gchar *module = NULL;
+	GType *types;
+	guint n_types, i;
+
+	g_variant_builder_init (&ifaces, G_VARIANT_TYPE ("as"));
+	types = g_type_interfaces (G_OBJECT_TYPE (document), &n_types);
+	for (i = 0; i < n_types; i++)
+		g_variant_builder_add (&ifaces, "s", g_type_name (types[i]));
+	g_free (types);
+
+	g_variant_builder_add (builder, "{sv}", "interfaces", g_variant_builder_end (&ifaces));
+	g_variant_builder_add (builder, "{sv}", "capabilities",
+			       _ev_sandbox_caps_to_variant (_ev_sandbox_caps_for_type (G_OBJECT_TYPE (document))));
+	g_variant_builder_add (builder, "{sv}", "backend",
+			       g_variant_new_string (G_OBJECT_TYPE_NAME (document)));
+
+	if (EV_IS_DOCUMENT_SECURITY (document))
+		g_variant_builder_add (builder, "{sv}", "has-security",
+				       g_variant_new_boolean (ev_document_security_has_document_security (EV_DOCUMENT_SECURITY (document))));
+
+	/* Set by the factory on the documents it creates */
+	backend_info = g_object_get_data (G_OBJECT (document), EV_BACKEND_INFO_DATA_KEY);
+	if (backend_info != NULL)
+		module = backend_info->module_name;
+	if (module != NULL && g_utf8_validate (module, -1, NULL))
+		g_variant_builder_add (builder, "{sv}", "module", g_variant_new_string (module));
+}
+
+/* The label of the backend, empty if it has none: not the page number
+ * that ev_document_get_page_label () gives instead, as the viewer
+ * must tell whether the document has labels */
+static gchar *
+get_valid_page_label (EvDocument *document,
+		      gint        index)
+{
+	EvDocumentClass *klass = EV_DOCUMENT_GET_CLASS (document);
+	gchar *label = NULL;
+
+	if (klass->get_page_label != NULL) {
+		EvPage *page = ev_document_get_page (document, index);
+
+		label = klass->get_page_label (document, page);
+		g_object_unref (page);
+	}
+
+	if (label == NULL || !g_utf8_validate (label, -1, NULL)) {
+		g_free (label);
+		return g_strdup ("");
+	}
+
+	return label;
+}
+
+/* Every page is walked for its size and label, unless the caller
+ * asked for no cache: then the viewer fetches them page by page */
+static GVariant *
+build_document_info (EvDocument          *document,
+		     gint                 document_fd,
+		     EvDocumentLoadFlags  flags)
+{
+	GVariantBuilder builder, sizes, labels;
+	EvDocumentBackendInfo backend_info = { NULL, NULL };
+	EvDocumentInfo *info;
+	guint i;
+	gint n_pages;
+
+	n_pages = ev_document_get_n_pages (document);
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a{sv}"));
+	g_variant_builder_add (&builder, "{sv}", "n-pages", g_variant_new_int32 (n_pages));
+
+	if (!(flags & EV_DOCUMENT_LOAD_FLAG_NO_CACHE)) {
+		g_variant_builder_init (&sizes, G_VARIANT_TYPE ("a(dd)"));
+		g_variant_builder_init (&labels, G_VARIANT_TYPE ("as"));
+		for (i = 0; i < (guint) n_pages; i++) {
+			g_autofree gchar *label = get_valid_page_label (document, i);
+			gdouble width, height;
+
+			ev_document_get_page_size (document, i, &width, &height);
+			g_variant_builder_add (&sizes, "(dd)", width, height);
+			g_variant_builder_add (&labels, "s", label);
+		}
+		g_variant_builder_add (&builder, "{sv}", "page-sizes", g_variant_builder_end (&sizes));
+		g_variant_builder_add (&builder, "{sv}", "page-labels", g_variant_builder_end (&labels));
+	}
+
+	add_backend_description (&builder, document);
+
+	add_restrictions (&builder, document_fd);
+
+	if (EV_IS_DOCUMENT_FIND (document))
+		g_variant_builder_add (&builder, "{sv}", "find-options",
+				       g_variant_new_uint32 (ev_document_find_get_supported_options (EV_DOCUMENT_FIND (document))));
+
+	if (EV_IS_DOCUMENT_LINKS (document))
+		g_variant_builder_add (&builder, "{sv}", "has-links",
+				       g_variant_new_boolean (ev_document_links_has_document_links (EV_DOCUMENT_LINKS (document))));
+
+	info = ev_document_get_info (document);
+	if (info != NULL)
+		g_variant_builder_add (&builder, "{sv}", "info",
+				       _ev_sandbox_document_info_serialize (info));
+
+	if (ev_document_get_backend_info (document, &backend_info)) {
+		if (backend_info.name != NULL && g_utf8_validate (backend_info.name, -1, NULL))
+			g_variant_builder_add (&builder, "{sv}", "backend-name",
+					       g_variant_new_string (backend_info.name));
+		if (backend_info.version != NULL && g_utf8_validate (backend_info.version, -1, NULL))
+			g_variant_builder_add (&builder, "{sv}", "backend-version",
+					       g_variant_new_string (backend_info.version));
+	}
+
+	g_variant_builder_add (&builder, "{sv}", "synctex",
+			       g_variant_new_boolean (EV_DOCUMENT_GET_CLASS (document)->support_synctex != NULL &&
+						      EV_DOCUMENT_GET_CLASS (document)->support_synctex (document)));
+	g_variant_builder_add (&builder, "{sv}", "has-synctex",
+			       g_variant_new_boolean (ev_document_has_synctex (document)));
+
+	return g_variant_builder_end (&builder);
+}
+
+static gboolean
+is_plain_name (const gchar *filename)
+{
+	return *filename != '\0' && strchr (filename, '/') == NULL &&
+		!g_str_equal (filename, ".") && !g_str_equal (filename, "..") &&
+		strlen (filename) <= 255;
+}
+
+/*
+ * The document is opened through /proc/self/fd, so it is the file that
+ * the viewer opened, even if its directory is exposed, and with the
+ * same steps as EvJobLoad, including the password retry.  The viewer
+ * sends the file name too: type detection looks at the name first
+ * (e.g. .cbz is a ZIP file by its contents), so the helper points a
+ * symbolic link with that name to the fd.
+ */
+static gchar *
+get_document_uri (Helper      *helper,
+		  const gchar *filename,
+		  gint         fd)
+{
+	g_autofree gchar *fd_path = g_strdup_printf ("/proc/self/fd/%d", fd);
+
+	if (helper->link != NULL) {
+		g_unlink (helper->link);
+		g_clear_pointer (&helper->link, g_free);
+	}
+
+	if (!is_plain_name (filename))
+		return g_filename_to_uri (fd_path, NULL, NULL);
+
+	if (helper->tmp_dir == NULL)
+		helper->tmp_dir = g_dir_make_tmp ("ev-document-XXXXXX", NULL);
+
+	if (helper->tmp_dir != NULL) {
+		helper->link = g_build_filename (helper->tmp_dir, filename, NULL);
+		if (symlink (fd_path, helper->link) == 0)
+			return g_filename_to_uri (helper->link, NULL, NULL);
+		g_clear_pointer (&helper->link, g_free);
+	}
+
+	return g_filename_to_uri (fd_path, NULL, NULL);
+}
+
+static void
+clear_synctex_file (Helper *helper)
+{
+	if (helper->synctex_link != NULL) {
+		g_unlink (helper->synctex_link);
+		g_clear_pointer (&helper->synctex_link, g_free);
+	}
+	if (helper->synctex_fd != -1) {
+		close (helper->synctex_fd);
+		helper->synctex_fd = -1;
+	}
+}
+
+/*
+ * The SyncTeX file, sent by the viewer, is linked next to the
+ * document's link, where the SyncTeX parser looks for it when the
+ * document is loaded.  Takes ownership of @fd.
+ */
+static void
+link_synctex_file (Helper      *helper,
+		   const gchar *name,
+		   gint         fd)
+{
+	g_autofree gchar *fd_path = g_strdup_printf ("/proc/self/fd/%d", fd);
+	g_autofree gchar *link = NULL;
+
+	if (helper->link == NULL || !is_plain_name (name)) {
+		close (fd);
+		return;
+	}
+
+	link = g_build_filename (helper->tmp_dir, name, NULL);
+	if (symlink (fd_path, link) != 0) {
+		close (fd);
+		return;
+	}
+
+	helper->synctex_link = g_steal_pointer (&link);
+	helper->synctex_fd = fd;
+}
+
+static void
+clear_directory_links (Helper *helper)
+{
+	guint i;
+
+	if (helper->directory_links == NULL)
+		return;
+
+	for (i = 0; i < helper->directory_links->len; i++)
+		g_unlink (g_ptr_array_index (helper->directory_links, i));
+	g_clear_pointer (&helper->directory_links, g_ptr_array_unref);
+}
+
+/*
+ * Backends find the files that a document refers to (the pages of an
+ * indirect DjVu document, the figures of a DVI file) next to the
+ * document, so the files of its directory, which the launcher exposed
+ * read-only, are linked next to the document's link.  The document
+ * itself still comes from the viewer's fd: its link, and the SyncTeX
+ * file's, are made first and keep their names.
+ */
+static void
+link_directory (Helper      *helper,
+		const gchar *directory)
+{
+	g_autoptr(GDir) dir = NULL;
+	const gchar *name;
+
+	if (helper->link == NULL || !g_path_is_absolute (directory))
+		return;
+
+	dir = g_dir_open (directory, 0, NULL);
+	if (dir == NULL)
+		return;
+
+	helper->directory_links = g_ptr_array_new_with_free_func (g_free);
+	while ((name = g_dir_read_name (dir)) != NULL) {
+		g_autofree gchar *target = g_build_filename (directory, name, NULL);
+		g_autofree gchar *link = g_build_filename (helper->tmp_dir, name, NULL);
+
+		if (symlink (target, link) == 0)
+			g_ptr_array_add (helper->directory_links, g_steal_pointer (&link));
+	}
+}
+
+/* The backends' fd loaders take ownership of the descriptor */
+static gint
+dup_document_fd (Helper  *helper,
+		 GError **error)
+{
+	gint fd = fcntl (helper->fd, F_DUPFD_CLOEXEC, 3);
+
+	if (fd == -1) {
+		int errsv = errno;
+
+		g_set_error_literal (error, G_FILE_ERROR, g_file_error_from_errno (errsv),
+				     g_strerror (errsv));
+	}
+
+	return fd;
+}
+
+/* With a MIME type, as ev_document_factory_get_document_for_fd() */
+static gboolean
+helper_load (Helper       *helper,
+	     const gchar  *password,
+	     GError      **error)
+{
+	GError *err = NULL;
+	gint fd = -1;
+
+	if (helper->mime_type != NULL && (fd = dup_document_fd (helper, error)) == -1)
+		return FALSE;
+
+	if (helper->document != NULL) {
+		const gchar *uri_unc;
+
+		if (password != NULL && *password != '\0' && EV_IS_DOCUMENT_SECURITY (helper->document))
+			ev_document_security_set_password (EV_DOCUMENT_SECURITY (helper->document),
+							   password);
+
+		uri_unc = g_object_get_data (G_OBJECT (helper->document), "uri-uncompressed");
+		if (fd != -1)
+			ev_document_load_fd (helper->document, fd, helper->flags, NULL, &err);
+		else
+			ev_document_load_full (helper->document, uri_unc != NULL ? uri_unc : helper->uri,
+					       helper->flags, &err);
+	} else {
+		if (fd != -1)
+			helper->document = ev_document_factory_get_document_for_fd (fd, helper->mime_type,
+										    helper->flags,
+										    NULL, &err);
+		else
+			helper->document = ev_document_factory_get_document_full (helper->uri,
+										  helper->flags,
+										  &err);
+
+		if (helper->document != NULL && password != NULL && *password != '\0' &&
+		    g_error_matches (err, EV_DOCUMENT_ERROR, EV_DOCUMENT_ERROR_ENCRYPTED)) {
+			g_clear_error (&err);
+			return helper_load (helper, password, error);
+		}
+	}
+
+	if (err != NULL) {
+		g_propagate_error (error, err);
+		return FALSE;
+	}
+
+	helper->loaded = TRUE;
+
+	return TRUE;
+}
+
+static void
+handle_load (Helper                *helper,
+	     GVariant              *parameters,
+	     GDBusMethodInvocation *invocation)
+{
+	g_autoptr(GVariant) options = NULL;
+	GUnixFDList *fd_list;
+	GError *error = NULL;
+	const gchar *filename, *password, *mime_type = NULL, *synctex_name = NULL;
+	const gchar *directory = NULL;
+	gint32 handle, synctex_handle = -1;
+	guint32 flags = EV_DOCUMENT_LOAD_FLAG_NONE;
+	gint fd;
+
+	g_variant_get (parameters, "(h^&ay&s@a{sv})", &handle, &filename, &password, &options);
+	g_variant_lookup (options, "mime-type", "&s", &mime_type);
+	g_variant_lookup (options, "flags", "u", &flags);
+	g_variant_lookup (options, "synctex-fd", "h", &synctex_handle);
+	g_variant_lookup (options, "synctex-name", "^&ay", &synctex_name);
+	g_variant_lookup (options, "directory", "^&ay", &directory);
+
+	fd_list = g_dbus_message_get_unix_fd_list (g_dbus_method_invocation_get_message (invocation));
+	if (fd_list == NULL || handle < 0 || handle >= g_unix_fd_list_get_length (fd_list)) {
+		g_dbus_method_invocation_return_error_literal (invocation, G_IO_ERROR,
+							       G_IO_ERROR_INVALID_ARGUMENT,
+							       "Missing file descriptor");
+		return;
+	}
+
+	fd = g_unix_fd_list_get (fd_list, handle, &error);
+	if (fd == -1) {
+		return_error (invocation, error);
+		return;
+	}
+
+	/* Every Load() starts from scratch, also when retrying with a password */
+	if (helper->fd != -1)
+		close (helper->fd);
+	helper->fd = fd;
+	helper->loaded = FALSE;
+	g_clear_object (&helper->page);
+	g_clear_object (&helper->document);
+	g_free (helper->uri);
+	clear_directory_links (helper);
+	helper->uri = get_document_uri (helper, filename, fd);
+	clear_synctex_file (helper);
+	if (synctex_name != NULL && synctex_handle >= 0 &&
+	    synctex_handle < g_unix_fd_list_get_length (fd_list)) {
+		gint synctex_fd = g_unix_fd_list_get (fd_list, synctex_handle, NULL);
+
+		if (synctex_fd != -1)
+			link_synctex_file (helper, synctex_name, synctex_fd);
+	}
+	if (directory != NULL)
+		link_directory (helper, directory);
+	g_free (helper->mime_type);
+	helper->mime_type = mime_type != NULL && *mime_type != '\0' ? g_strdup (mime_type) : NULL;
+	helper->flags = flags & EV_DOCUMENT_LOAD_FLAG_NO_CACHE;
+
+	if (!helper_load (helper, password, &error)) {
+		return_error (invocation, error);
+		return;
+	}
+
+	g_dbus_method_invocation_return_value (invocation,
+					       g_variant_new ("(@a{sv})",
+							      build_document_info (helper->document,
+										   helper->fd,
+										   helper->flags)));
+}
+
+/* After a load with EV_DOCUMENT_LOAD_FLAG_NO_CACHE */
+static void
+handle_get_page_info (Helper                *helper,
+		      GVariant              *parameters,
+		      GDBusMethodInvocation *invocation)
+{
+	g_autofree gchar *label = NULL;
+	gdouble width, height;
+	gint32 index;
+
+	g_variant_get (parameters, "(i)", &index);
+
+	if (!get_page_arg (helper, index, invocation))
+		return;
+
+	ev_document_get_page_size (helper->document, index, &width, &height);
+	label = get_valid_page_label (helper->document, index);
+	g_dbus_method_invocation_return_value (invocation,
+					       g_variant_new ("(dds)", width, height, label));
+}
+
+static void
+handle_get_backend (Helper                *helper,
+		    GVariant              *parameters,
+		    GDBusMethodInvocation *invocation)
+{
+	GVariantBuilder builder;
+
+	/* Also after a load that needs a password */
+	if (helper->document == NULL) {
+		g_dbus_method_invocation_return_error_literal (invocation, G_IO_ERROR,
+							       G_IO_ERROR_NOT_INITIALIZED,
+							       "No document loaded");
+		return;
+	}
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a{sv}"));
+	add_backend_description (&builder, helper->document);
+	g_dbus_method_invocation_return_value (invocation,
+					       g_variant_new ("(a{sv})", &builder));
+}
+
+/* Arguments "(iidii)": page, rotation, scale, target width and height */
+static EvRenderContext *
+get_render_context_arg (Helper                *helper,
+			GVariant              *args,
+			GDBusMethodInvocation *invocation)
+{
+	EvRenderContext *rc;
+	EvPage *page;
+	gint32 index, rotation, target_width, target_height;
+	gdouble scale;
+
+	g_variant_get (args, "(iidii)", &index, &rotation, &scale,
+		       &target_width, &target_height);
+
+	if (!get_page_arg (helper, index, invocation))
+		return NULL;
+
+	/* Scale 0 is valid with a target size, which then gives the scale */
+	if (!isfinite (scale) || scale < 0 || scale > 100 ||
+	    (scale == 0 && (target_width <= 0 || target_height <= 0)) ||
+	    (rotation != 0 && rotation != 90 && rotation != 180 && rotation != 270)) {
+		g_dbus_method_invocation_return_error_literal (invocation, G_IO_ERROR,
+							       G_IO_ERROR_INVALID_ARGUMENT,
+							       "Invalid render parameters");
+		return NULL;
+	}
+
+	page = get_page (helper, index);
+	rc = ev_render_context_new (page, rotation, scale);
+	if (target_width > 0 && target_height > 0)
+		ev_render_context_set_target_size (rc, target_width, target_height);
+	g_object_unref (page);
+
+	return rc;
+}
+
+/* Replies "(hiii)": a sealed memfd with the image, width, height, stride */
+static void
+return_surface (GDBusMethodInvocation *invocation,
+		cairo_surface_t       *surface,
+		gint                   index)
+{
+	g_autoptr(GUnixFDList) fd_list = NULL;
+	GError *error = NULL;
+	gint width, height, stride;
+	gint fd;
+
+	if (surface == NULL) {
+		g_dbus_method_invocation_return_error (invocation, G_IO_ERROR, G_IO_ERROR_FAILED,
+						       "Cannot render page %d", index);
+		return;
+	}
+
+	fd = _ev_sandbox_memfd_from_surface (surface, &width, &height, &stride, &error);
+	cairo_surface_destroy (surface);
+	if (fd == -1) {
+		return_error (invocation, error);
+		return;
+	}
+
+	fd_list = g_unix_fd_list_new_from_array (&fd, 1);
+	g_dbus_method_invocation_return_value_with_unix_fd_list (invocation,
+								 g_variant_new ("(hiii)", 0,
+										width, height,
+										stride),
+								 fd_list);
+}
+
+static void
+handle_render_page (Helper                *helper,
+		    GVariant              *parameters,
+		    GDBusMethodInvocation *invocation)
+{
+	EvRenderContext *rc;
+	cairo_surface_t *surface;
+
+	rc = get_render_context_arg (helper, parameters, invocation);
+	if (rc == NULL)
+		return;
+
+	surface = ev_document_render (helper->document, rc);
+	return_surface (invocation, surface, rc->page->index);
+	g_object_unref (rc);
+}
+
+/* Arguments "((iidii)b)": the render context and whether as a GdkPixbuf */
+static void
+handle_render_thumbnail (Helper                *helper,
+			 GVariant              *parameters,
+			 GDBusMethodInvocation *invocation)
+{
+	g_autoptr(GVariant) rc_args = NULL;
+	EvRenderContext *rc;
+	cairo_surface_t *surface = NULL;
+	gboolean pixbuf;
+
+	g_variant_get (parameters, "(@(iidii)b)", &rc_args, &pixbuf);
+
+	rc = get_render_context_arg (helper, rc_args, invocation);
+	if (rc == NULL)
+		return;
+
+	if (pixbuf) {
+		GdkPixbuf *thumbnail = ev_document_get_thumbnail (helper->document, rc);
+
+		if (thumbnail != NULL) {
+			surface = ev_document_misc_surface_from_pixbuf (thumbnail);
+			g_object_unref (thumbnail);
+		}
+	} else {
+		surface = ev_document_get_thumbnail_surface (helper->document, rc);
+	}
+
+	return_surface (invocation, surface, rc->page->index);
+	g_object_unref (rc);
+}
+
+static void
+handle_get_page_text (Helper                *helper,
+		      GVariant              *parameters,
+		      GDBusMethodInvocation *invocation)
+{
+	g_autofree gchar *text = NULL;
+	EvPage *page;
+	gint32 index;
+
+	g_variant_get (parameters, "(i)", &index);
+
+	if (!get_page_arg (helper, index, invocation))
+		return;
+
+	if (!EV_IS_DOCUMENT_TEXT (helper->document)) {
+		g_dbus_method_invocation_return_error_literal (invocation, G_IO_ERROR,
+							       G_IO_ERROR_NOT_SUPPORTED,
+							       "Document has no text");
+		return;
+	}
+
+	page = get_page (helper, index);
+	text = ev_document_text_get_text (EV_DOCUMENT_TEXT (helper->document), page);
+	g_object_unref (page);
+
+	if (text != NULL && !g_utf8_validate (text, -1, NULL)) {
+		g_dbus_method_invocation_return_error_literal (invocation, G_IO_ERROR,
+							       G_IO_ERROR_INVALID_DATA,
+							       "Page text is not valid UTF-8");
+		return;
+	}
+
+	g_dbus_method_invocation_return_value (invocation,
+					       g_variant_new ("(s)", text != NULL ? text : ""));
+}
+
+static gboolean require_interface (Helper                *helper,
+				   GType                  type,
+				   GDBusMethodInvocation *invocation);
+
+static EvPage *
+get_text_page_arg (Helper                *helper,
+		   GVariant              *parameters,
+		   GDBusMethodInvocation *invocation)
+{
+	gint32 index;
+
+	g_variant_get (parameters, "(i)", &index);
+
+	if (!require_interface (helper, EV_TYPE_DOCUMENT_TEXT, invocation) ||
+	    !get_page_arg (helper, index, invocation))
+		return NULL;
+
+	return get_page (helper, index);
+}
+
+static void
+handle_get_text_mapping (Helper                *helper,
+			 GVariant              *parameters,
+			 GDBusMethodInvocation *invocation)
+{
+	cairo_region_t *region;
+	EvPage *page;
+	GVariant *value;
+
+	page = get_text_page_arg (helper, parameters, invocation);
+	if (page == NULL)
+		return;
+
+	region = ev_document_text_get_text_mapping (EV_DOCUMENT_TEXT (helper->document), page);
+	g_object_unref (page);
+
+	value = _ev_sandbox_optional_new (EV_SANDBOX_REGION_TYPE,
+					  region != NULL ? _ev_sandbox_region_serialize (region) : NULL);
+	g_clear_pointer (&region, cairo_region_destroy);
+	g_dbus_method_invocation_return_value (invocation, g_variant_new_tuple (&value, 1));
+}
+
+static void
+handle_get_text_layout (Helper                *helper,
+			GVariant              *parameters,
+			GDBusMethodInvocation *invocation)
+{
+	g_autofree EvRectangle *areas = NULL;
+	EvPage *page;
+	guint n_areas = 0;
+	gboolean result;
+
+	page = get_text_page_arg (helper, parameters, invocation);
+	if (page == NULL)
+		return;
+
+	result = ev_document_text_get_text_layout (EV_DOCUMENT_TEXT (helper->document), page,
+						   &areas, &n_areas);
+	g_object_unref (page);
+
+	if (!result || areas == NULL)
+		n_areas = 0;
+
+	g_dbus_method_invocation_return_value (invocation,
+					       g_variant_new ("(b@" EV_SANDBOX_RECTANGLES_TYPE ")", result,
+							      g_variant_new_fixed_array (G_VARIANT_TYPE_DOUBLE,
+											 areas,
+											 4 * MIN (n_areas, EV_SANDBOX_MAX_RECTANGLES),
+											 sizeof (gdouble))));
+}
+
+static void
+handle_get_text_attrs (Helper                *helper,
+		       GVariant              *parameters,
+		       GDBusMethodInvocation *invocation)
+{
+	PangoAttrList *attrs;
+	EvPage *page;
+	GVariant *value;
+
+	page = get_text_page_arg (helper, parameters, invocation);
+	if (page == NULL)
+		return;
+
+	attrs = ev_document_text_get_text_attrs (EV_DOCUMENT_TEXT (helper->document), page);
+	g_object_unref (page);
+
+	value = _ev_sandbox_optional_new ("a" EV_SANDBOX_TEXT_ATTR_TYPE,
+					  attrs != NULL ? _ev_sandbox_text_attrs_serialize (attrs) : NULL);
+	g_clear_pointer (&attrs, pango_attr_list_unref);
+	g_dbus_method_invocation_return_value (invocation, g_variant_new_tuple (&value, 1));
+}
+
+static gboolean
+get_selection_style_arg (guint32                style,
+			 GDBusMethodInvocation *invocation)
+{
+	if (style > EV_SELECTION_STYLE_LINE) {
+		g_dbus_method_invocation_return_error_literal (invocation, G_IO_ERROR,
+							       G_IO_ERROR_INVALID_ARGUMENT,
+							       "Invalid selection style");
+		return FALSE;
+	}
+
+	return TRUE;
+}
+
+static void
+handle_get_selected_text (Helper                *helper,
+			  GVariant              *parameters,
+			  GDBusMethodInvocation *invocation)
+{
+	g_autofree gchar *text = NULL;
+	EvRectangle points;
+	EvPage *page;
+	gint32 index;
+	guint32 style;
+
+	g_variant_get (parameters, "(iu(dddd))", &index, &style,
+		       &points.x1, &points.y1, &points.x2, &points.y2);
+
+	if (!require_interface (helper, EV_TYPE_SELECTION, invocation) ||
+	    !get_page_arg (helper, index, invocation) ||
+	    !get_selection_style_arg (style, invocation))
+		return;
+
+	page = get_page (helper, index);
+	text = ev_selection_get_selected_text (EV_SELECTION (helper->document), page, style, &points);
+	g_object_unref (page);
+
+	if (text != NULL && !g_utf8_validate (text, -1, NULL)) {
+		gchar *valid = g_utf8_make_valid (text, -1);
+
+		g_free (text);
+		text = valid;
+	}
+
+	g_dbus_method_invocation_return_value (invocation,
+					       g_variant_new ("(s)", text != NULL ? text : ""));
+}
+
+static void
+handle_get_selection_region (Helper                *helper,
+			     GVariant              *parameters,
+			     GDBusMethodInvocation *invocation)
+{
+	g_autoptr(GVariant) rc_args = NULL;
+	EvRenderContext *rc;
+	cairo_region_t *region;
+	EvRectangle points;
+	GVariant *value;
+	guint32 style;
+
+	g_variant_get (parameters, "(@(iidii)u(dddd))", &rc_args, &style,
+		       &points.x1, &points.y1, &points.x2, &points.y2);
+
+	if (!require_interface (helper, EV_TYPE_SELECTION, invocation) ||
+	    !get_selection_style_arg (style, invocation))
+		return;
+
+	rc = get_render_context_arg (helper, rc_args, invocation);
+	if (rc == NULL)
+		return;
+
+	region = ev_selection_get_selection_region (EV_SELECTION (helper->document), rc,
+						    style, &points);
+	g_object_unref (rc);
+
+	value = _ev_sandbox_optional_new (EV_SANDBOX_REGION_TYPE,
+					  region != NULL ? _ev_sandbox_region_serialize (region) : NULL);
+	g_clear_pointer (&region, cairo_region_destroy);
+	g_dbus_method_invocation_return_value (invocation, g_variant_new_tuple (&value, 1));
+}
+
+/*
+ * From the 16-bit channels of the protocol.  Half a step up, so that the
+ * backends' conversion back to 16 bits gives the same channel the viewer
+ * had (see color_channel() in ev-sandbox-document.c).
+ */
+static void
+set_color (GdkRGBA *color,
+	   guint16  red,
+	   guint16  green,
+	   guint16  blue)
+{
+	color->red = (red + 0.5) / 65535.;
+	color->green = (green + 0.5) / 65535.;
+	color->blue = (blue + 0.5) / 65535.;
+	color->alpha = 1.;
+}
+
+static void
+handle_render_selection (Helper                *helper,
+			 GVariant              *parameters,
+			 GDBusMethodInvocation *invocation)
+{
+	g_autoptr(GVariant) rc_args = NULL;
+	g_autoptr(GVariant) old_value = NULL;
+	EvRenderContext *rc;
+	cairo_surface_t *surface = NULL;
+	EvRectangle points, old_points;
+	GdkRGBA text, base;
+	guint16 text_red, text_green, text_blue;
+	guint16 base_red, base_green, base_blue;
+	guint32 style;
+
+	g_variant_get (parameters, "(@(iidii)(dddd)@a(dddd)u(qqq)(qqq))", &rc_args,
+		       &points.x1, &points.y1, &points.x2, &points.y2,
+		       &old_value, &style,
+		       &text_red, &text_green, &text_blue,
+		       &base_red, &base_green, &base_blue);
+	set_color (&text, text_red, text_green, text_blue);
+	set_color (&base, base_red, base_green, base_blue);
+
+	if (!require_interface (helper, EV_TYPE_SELECTION, invocation) ||
+	    !get_selection_style_arg (style, invocation))
+		return;
+
+	if (g_variant_n_children (old_value) > 0)
+		g_variant_get_child (old_value, 0, "(dddd)", &old_points.x1, &old_points.y1,
+				     &old_points.x2, &old_points.y2);
+
+	rc = get_render_context_arg (helper, rc_args, invocation);
+	if (rc == NULL)
+		return;
+
+	ev_selection_render_selection (EV_SELECTION (helper->document), rc, &surface,
+				       &points,
+				       g_variant_n_children (old_value) > 0 ? &old_points : NULL,
+				       style, &text, &base);
+	return_surface (invocation, surface, rc->page->index);
+	g_object_unref (rc);
+}
+
+static gboolean
+require_interface (Helper                *helper,
+		   GType                  type,
+		   GDBusMethodInvocation *invocation)
+{
+	if (!helper->loaded) {
+		g_dbus_method_invocation_return_error_literal (invocation, G_IO_ERROR,
+							       G_IO_ERROR_NOT_INITIALIZED,
+							       "No document loaded");
+		return FALSE;
+	}
+
+	if (!g_type_is_a (G_OBJECT_TYPE (helper->document), type)) {
+		g_dbus_method_invocation_return_error (invocation, G_IO_ERROR,
+						       G_IO_ERROR_NOT_SUPPORTED,
+						       "The document does not implement %s",
+						       g_type_name (type));
+		return FALSE;
+	}
+
+	return TRUE;
+}
+
+static void
+handle_find_text (Helper                *helper,
+		  GVariant              *parameters,
+		  GDBusMethodInvocation *invocation)
+{
+	GVariantBuilder builder;
+	EvPage *page;
+	GList *results, *l;
+	const gchar *text;
+	guint32 options, method;
+	gint32 index;
+	guint n = 0;
+
+	g_variant_get (parameters, "(i&suu)", &index, &text, &options, &method);
+
+	if (!require_interface (helper, EV_TYPE_DOCUMENT_FIND, invocation) ||
+	    !get_page_arg (helper, index, invocation))
+		return;
+
+	if (method != EV_SANDBOX_FIND_TEXT_EXTENDED || *text == '\0') {
+		g_dbus_method_invocation_return_error_literal (invocation, G_IO_ERROR,
+							       G_IO_ERROR_INVALID_ARGUMENT,
+							       "Invalid search");
+		return;
+	}
+
+	page = get_page (helper, index);
+	results = ev_document_find_find_text (EV_DOCUMENT_FIND (helper->document), page, text, options);
+	g_object_unref (page);
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_FIND_RESULT_TYPE));
+	for (l = results; l != NULL && n < EV_SANDBOX_MAX_LIST_LENGTH; l = l->next, n++) {
+		EvFindRectangle *r = l->data;
+
+		/* Never the first part of a match without the second */
+		if (r->next_line && n + 1 == EV_SANDBOX_MAX_LIST_LENGTH)
+			break;
+
+		g_variant_builder_add (&builder, EV_SANDBOX_FIND_RESULT_TYPE,
+				       r->x1, r->y1, r->x2, r->y2,
+				       r->next_line != FALSE, r->after_hyphen != FALSE);
+	}
+	g_list_free_full (results, (GDestroyNotify) ev_find_rectangle_free);
+
+	g_dbus_method_invocation_return_value (invocation, g_variant_new ("(a" EV_SANDBOX_FIND_RESULT_TYPE ")",
+									  &builder));
+}
+
+static gint
+find_link_page (const gchar *name,
+		gpointer     user_data)
+{
+	return ev_document_links_find_link_page (EV_DOCUMENT_LINKS (user_data), name);
+}
+
+static void
+handle_get_links_model (Helper                *helper,
+			GVariant              *parameters,
+			GDBusMethodInvocation *invocation)
+{
+	g_autoptr(GListModel) model = NULL;
+	GVariant *outline;
+
+	if (!require_interface (helper, EV_TYPE_DOCUMENT_LINKS, invocation))
+		return;
+
+	model = ev_document_links_get_links_model (EV_DOCUMENT_LINKS (helper->document));
+	outline = _ev_sandbox_links_model_serialize (model, find_link_page, helper->document);
+	g_dbus_method_invocation_return_value (invocation, g_variant_new_tuple (&outline, 1));
+}
+
+static void
+handle_get_links (Helper                *helper,
+		  GVariant              *parameters,
+		  GDBusMethodInvocation *invocation)
+{
+	EvMappingList *mapping_list;
+	EvPage *page;
+	GVariant *links;
+	gint32 index;
+
+	g_variant_get (parameters, "(i)", &index);
+
+	if (!require_interface (helper, EV_TYPE_DOCUMENT_LINKS, invocation) ||
+	    !get_page_arg (helper, index, invocation))
+		return;
+
+	page = get_page (helper, index);
+	mapping_list = ev_document_links_get_links (EV_DOCUMENT_LINKS (helper->document), page);
+	g_object_unref (page);
+
+	links = _ev_sandbox_link_mapping_serialize (mapping_list);
+	if (mapping_list != NULL)
+		ev_mapping_list_unref (mapping_list);
+	g_dbus_method_invocation_return_value (invocation, g_variant_new_tuple (&links, 1));
+}
+
+static void
+handle_find_link_dest (Helper                *helper,
+		       GVariant              *parameters,
+		       GDBusMethodInvocation *invocation)
+{
+	g_autoptr(EvLinkDest) dest = NULL;
+	const gchar *name;
+	GVariant *value;
+
+	g_variant_get (parameters, "(^&ay)", &name);
+
+	if (!require_interface (helper, EV_TYPE_DOCUMENT_LINKS, invocation))
+		return;
+
+	dest = ev_document_links_find_link_dest (EV_DOCUMENT_LINKS (helper->document), name);
+	value = _ev_sandbox_optional_new (EV_SANDBOX_LINK_DEST_TYPE,
+					  dest != NULL ? _ev_sandbox_link_dest_serialize (dest) : NULL);
+	g_dbus_method_invocation_return_value (invocation, g_variant_new_tuple (&value, 1));
+}
+
+static void
+handle_find_link_page (Helper                *helper,
+		       GVariant              *parameters,
+		       GDBusMethodInvocation *invocation)
+{
+	const gchar *name;
+
+	g_variant_get (parameters, "(^&ay)", &name);
+
+	if (!require_interface (helper, EV_TYPE_DOCUMENT_LINKS, invocation))
+		return;
+
+	g_dbus_method_invocation_return_value (invocation,
+					       g_variant_new ("(i)", find_link_page (name, helper->document)));
+}
+
+static void
+handle_synctex_backward_search (Helper                *helper,
+				GVariant              *parameters,
+				GDBusMethodInvocation *invocation)
+{
+	EvSourceLink *link;
+	gint32 page;
+	gdouble x, y;
+
+	g_variant_get (parameters, "(idd)", &page, &x, &y);
+
+	if (!get_page_arg (helper, page, invocation))
+		return;
+
+	link = ev_document_synctex_backward_search (helper->document, page, x, y);
+	g_dbus_method_invocation_return_value (invocation,
+					       g_variant_new ("(@a" EV_SANDBOX_SOURCE_LINK_TYPE ")",
+							      _ev_sandbox_source_link_serialize (link)));
+	if (link != NULL)
+		ev_source_link_free (link);
+}
+
+static void
+handle_synctex_forward_search (Helper                *helper,
+			       GVariant              *parameters,
+			       GDBusMethodInvocation *invocation)
+{
+	g_autofree EvMapping *mapping = NULL;
+	EvSourceLink link;
+	const gchar *filename;
+
+	g_variant_get (parameters, "(^&ayii)", &filename, &link.line, &link.col);
+
+	if (!check_loaded (helper, invocation))
+		return;
+
+	link.filename = (gchar *) filename;
+	mapping = ev_document_synctex_forward_search (helper->document, &link);
+	g_dbus_method_invocation_return_value (invocation,
+					       g_variant_new ("(@a" EV_SANDBOX_SYNCTEX_MAPPING_TYPE ")",
+							      _ev_sandbox_synctex_mapping_serialize (mapping)));
+}
+
+static void
+method_call (GDBusConnection       *connection,
+	     const gchar           *sender,
+	     const gchar           *object_path,
+	     const gchar           *interface_name,
+	     const gchar           *method_name,
+	     GVariant              *parameters,
+	     GDBusMethodInvocation *invocation,
+	     gpointer               user_data)
+{
+	Helper *helper = user_data;
+
+	if (g_str_equal (method_name, "Load"))
+		handle_load (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "GetPageInfo"))
+		handle_get_page_info (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "GetBackend"))
+		handle_get_backend (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "RenderPage"))
+		handle_render_page (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "GetPageText"))
+		handle_get_page_text (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "RenderThumbnail"))
+		handle_render_thumbnail (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "GetTextMapping"))
+		handle_get_text_mapping (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "GetTextLayout"))
+		handle_get_text_layout (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "GetTextAttrs"))
+		handle_get_text_attrs (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "GetSelectedText"))
+		handle_get_selected_text (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "GetSelectionRegion"))
+		handle_get_selection_region (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "RenderSelection"))
+		handle_render_selection (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "FindText"))
+		handle_find_text (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "GetLinksModel"))
+		handle_get_links_model (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "GetLinks"))
+		handle_get_links (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "FindLinkDest"))
+		handle_find_link_dest (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "FindLinkPage"))
+		handle_find_link_page (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "SynctexBackwardSearch"))
+		handle_synctex_backward_search (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "SynctexForwardSearch"))
+		handle_synctex_forward_search (helper, parameters, invocation);
+	else
+		g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
+						       G_DBUS_ERROR_UNKNOWN_METHOD,
+						       "Unknown method %s", method_name);
+}
+
+static const GDBusInterfaceVTable vtable = {
+	method_call, NULL, NULL
+};
+
+static void
+connection_closed (GDBusConnection *connection,
+		   gboolean         remote_peer_vanished,
+		   GError          *error,
+		   Helper          *helper)
+{
+	g_main_loop_quit (helper->loop);
+}
+
+int
+main (int argc, char **argv)
+{
+	g_autoptr(GDBusNodeInfo) node = NULL;
+	g_autoptr(GDBusConnection) connection = NULL;
+	g_autoptr(GSocketConnection) stream = NULL;
+	g_autoptr(GSocket) socket = NULL;
+	g_autoptr(GError) error = NULL;
+	Helper helper = { NULL, NULL, NULL, NULL, NULL, -1, NULL, 0, FALSE, NULL, NULL, -1, NULL };
+	EvSandboxFlags flags = EV_SANDBOX_FLAGS_NONE;
+	gboolean check = FALSE;
+	struct stat statbuf;
+	int i;
+
+	/* As the viewer: GTK sets it there, and the backends sort by name */
+	setlocale (LC_ALL, "");
+
+	for (i = 1; i < argc; i++) {
+		if (g_str_equal (argv[i], EV_SANDBOX_REQUIRE_LANDLOCK_ARG)) {
+			flags |= EV_SANDBOX_FLAGS_REQUIRE_LANDLOCK;
+		} else if (g_str_equal (argv[i], EV_SANDBOX_CHECK_ARG)) {
+			check = TRUE;
+		} else {
+			g_printerr ("Unknown argument %s\n", argv[i]);
+			return EXIT_FAILURE;
+		}
+	}
+
+	if (!check &&
+	    (fstat (EV_SANDBOX_SOCKET_FD, &statbuf) == -1 || !S_ISSOCK (statbuf.st_mode))) {
+		g_printerr ("%s must be run by the document viewer\n", argv[0]);
+		return EXIT_FAILURE;
+	}
+
+	_ev_sandbox_register_error_domain ();
+
+	if (!ev_init ()) {
+		g_printerr ("No document backends found\n");
+		return EXIT_FAILURE;
+	}
+
+	/* Before any untrusted data is read */
+	if (!_ev_sandbox_restrict_self (flags, &error)) {
+		g_printerr ("Cannot restrict the helper: %s\n", error->message);
+		return EXIT_FAILURE;
+	}
+
+	/* _ev_sandbox_check(): the helper starts and restricts itself */
+	if (check) {
+		ev_shutdown ();
+		return EXIT_SUCCESS;
+	}
+
+	socket = g_socket_new_from_fd (EV_SANDBOX_SOCKET_FD, &error);
+	if (socket == NULL) {
+		g_printerr ("Invalid socket: %s\n", error->message);
+		return EXIT_FAILURE;
+	}
+
+	stream = g_socket_connection_factory_create_connection (socket);
+	connection = g_dbus_connection_new_sync (G_IO_STREAM (stream), NULL,
+						 G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT |
+						 G_DBUS_CONNECTION_FLAGS_DELAY_MESSAGE_PROCESSING,
+						 NULL, NULL, &error);
+	if (connection == NULL) {
+		g_printerr ("Cannot connect to the viewer: %s\n", error->message);
+		return EXIT_FAILURE;
+	}
+
+	node = g_dbus_node_info_new_for_xml (EV_SANDBOX_INTROSPECTION_XML, &error);
+	g_assert_no_error (error);
+
+	if (!g_dbus_connection_register_object (connection, EV_SANDBOX_OBJECT_PATH,
+						node->interfaces[0], &vtable,
+						&helper, NULL, &error)) {
+		g_printerr ("Cannot export the document: %s\n", error->message);
+		return EXIT_FAILURE;
+	}
+
+	helper.loop = g_main_loop_new (NULL, FALSE);
+	g_signal_connect (connection, "closed", G_CALLBACK (connection_closed), &helper);
+	g_dbus_connection_set_exit_on_close (connection, FALSE);
+	g_dbus_connection_start_message_processing (connection);
+
+	g_main_loop_run (helper.loop);
+
+	g_main_loop_unref (helper.loop);
+	g_clear_object (&helper.page);
+	g_clear_object (&helper.document);
+	g_free (helper.uri);
+	g_free (helper.mime_type);
+	clear_synctex_file (&helper);
+	clear_directory_links (&helper);
+	if (helper.link != NULL) {
+		g_unlink (helper.link);
+		g_free (helper.link);
+	}
+	if (helper.tmp_dir != NULL) {
+		g_rmdir (helper.tmp_dir);
+		g_free (helper.tmp_dir);
+	}
+	if (helper.fd != -1)
+		close (helper.fd);
+	ev_shutdown ();
+
+	return EXIT_SUCCESS;
+}

@@ -1,0 +1,239 @@
+/*
+ * Copyright (C) 2026 Germán Poo-Caamaño <gpoo@gnome.org>
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2, or (at your option)
+ * any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
+ */
+
+/* Private API: not installed, not part of libevdocument's ABI. */
+
+#pragma once
+
+#include <cairo.h>
+#include <gio/gio.h>
+
+#include "ev-sandbox-marshal.h"
+
+G_BEGIN_DECLS
+
+/*
+ * Peer-to-peer D-Bus between the viewer and the helper, over a
+ * socketpair.  There is no bus and no name; the helper exports one
+ * object.  The protocol is private and versioned together with the
+ * helper binary, which is always the one installed with libevdocument.
+ *
+ * Everything the helper sends is untrusted: the viewer validates every
+ * value before use (see _ev_sandbox_surface_from_memfd()).
+ */
+#define EV_SANDBOX_OBJECT_PATH    "/org/gnome/Evince/DocumentHelper"
+#define EV_SANDBOX_INTERFACE      "org.gnome.Evince.DocumentHelper1"
+
+/*
+ * Load() takes the document as a file descriptor, its file name (a
+ * byte string, as names need not be UTF-8; only used for type
+ * detection, may be empty), a password (may be empty)
+ * and options: "mime-type" picks the backend, which must load from a
+ * file descriptor, instead of type detection; "flags" are
+ * EvDocumentLoadFlags; "synctex-fd" (a handle) and "synctex-name" (a
+ * byte string) are the SyncTeX file next to the document, opened by
+ * the viewer, which the helper parses; "directory" (a byte string) is
+ * the document's directory, exposed read-only by the launcher, where
+ * the backend finds the files that the document refers to.  It
+ * returns everything EvDocument caches at load time (n-pages, page-sizes, page-labels,
+ * title, has-synctex, ...) in a single reply, together with what
+ * GetBackend() returns.  With
+ * EV_DOCUMENT_LOAD_FLAG_NO_CACHE there are no page-sizes and
+ * page-labels: GetPageInfo() gives those of one page.
+ *
+ * GetBackend() describes the backend that took the document: "backend"
+ * (its type name), "module" (its module name) and "capabilities" (see
+ * EvSandboxCaps).  It also works after Load() failed with
+ * EV_DOCUMENT_ERROR_ENCRYPTED, when the document is returned to ask for
+ * the password.
+ */
+
+/*
+ * The interfaces, and the optional methods of interfaces, that the
+ * proxy implements for a backend that has them.  The proxy's type must
+ * have exactly the interfaces of the backend's type, and callers test
+ * some methods for NULL (e.g. EvDocumentText::get_text_layout for caret
+ * navigation), so both are part of the proxy's type.  Interfaces that
+ * the proxy does not implement yet are left out.
+ */
+typedef enum {
+	EV_SANDBOX_CAP_SECURITY                = 1 << 0,
+	EV_SANDBOX_CAP_TEXT                    = 1 << 1,
+	EV_SANDBOX_CAP_TEXT_GET_TEXT           = 1 << 2,
+	EV_SANDBOX_CAP_TEXT_MAPPING            = 1 << 3,
+	EV_SANDBOX_CAP_TEXT_LAYOUT             = 1 << 4,
+	EV_SANDBOX_CAP_TEXT_ATTRS              = 1 << 5,
+	EV_SANDBOX_CAP_LINKS                   = 1 << 6,
+	EV_SANDBOX_CAP_FIND                    = 1 << 7,
+	EV_SANDBOX_CAP_FIND_WITH_OPTIONS       = 1 << 8,
+	EV_SANDBOX_CAP_FIND_EXTENDED           = 1 << 9,
+	EV_SANDBOX_CAP_FIND_SUPPORTED_OPTIONS  = 1 << 10,
+	EV_SANDBOX_CAP_SELECTION               = 1 << 11,
+	EV_SANDBOX_CAP_SELECTION_RENDER        = 1 << 12,
+	EV_SANDBOX_CAP_SELECTION_REGION        = 1 << 13
+} EvSandboxCaps;
+
+/* FindText() calls one of these; only EV_SANDBOX_FIND_TEXT_EXTENDED
+ * exists in the GTK 4 API, as ev_document_find_find_text() */
+typedef enum {
+	EV_SANDBOX_FIND_TEXT,
+	EV_SANDBOX_FIND_TEXT_WITH_OPTIONS,
+	EV_SANDBOX_FIND_TEXT_EXTENDED
+} EvSandboxFindMethod;
+
+/* Upper bounds the viewer accepts from the helper */
+#define EV_SANDBOX_MAX_PAGES        (1 << 20)
+#define EV_SANDBOX_MAX_SURFACE_SIZE 32767
+#define EV_SANDBOX_MAX_TEXT_LENGTH  (64 * 1024 * 1024)
+#define EV_SANDBOX_MAX_ERROR_LENGTH 1024
+#define EV_SANDBOX_MAX_NAME_LENGTH  256
+
+#define EV_SANDBOX_INTROSPECTION_XML \
+	"<node>" \
+	"  <interface name='" EV_SANDBOX_INTERFACE "'>" \
+	"    <method name='Load'>" \
+	"      <arg type='h' name='fd' direction='in'/>" \
+	"      <arg type='ay' name='filename' direction='in'/>" \
+	"      <arg type='s' name='password' direction='in'/>" \
+	"      <arg type='a{sv}' name='options' direction='in'/>" \
+	"      <arg type='a{sv}' name='info' direction='out'/>" \
+	"    </method>" \
+	"    <method name='GetPageInfo'>" \
+	"      <arg type='i' name='page' direction='in'/>" \
+	"      <arg type='d' name='width' direction='out'/>" \
+	"      <arg type='d' name='height' direction='out'/>" \
+	"      <arg type='s' name='label' direction='out'/>" \
+	"    </method>" \
+	"    <method name='GetBackend'>" \
+	"      <arg type='a{sv}' name='backend' direction='out'/>" \
+	"    </method>" \
+	"    <method name='RenderPage'>" \
+	"      <arg type='i' name='page' direction='in'/>" \
+	"      <arg type='i' name='rotation' direction='in'/>" \
+	"      <arg type='d' name='scale' direction='in'/>" \
+	"      <arg type='i' name='target_width' direction='in'/>" \
+	"      <arg type='i' name='target_height' direction='in'/>" \
+	"      <arg type='h' name='surface' direction='out'/>" \
+	"      <arg type='i' name='width' direction='out'/>" \
+	"      <arg type='i' name='height' direction='out'/>" \
+	"      <arg type='i' name='stride' direction='out'/>" \
+	"    </method>" \
+	"    <method name='RenderThumbnail'>" \
+	"      <arg type='(iidii)' name='render_context' direction='in'/>" \
+	"      <arg type='b' name='pixbuf' direction='in'/>" \
+	"      <arg type='h' name='surface' direction='out'/>" \
+	"      <arg type='i' name='width' direction='out'/>" \
+	"      <arg type='i' name='height' direction='out'/>" \
+	"      <arg type='i' name='stride' direction='out'/>" \
+	"    </method>" \
+	"    <method name='GetPageText'>" \
+	"      <arg type='i' name='page' direction='in'/>" \
+	"      <arg type='s' name='text' direction='out'/>" \
+	"    </method>" \
+	"    <method name='GetTextMapping'>" \
+	"      <arg type='i' name='page' direction='in'/>" \
+	"      <arg type='a" EV_SANDBOX_REGION_TYPE "' name='region' direction='out'/>" \
+	"    </method>" \
+	"    <method name='GetTextLayout'>" \
+	"      <arg type='i' name='page' direction='in'/>" \
+	"      <arg type='b' name='result' direction='out'/>" \
+	"      <arg type='" EV_SANDBOX_RECTANGLES_TYPE "' name='areas' direction='out'/>" \
+	"    </method>" \
+	"    <method name='GetTextAttrs'>" \
+	"      <arg type='i' name='page' direction='in'/>" \
+	"      <arg type='aa" EV_SANDBOX_TEXT_ATTR_TYPE "' name='attrs' direction='out'/>" \
+	"    </method>" \
+	"    <method name='GetSelectedText'>" \
+	"      <arg type='i' name='page' direction='in'/>" \
+	"      <arg type='u' name='style' direction='in'/>" \
+	"      <arg type='" EV_SANDBOX_RECTANGLE_TYPE "' name='points' direction='in'/>" \
+	"      <arg type='s' name='text' direction='out'/>" \
+	"    </method>" \
+	"    <method name='GetSelectionRegion'>" \
+	"      <arg type='(iidii)' name='render_context' direction='in'/>" \
+	"      <arg type='u' name='style' direction='in'/>" \
+	"      <arg type='" EV_SANDBOX_RECTANGLE_TYPE "' name='points' direction='in'/>" \
+	"      <arg type='a" EV_SANDBOX_REGION_TYPE "' name='region' direction='out'/>" \
+	"    </method>" \
+	"    <method name='RenderSelection'>" \
+	"      <arg type='(iidii)' name='render_context' direction='in'/>" \
+	"      <arg type='" EV_SANDBOX_RECTANGLE_TYPE "' name='points' direction='in'/>" \
+	"      <arg type='a" EV_SANDBOX_RECTANGLE_TYPE "' name='old_points' direction='in'/>" \
+	"      <arg type='u' name='style' direction='in'/>" \
+	"      <arg type='(qqq)' name='text' direction='in'/>" \
+	"      <arg type='(qqq)' name='base' direction='in'/>" \
+	"      <arg type='h' name='surface' direction='out'/>" \
+	"      <arg type='i' name='width' direction='out'/>" \
+	"      <arg type='i' name='height' direction='out'/>" \
+	"      <arg type='i' name='stride' direction='out'/>" \
+	"    </method>" \
+	"    <method name='FindText'>" \
+	"      <arg type='i' name='page' direction='in'/>" \
+	"      <arg type='s' name='text' direction='in'/>" \
+	"      <arg type='u' name='options' direction='in'/>" \
+	"      <arg type='u' name='method' direction='in'/>" \
+	"      <arg type='a" EV_SANDBOX_FIND_RESULT_TYPE "' name='results' direction='out'/>" \
+	"    </method>" \
+	"    <method name='GetLinksModel'>" \
+	"      <arg type='aa" EV_SANDBOX_OUTLINE_ITEM_TYPE "' name='outline' direction='out'/>" \
+	"    </method>" \
+	"    <method name='GetLinks'>" \
+	"      <arg type='i' name='page' direction='in'/>" \
+	"      <arg type='a" EV_SANDBOX_LINK_MAPPING_TYPE "' name='links' direction='out'/>" \
+	"    </method>" \
+	"    <method name='FindLinkDest'>" \
+	"      <arg type='ay' name='name' direction='in'/>" \
+	"      <arg type='a" EV_SANDBOX_LINK_DEST_TYPE "' name='dest' direction='out'/>" \
+	"    </method>" \
+	"    <method name='FindLinkPage'>" \
+	"      <arg type='ay' name='name' direction='in'/>" \
+	"      <arg type='i' name='page' direction='out'/>" \
+	"    </method>" \
+	"    <method name='SynctexBackwardSearch'>" \
+	"      <arg type='i' name='page' direction='in'/>" \
+	"      <arg type='d' name='x' direction='in'/>" \
+	"      <arg type='d' name='y' direction='in'/>" \
+	"      <arg type='a" EV_SANDBOX_SOURCE_LINK_TYPE "' name='source' direction='out'/>" \
+	"    </method>" \
+	"    <method name='SynctexForwardSearch'>" \
+	"      <arg type='ay' name='filename' direction='in'/>" \
+	"      <arg type='i' name='line' direction='in'/>" \
+	"      <arg type='i' name='column' direction='in'/>" \
+	"      <arg type='a" EV_SANDBOX_SYNCTEX_MAPPING_TYPE "' name='mapping' direction='out'/>" \
+	"    </method>" \
+	"  </interface>" \
+	"</node>"
+
+void             _ev_sandbox_register_error_domain (void);
+
+EvSandboxCaps    _ev_sandbox_caps_for_type      (GType            type);
+GVariant        *_ev_sandbox_caps_to_variant    (EvSandboxCaps    caps);
+EvSandboxCaps    _ev_sandbox_caps_from_variant  (GVariant        *names);
+
+gint             _ev_sandbox_memfd_from_surface (cairo_surface_t *surface,
+						 gint            *width,
+						 gint            *height,
+						 gint            *stride,
+						 GError         **error);
+cairo_surface_t *_ev_sandbox_surface_from_memfd (gint             fd,
+						 gint             width,
+						 gint             height,
+						 gint             stride,
+						 GError         **error);
+
+G_END_DECLS
