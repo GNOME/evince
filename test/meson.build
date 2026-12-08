@@ -321,3 +321,7 @@ if enable_thumbnailer
     suite: 'thumbnailer',
   )
 endif
+
+if enable_sandbox
+  subdir('sandbox')
+endif

@@ -1,0 +1,31 @@
+% Source of links.pdf, for the sandbox tests: run "pdflatex links.tex"
+% twice (the second run completes the outline), with SOURCE_DATE_EPOCH=0.
+% It has a nested outline with named destinations, links of each kind
+% (internal, named, URI, launch, remote file), and words for the find
+% tests: "needle" in several cases and forms, and a hyphenated word.
+\pdfinfoomitdate=1
+\pdftrailerid{}
+\documentclass{article}
+\usepackage[a6paper,margin=1cm]{geometry}
+\usepackage[pdftitle={Sandbox links},pdfauthor={Evince},bookmarksopen=true]{hyperref}
+\pagestyle{empty}
+\begin{document}
+\section{First}\label{first}
+needle Needle needles needle.
+See \hyperlink{target}{the target}, section~\ref{third},
+\href{https://example.org/sandbox?a=1&b=2}{a web page},
+\href{run:other-file.pdf}{a program}, and
+\href{other-file.pdf#page.2}{another file}.
+\subsection{First inner}
+Inner text.
+\subsubsection{Deepest}
+Deepest text.
+\newpage
+\section{Second}
+\hypertarget{target}{Target} text with a hyphen\-ated word that
+we break: extra\-ordinarily long words get hyphen\-ated at the end of
+lines, like this one, which is extraordinarily long.
+\newpage
+\section{Third}\label{third}
+needle at the end.
+\end{document}

@@ -1,0 +1,26 @@
+# LeakSanitizer suppressions for the sandbox tests in sanitizer builds.
+# Only libraries outside Evince that keep their memory for the life of
+# the process.
+#
+# LSan reads one file: this one, set by meson, replaces the general
+# suppressions of the test scripts (tools/main-tests/lsan.supp in the
+# home repository).  The sandbox tests leak only what is listed here;
+# add the general entries if one of them starts to match.
+
+# kpathsea, used by the DVI backend: its own leaks (candidate paths
+# dropped by kpathsea_db_search, configuration values).  Blind spot: the
+# paths returned by kpse_find_glyph() and kpse_find_file() are allocated
+# in the same functions and owned by mdvi, so a path that mdvi forgets to
+# free is hidden too.  Today mdvi frees them: fallback fonts at once
+# (fontsrch.c, pk.c), the others as font->filename in
+# mdvi_font_retry() (fontsrch.c) and font_free_unused() (font.c).  Keep
+# it that way when changing the font lookup.  A narrower rule cannot
+# tell the two apart.
+leak:libkpathsea.so
+# libpaper, initialised by Ghostscript for the PostScript backend
+leak:libpaper.so
+# The bundled SyncTeX parser leaks a buffer per scanner
+# (synctex_scanner_parse() allocates reader->start over the buffer of
+# synctex_reader_init_with_output_file()): the in-process references
+# of the SyncTeX tests
+leak:synctex_scanner_new

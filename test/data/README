@@ -214,3 +214,24 @@ test-a11y.pdf
 test-many-pages.pdf
 	Forty empty pages of 200x300 points, more than the thumbnail
 	sidebar shows at once.
+
+Documents of the sandbox tests
+------------------------------
+
+Built from their TeX sources, kept next to them; see the first lines of
+each source for the command.
+
+links.pdf (links.tex)
+	pdflatex and hyperref: a nested outline with named destinations,
+	links of each kind (internal, named, URI, launch, remote file), and
+	words for the find tests ("needle" in several cases and forms, and
+	hyphenated words).
+
+text-fonts.dvi (text-fonts.tex)
+	Plain TeX: cmr10 at an unusual size, so that mktexpk has to
+	generate its PK font.
+
+synctex.pdf, synctex.synctex.gz (synctex.tex)
+	pdfTeX with -synctex=1, in /tmp/synctex, as the SyncTeX file
+	records the path of the source: two pages with a paragraph on
+	lines 10, 12 and 14 of the source, for the SyncTeX searches.

@@ -1,0 +1,445 @@
+/*
+ * Copyright (C) 2026 Germán Poo-Caamaño <gpoo@gnome.org>
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2, or (at your option)
+ * any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
+ */
+
+/*
+ * A document helper that misbehaves, to test how the viewer copes.
+ * The behaviour is chosen at build time (FAKE_HELPER_MODE), because the
+ * viewer runs the helper with fixed arguments and a cleared environment:
+ *
+ *   FAKE_HANG_HANDSHAKE  never answers the D-Bus handshake
+ *   FAKE_HANG_LOAD       completes the handshake, never answers Load()
+ *   FAKE_BAD_ERRORS      answers Load() with errors the viewer must not
+ *                        take as they come
+ *   FAKE_FAIL_CHECK      fails the availability check (--check)
+ *   FAKE_HANG_CHECK      never finishes the availability check
+ *   FAKE_BAD_REPLIES     loads any document as a 2-page PDF of 100x100
+ *                        points, then answers every method with data
+ *                        that the viewer must refuse; rendering page 1
+ *                        never answers
+ *   FAKE_ODD_REPLIES     loads any document as a 1-page PDF of 10x1000
+ *                        points, without document info, then answers
+ *                        with replies that would crash the viewer if
+ *                        taken as they come
+ *   FAKE_LARGE_PAGE      loads any document as a 1-page PDF of 40000x50000
+ *                        points
+ *   FAKE_NO_BACKEND      answers Load() with an encrypted document error
+ *                        and GetBackend() with a failure
+ */
+
+#include "config.h"
+
+#include <fcntl.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+#include <gio/gunixfdlist.h>
+
+#include <gio/gio.h>
+
+#include <evince-document.h>
+
+#include "ev-sandbox.h"
+#include "ev-sandbox-protocol.h"
+
+#define FAKE_HANG_HANDSHAKE 1
+#define FAKE_HANG_LOAD      2
+#define FAKE_BAD_ERRORS     3
+#define FAKE_FAIL_CHECK     4
+#define FAKE_BAD_REPLIES    5
+#define FAKE_ODD_REPLIES    6
+#define FAKE_HANG_CHECK     7
+#define FAKE_LARGE_PAGE     8
+#define FAKE_NO_BACKEND     9
+
+#if FAKE_HELPER_MODE == FAKE_BAD_ERRORS
+static guint n_calls;
+#endif
+
+#if FAKE_HELPER_MODE == FAKE_BAD_REPLIES || FAKE_HELPER_MODE == FAKE_ODD_REPLIES
+/* A sealed surface, larger than the viewer asked for */
+static void
+return_large_surface (GDBusMethodInvocation *invocation)
+{
+	g_autoptr(GUnixFDList) fd_list = NULL;
+	cairo_surface_t *surface = cairo_image_surface_create (CAIRO_FORMAT_ARGB32, 1000, 1000);
+	gint width, height, stride, fd;
+
+	fd = _ev_sandbox_memfd_from_surface (surface, &width, &height, &stride, NULL);
+	cairo_surface_destroy (surface);
+	fd_list = g_unix_fd_list_new_from_array (&fd, 1);
+	g_dbus_method_invocation_return_value_with_unix_fd_list (invocation,
+								 g_variant_new ("(hiii)", 0, width,
+										height, stride),
+								 fd_list);
+}
+#endif
+
+#if FAKE_HELPER_MODE == FAKE_BAD_REPLIES
+static GVariant *
+bad_document_info (void)
+{
+	static const gchar *capabilities[] = {
+		"EvDocumentSecurity", "EvDocumentText", "EvDocumentText.get_text",
+		"EvDocumentText.get_text_mapping", "EvDocumentText.get_text_layout",
+		"EvDocumentText.get_text_attrs", "EvDocumentLinks", "EvDocumentFind",
+		"EvDocumentFind.find_text_with_options", "EvDocumentFind.find_text_extended",
+		"EvSelection", "EvSelection.render_selection", "EvSelection.get_selection_region",
+		NULL
+	};
+	GVariantBuilder builder;
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE_VARDICT);
+	g_variant_builder_add (&builder, "{sv}", "n-pages", g_variant_new_int32 (2));
+	g_variant_builder_add (&builder, "{sv}", "page-sizes",
+			       g_variant_new_parsed ("[(100.0, 100.0), (100.0, 100.0)]"));
+	g_variant_builder_add (&builder, "{sv}", "backend", g_variant_new_string ("PdfDocument"));
+	g_variant_builder_add (&builder, "{sv}", "module", g_variant_new_string ("pdfdocument"));
+	g_variant_builder_add (&builder, "{sv}", "capabilities",
+			       g_variant_new_strv (capabilities, -1));
+	g_variant_builder_add (&builder, "{sv}", "has-links", g_variant_new_boolean (TRUE));
+	g_variant_builder_add (&builder, "{sv}", "has-synctex", g_variant_new_boolean (TRUE));
+	/* Unknown options, dates that do not parse, out of range enums */
+	g_variant_builder_add (&builder, "{sv}", "find-options", g_variant_new_uint32 (0xff));
+	g_variant_builder_add (&builder, "{sv}", "info",
+			       g_variant_new_parsed ("{'fields-mask': <uint32 0xffffffff>, "
+						     "'title': <'Fake'>, 'author': <42>, "
+						     "'created': <'yesterday'>, "
+						     "'layout': <uint32 99>, 'permissions': <uint32 0x100>}"));
+
+	return g_variant_builder_end (&builder);
+}
+
+/* A memfd that the helper can still change: the viewer must refuse it */
+static void
+return_unsealed_surface (GDBusMethodInvocation *invocation,
+			 gint                   width,
+			 gint                   height)
+{
+	g_autoptr(GUnixFDList) fd_list = NULL;
+	gint stride = cairo_format_stride_for_width (CAIRO_FORMAT_ARGB32, width);
+	gint fd = memfd_create ("fake", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+
+	g_assert_cmpint (ftruncate (fd, (off_t) stride * height), ==, 0);
+	fd_list = g_unix_fd_list_new_from_array (&fd, 1);
+	g_dbus_method_invocation_return_value_with_unix_fd_list (invocation,
+								 g_variant_new ("(hiii)", 0, width,
+										height, stride),
+								 fd_list);
+}
+
+static guint n_text_calls;
+
+static void
+bad_reply (const gchar           *method_name,
+	   GVariant              *parameters,
+	   GDBusMethodInvocation *invocation)
+{
+	gint32 page = -1;
+
+	if (g_variant_n_children (parameters) > 0 &&
+	    g_variant_is_of_type (g_variant_get_child_value (parameters, 0), G_VARIANT_TYPE_INT32))
+		g_variant_get_child (parameters, 0, "i", &page);
+
+	if (g_str_equal (method_name, "Load")) {
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new ("(@a{sv})", bad_document_info ()));
+	} else if (g_str_equal (method_name, "GetPageText")) {
+		/* The text of page 1 changes after the first call */
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new ("(s)", page == 1 && n_text_calls++ > 0 ?
+								      "abcdef" : "abc"));
+	} else if (g_str_equal (method_name, "GetTextLayout")) {
+		/* Two rectangles for three characters; four, with a failure */
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new_parsed (page == 0 ?
+									     "(true, [0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 2.0, 1.0])" :
+									     "(false, [0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 2.0, 1.0, "
+									     "2.0, 0.0, 3.0, 1.0, 3.0, 0.0, 4.0, 1.0])"));
+	} else if (g_str_equal (method_name, "GetTextMapping")) {
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new_parsed ("([[(0, 0, -5, 10)]],)"));
+	} else if (g_str_equal (method_name, "GetTextAttrs")) {
+		/* Backwards; past the end of the text */
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new_parsed (page == 0 ?
+									     "([[(uint32 5, uint32 1, 'size', <1000>)]],)" :
+									     "([[(uint32 0, uint32 4, 'size', <1000>)]],)"));
+	} else if (g_str_equal (method_name, "GetLinksModel")) {
+		/* The first item is not at depth 0 */
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new_parsed ("([[(uint32 1, ['A'], false, "
+									     "@a" EV_SANDBOX_LINK_TYPE " [], -2)]],)"));
+	} else if (g_str_equal (method_name, "GetLinks")) {
+		/* A NaN area: the link is left out */
+		g_autoptr(EvLinkDest) dest = ev_link_dest_new_page (0);
+		g_autoptr(EvLinkAction) action = ev_link_action_new_dest (dest);
+		g_autoptr(EvLink) link = ev_link_new ("x", action);
+		GVariantBuilder builder;
+
+		g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_LINK_MAPPING_TYPE));
+		g_variant_builder_add (&builder, "((dddd)@" EV_SANDBOX_LINK_TYPE ")", NAN, 0.0, 1.0, 1.0,
+				       _ev_sandbox_link_serialize (link));
+		g_dbus_method_invocation_return_value (invocation, g_variant_new ("(a" EV_SANDBOX_LINK_MAPPING_TYPE ")",
+										  &builder));
+	} else if (g_str_equal (method_name, "FindLinkPage")) {
+		g_dbus_method_invocation_return_value (invocation, g_variant_new ("(i)", 99));
+	} else if (g_str_equal (method_name, "FindLinkDest")) {
+		g_autoptr(EvLinkDest) dest = ev_link_dest_new_page (0);
+		GVariant *two[2];
+
+		two[0] = _ev_sandbox_link_dest_serialize (dest);
+		two[1] = _ev_sandbox_link_dest_serialize (dest);
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new ("(@a" EV_SANDBOX_LINK_DEST_TYPE ")",
+								      g_variant_new_array (NULL, two, 2)));
+	} else if (g_str_equal (method_name, "FindText")) {
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new_parsed ("([((nan, 0.0, 1.0, 1.0), false, false)],)"));
+	} else if (g_str_equal (method_name, "SynctexBackwardSearch")) {
+		/* A negative line */
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new_parsed ("([(b'a.tex', -5, -1)],)"));
+	} else if (g_str_equal (method_name, "SynctexForwardSearch")) {
+		/* A page past the end */
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new_parsed ("([(99, (0.0, 0.0, 1.0, 1.0))],)"));
+	} else if (g_str_equal (method_name, "RenderSelection")) {
+		return_unsealed_surface (invocation, 100, 100);
+	} else if (g_str_equal (method_name, "RenderPage") && page == 0) {
+		return_large_surface (invocation);
+	} else {
+		/* RenderPage of page 1: never answered */
+		g_object_ref (invocation);
+	}
+}
+#endif
+
+#if FAKE_HELPER_MODE == FAKE_ODD_REPLIES
+static GVariant *
+odd_document_info (void)
+{
+	static const gchar *capabilities[] = {
+		"EvDocumentText", "EvDocumentText.get_text", "EvDocumentText.get_text_layout",
+		"EvDocumentFind", "EvDocumentFind.find_text_extended",
+		"EvSelection", "EvSelection.render_selection", "EvSelection.get_selection_region",
+		NULL
+	};
+	g_autofree gchar *label = g_strnfill (EV_SANDBOX_MAX_STRING_LENGTH + 1, 'x');
+	const gchar *labels[] = { label, NULL };
+	GVariantBuilder builder;
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE_VARDICT);
+	g_variant_builder_add (&builder, "{sv}", "n-pages", g_variant_new_int32 (1));
+	g_variant_builder_add (&builder, "{sv}", "page-sizes",
+			       g_variant_new_parsed ("[(10.0, 1000.0)]"));
+	g_variant_builder_add (&builder, "{sv}", "page-labels", g_variant_new_strv (labels, -1));
+	g_variant_builder_add (&builder, "{sv}", "backend", g_variant_new_string ("PdfDocument"));
+	g_variant_builder_add (&builder, "{sv}", "module", g_variant_new_string ("pdfdocument"));
+	g_variant_builder_add (&builder, "{sv}", "capabilities",
+			       g_variant_new_strv (capabilities, -1));
+
+	return g_variant_builder_end (&builder);
+}
+
+static void
+odd_reply (const gchar           *method_name,
+	   GDBusMethodInvocation *invocation)
+{
+	if (g_str_equal (method_name, "Load")) {
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new ("(@a{sv})", odd_document_info ()));
+	} else if (g_str_equal (method_name, "GetPageText")) {
+		g_dbus_method_invocation_return_value (invocation, g_variant_new ("(s)", ""));
+	} else if (g_str_equal (method_name, "GetTextLayout")) {
+		g_dbus_method_invocation_return_value (invocation, g_variant_new_parsed ("(true, @ad [])"));
+	} else if (g_str_equal (method_name, "FindText")) {
+		/* The first half of a match that spans two lines */
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new_parsed ("([((0.0, 0.0, 1.0, 1.0), true, false)],)"));
+	} else if (g_str_equal (method_name, "GetSelectionRegion")) {
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new_parsed ("([[(-2147483648, 0, 1, 1)]],)"));
+	} else if (g_str_equal (method_name, "RenderPage")) {
+		/* As wide as the page is tall */
+		return_large_surface (invocation);
+	} else {
+		g_dbus_method_invocation_return_error_literal (invocation, G_IO_ERROR,
+							       G_IO_ERROR_FAILED, "fake");
+	}
+}
+#endif
+
+#if FAKE_HELPER_MODE == FAKE_LARGE_PAGE
+#define LARGE_PAGE_WIDTH  40000.0
+#define LARGE_PAGE_HEIGHT 50000.0
+
+static void
+large_page_reply (const gchar           *method_name,
+		  GVariant              *parameters,
+		  GDBusMethodInvocation *invocation)
+{
+	if (g_str_equal (method_name, "Load")) {
+		g_autoptr(GVariant) options = g_variant_get_child_value (parameters, 3);
+		guint32 flags = 0;
+		GVariantBuilder builder;
+
+		g_variant_lookup (options, "flags", "u", &flags);
+
+		g_variant_builder_init (&builder, G_VARIANT_TYPE_VARDICT);
+		g_variant_builder_add (&builder, "{sv}", "n-pages", g_variant_new_int32 (1));
+		if (!(flags & EV_DOCUMENT_LOAD_FLAG_NO_CACHE)) {
+			g_variant_builder_add (&builder, "{sv}", "page-sizes",
+					       g_variant_new_parsed ("[(40000.0, 50000.0)]"));
+			g_variant_builder_add (&builder, "{sv}", "page-labels",
+					       g_variant_new_parsed ("['1']"));
+		}
+		g_variant_builder_add (&builder, "{sv}", "backend", g_variant_new_string ("PdfDocument"));
+		g_variant_builder_add (&builder, "{sv}", "module", g_variant_new_string ("pdfdocument"));
+		g_variant_builder_add (&builder, "{sv}", "capabilities",
+				       g_variant_new_strv (NULL, 0));
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new ("(@a{sv})",
+								      g_variant_builder_end (&builder)));
+	} else if (g_str_equal (method_name, "GetPageInfo")) {
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new ("(dds)", LARGE_PAGE_WIDTH,
+								      LARGE_PAGE_HEIGHT, "1"));
+	} else {
+		g_dbus_method_invocation_return_error_literal (invocation, G_IO_ERROR,
+							       G_IO_ERROR_FAILED, "fake");
+	}
+}
+#endif
+
+static void
+method_call (GDBusConnection       *connection,
+	     const gchar           *sender,
+	     const gchar           *object_path,
+	     const gchar           *interface_name,
+	     const gchar           *method_name,
+	     GVariant              *parameters,
+	     GDBusMethodInvocation *invocation,
+	     gpointer               user_data)
+{
+#if FAKE_HELPER_MODE == FAKE_BAD_REPLIES
+	bad_reply (method_name, parameters, invocation);
+#elif FAKE_HELPER_MODE == FAKE_LARGE_PAGE
+	large_page_reply (method_name, parameters, invocation);
+#elif FAKE_HELPER_MODE == FAKE_NO_BACKEND
+	if (g_str_equal (method_name, "Load"))
+		g_dbus_method_invocation_return_error_literal (invocation, EV_DOCUMENT_ERROR,
+							       EV_DOCUMENT_ERROR_ENCRYPTED,
+							       "encrypted");
+	else
+		g_dbus_method_invocation_return_error_literal (invocation, G_IO_ERROR,
+							       G_IO_ERROR_FAILED, "fake");
+#elif FAKE_HELPER_MODE == FAKE_ODD_REPLIES
+	odd_reply (method_name, invocation);
+#elif FAKE_HELPER_MODE == FAKE_BAD_ERRORS
+	switch (n_calls++) {
+	case 0:
+		/* Would look like a cancellation by the caller */
+		g_dbus_method_invocation_return_error_literal (invocation, G_IO_ERROR,
+							       G_IO_ERROR_CANCELLED,
+							       "cancelled");
+		break;
+	case 1:
+		/* An unknown error domain */
+		g_dbus_method_invocation_return_dbus_error (invocation,
+							    "org.gtk.GDBus.UnmappedGError.Quark._ev_2dfake_2derror.Code7",
+							    "fake");
+		break;
+	case 2:
+		g_dbus_method_invocation_return_dbus_error (invocation,
+							    "org.example.Fake.Error",
+							    "fake");
+		break;
+	default:
+		/* Allowed: the password dialog depends on it */
+		g_dbus_method_invocation_return_error_literal (invocation, EV_DOCUMENT_ERROR,
+							       EV_DOCUMENT_ERROR_ENCRYPTED,
+							       "encrypted");
+		break;
+	}
+#else
+	/* Never answered */
+	g_object_ref (invocation);
+#endif
+}
+
+static const GDBusInterfaceVTable vtable = {
+	method_call, NULL, NULL
+};
+
+int
+main (int argc, char **argv)
+{
+	g_autoptr(GDBusNodeInfo) node = NULL;
+	g_autoptr(GDBusConnection) connection = NULL;
+	g_autoptr(GSocketConnection) stream = NULL;
+	g_autoptr(GSocket) socket = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GMainLoop) loop = NULL;
+
+	if (argc > 1 && g_str_equal (argv[1], EV_SANDBOX_CHECK_ARG)) {
+#if FAKE_HELPER_MODE == FAKE_FAIL_CHECK
+		g_printerr ("Cannot restrict the helper: fake failure\n");
+		return EXIT_FAILURE;
+#elif FAKE_HELPER_MODE == FAKE_HANG_CHECK
+		for (;;)
+			pause ();
+#else
+		return EXIT_SUCCESS;
+#endif
+	}
+
+#if FAKE_HELPER_MODE == FAKE_HANG_HANDSHAKE
+	for (;;)
+		pause ();
+#endif
+
+	_ev_sandbox_register_error_domain ();
+
+	socket = g_socket_new_from_fd (EV_SANDBOX_SOCKET_FD, &error);
+	g_assert_no_error (error);
+	stream = g_socket_connection_factory_create_connection (socket);
+	connection = g_dbus_connection_new_sync (G_IO_STREAM (stream), NULL,
+						 G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT |
+						 G_DBUS_CONNECTION_FLAGS_DELAY_MESSAGE_PROCESSING,
+						 NULL, NULL, &error);
+	if (connection == NULL)
+		return EXIT_FAILURE;
+
+	node = g_dbus_node_info_new_for_xml (EV_SANDBOX_INTROSPECTION_XML, &error);
+	g_assert_no_error (error);
+	g_dbus_connection_register_object (connection, EV_SANDBOX_OBJECT_PATH,
+					   node->interfaces[0], &vtable,
+					   NULL, NULL, &error);
+	g_assert_no_error (error);
+
+	loop = g_main_loop_new (NULL, FALSE);
+	g_signal_connect_swapped (connection, "closed", G_CALLBACK (g_main_loop_quit), loop);
+	g_dbus_connection_set_exit_on_close (connection, FALSE);
+	g_dbus_connection_start_message_processing (connection);
+	g_main_loop_run (loop);
+
+	return EXIT_SUCCESS;
+}
