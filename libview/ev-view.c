@@ -153,6 +153,9 @@ static void       link_preview_show_thumbnail                (GdkTexture    *pag
 static void       link_preview_job_finished_cb               (EvJobThumbnailCairo     *job,
 							      EvView             *view);
 static void       link_preview_delayed_show                  (EvView *view);
+static gboolean   link_preview_update                        (GtkWidget          *widget,
+							      GdkFrameClock      *frame_clock,
+							      gpointer            user_data);
 /*** Forms ***/
 static EvFormField *ev_view_get_form_field_at_location       (EvView             *view,
 							       gdouble            x,
@@ -2212,31 +2215,116 @@ tip_from_link (EvView *view, EvLink *link)
 	return msg;
 }
 
+/* GTK crashes if the widget tree changes while it dispatches an event
+ * (GTK #5190), so the popover is replaced or removed in a tick callback */
+static void
+link_preview_queue_update (EvView *view)
+{
+	EvViewPrivate *priv = GET_PRIVATE (view);
+
+	if (priv->link_preview.tick_id == 0)
+		priv->link_preview.tick_id =
+			gtk_widget_add_tick_callback (GTK_WIDGET (view),
+						      link_preview_update,
+						      NULL, NULL);
+}
+
+static void
+link_preview_queue_hide (EvView *view)
+{
+	EvViewPrivate *priv = GET_PRIVATE (view);
+
+	if (priv->link_preview.popover == NULL && priv->link_preview.tick_id == 0)
+		return;
+
+	priv->link_preview.pending_show = FALSE;
+	link_preview_queue_update (view);
+}
+
 static gboolean
 link_preview_popover_motion_notify (GtkEventControllerMotion	*self,
 				    gdouble			 x,
 				    gdouble			 y,
 				    EvView			*view)
 {
-	ev_view_link_preview_popover_cleanup (view);
+	link_preview_queue_hide (view);
 	return TRUE;
+}
+
+static gboolean
+link_preview_update (GtkWidget     *widget,
+		     GdkFrameClock *frame_clock,
+		     gpointer       user_data)
+{
+	EvView *view = EV_VIEW (widget);
+	EvViewPrivate *priv = GET_PRIVATE (view);
+	GtkWidget       *popover, *spinner;
+	GdkTexture      *page_texture = NULL;
+	gint             link_dest_page = priv->link_preview.pending_page;
+	gint             device_scale = 1;
+	GtkEventController * controller;
+
+	priv->link_preview.tick_id = 0;
+	ev_view_link_preview_popover_cleanup (view);
+
+	if (!priv->link_preview.pending_show || priv->document == NULL ||
+	    link_dest_page >= ev_document_get_n_pages (priv->document))
+		return G_SOURCE_REMOVE;
+
+	/* Init popover */
+	priv->link_preview.popover = popover = gtk_popover_new ();
+	gtk_popover_set_position (GTK_POPOVER (popover), GTK_POS_TOP);
+	gtk_widget_set_parent (popover, GTK_WIDGET (view));
+	gtk_popover_set_pointing_to (GTK_POPOVER (popover), &priv->link_preview.pending_area);
+
+	controller = GTK_EVENT_CONTROLLER (gtk_event_controller_motion_new ());
+	g_signal_connect (controller, "motion",
+				  G_CALLBACK (link_preview_popover_motion_notify),
+				  view);
+	gtk_widget_add_controller (popover, controller);
+
+	spinner = gtk_spinner_new ();
+	gtk_spinner_start (GTK_SPINNER (spinner));
+	gtk_popover_set_child (GTK_POPOVER (popover) , spinner);
+
+	/* Start thumbnailing job async */
+	device_scale = gtk_widget_get_scale_factor (GTK_WIDGET (view));
+	priv->link_preview.job = ev_job_thumbnail_cairo_new (priv->document,
+							     link_dest_page,
+							     priv->rotation,
+							     priv->scale * device_scale);
+
+	page_texture = ev_pixbuf_cache_get_texture (priv->pixbuf_cache, link_dest_page);
+
+	if (page_texture)
+		link_preview_show_thumbnail (page_texture, view);
+	else {
+		g_signal_connect (priv->link_preview.job, "finished",
+				  G_CALLBACK (link_preview_job_finished_cb),
+				  view);
+		ev_job_scheduler_push_job (priv->link_preview.job, EV_JOB_PRIORITY_LOW);
+	}
+
+	priv->link_preview.delay_timeout_id =
+		g_timeout_add_once (LINK_PREVIEW_DELAY_MS,
+				    (GSourceOnceFunc)link_preview_delayed_show,
+				    view);
+	g_source_set_name_by_id (priv->link_preview.delay_timeout_id,
+				 "[evince] link_preview_timeout");
+
+	return G_SOURCE_REMOVE;
 }
 
 static void
 handle_cursor_over_link (EvView *view, EvLink *link, gint x, gint y, gboolean from_motion)
 {
 	EvViewPrivate *priv = GET_PRIVATE (view);
-	GdkRectangle     link_area;
 	EvLinkAction    *action;
 	EvLinkDest      *dest;
 	EvLinkDestType   type;
-	GtkWidget       *popover, *spinner;
-	GdkTexture      *page_texture = NULL;
 	gint             link_dest_page;
 	EvPoint          link_dest_doc;
 	GdkPoint         link_dest_view;
-	gint             device_scale = 1;
-	GtkEventController * controller;
 
 	ev_view_set_cursor (view, EV_VIEW_CURSOR_LINK);
 
@@ -2274,31 +2362,9 @@ handle_cursor_over_link (EvView *view, EvLink *link, gint x, gint y, gboolean fr
 		return;
 	}
 
-	ev_view_link_preview_popover_cleanup (view);
-
-	/* Init popover */
-	priv->link_preview.popover = popover = gtk_popover_new ();
-	gtk_popover_set_position (GTK_POPOVER (popover), GTK_POS_TOP);
-	gtk_widget_set_parent (popover, GTK_WIDGET (view));
-	get_link_area (view, x, y, link, &link_area);
-	gtk_popover_set_pointing_to (GTK_POPOVER (popover), &link_area);
-
-	controller = GTK_EVENT_CONTROLLER (gtk_event_controller_motion_new ());
-	g_signal_connect (controller, "motion",
-				  G_CALLBACK (link_preview_popover_motion_notify),
-				  view);
-	gtk_widget_add_controller (popover, controller);
-
-	spinner = gtk_spinner_new ();
-	gtk_spinner_start (GTK_SPINNER (spinner));
-	gtk_popover_set_child (GTK_POPOVER (popover) , spinner);
-
-	/* Start thumbnailing job async */
-	device_scale = gtk_widget_get_scale_factor (GTK_WIDGET (view));
-	priv->link_preview.job = ev_job_thumbnail_cairo_new (priv->document,
-							     link_dest_page,
-							     priv->rotation,
-							     priv->scale * device_scale);
+	get_link_area (view, x, y, link, &priv->link_preview.pending_area);
+	priv->link_preview.pending_page = link_dest_page;
+	priv->link_preview.pending_show = TRUE;
 
 	link_dest_doc.x = ev_link_dest_get_left (dest, NULL);
 	link_dest_doc.y = ev_link_dest_get_top (dest, NULL);
@@ -2308,26 +2374,10 @@ handle_cursor_over_link (EvView *view, EvLink *link, gint x, gint y, gboolean fr
 	priv->link_preview.top = link_dest_view.y;
 	priv->link_preview.link = link;
 
-	page_texture = ev_pixbuf_cache_get_texture (priv->pixbuf_cache, link_dest_page);
-
-	if (page_texture)
-		link_preview_show_thumbnail (page_texture, view);
-	else {
-		g_signal_connect (priv->link_preview.job, "finished",
-				  G_CALLBACK (link_preview_job_finished_cb),
-				  view);
-		ev_job_scheduler_push_job (priv->link_preview.job, EV_JOB_PRIORITY_LOW);
-	}
-
 	if (type == EV_LINK_DEST_TYPE_NAMED)
 		g_object_unref (dest);
 
-	priv->link_preview.delay_timeout_id =
-		g_timeout_add_once (LINK_PREVIEW_DELAY_MS,
-				    (GSourceOnceFunc)link_preview_delayed_show,
-				    view);
-	g_source_set_name_by_id (priv->link_preview.delay_timeout_id,
-				 "[evince] link_preview_timeout");
+	link_preview_queue_update (view);
 }
 
 static void
@@ -2367,7 +2417,7 @@ ev_view_handle_cursor_over_xy (EvView *view, gint x, gint y, gboolean from_motio
 	if (link) {
 		handle_cursor_over_link (view, link, x, y, from_motion);
 	} else {
-		ev_view_link_preview_popover_cleanup (view);
+		link_preview_queue_hide (view);
 		priv->link_preview.link = NULL;
 
 		if ((field = ev_view_get_form_field_at_location (view, x, y))) {
@@ -5226,6 +5276,12 @@ ev_view_link_preview_popover_cleanup (EvView *view)
 	}
 
 	g_clear_handle_id (&priv->link_preview.delay_timeout_id, g_source_remove);
+
+	if (priv->link_preview.tick_id != 0) {
+		gtk_widget_remove_tick_callback (GTK_WIDGET (view),
+						 priv->link_preview.tick_id);
+		priv->link_preview.tick_id = 0;
+	}
 }
 
 static gboolean

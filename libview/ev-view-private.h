@@ -133,6 +133,10 @@ typedef struct {
 	GtkWidget *popover;
 	EvLink    *link;
 	guint      delay_timeout_id;
+	guint      tick_id;
+	gboolean   pending_show;
+	gint       pending_page;
+	GdkRectangle pending_area;
 } EvLinkPreview;
 
 typedef struct _EvViewPrivate {
