@@ -2282,16 +2282,13 @@ xtest_available (GtkWidget *widget)
 				     &event_base, &error_base, &major, &minor);
 }
 
-/* Button 4 is the wheel up, 5 down */
 static void
-xtest_ctrl_wheel (GtkWidget *widget,
-		  gdouble    x,
-		  gdouble    y,
-		  guint      button)
+xtest_warp (GtkWidget *widget,
+	    gdouble    x,
+	    gdouble    y)
 {
 	Display *xdisplay = gdk_x11_display_get_xdisplay (gtk_widget_get_display (widget));
 	GtkNative *native = gtk_widget_get_native (widget);
-	KeyCode ctrl = XKeysymToKeycode (xdisplay, XK_Control_L);
 	graphene_point_t point;
 	gdouble sx, sy;
 
@@ -2301,6 +2298,20 @@ xtest_ctrl_wheel (GtkWidget *widget,
 	XWarpPointer (xdisplay, None,
 		      gdk_x11_surface_get_xid (gtk_native_get_surface (native)),
 		      0, 0, 0, 0, point.x + sx, point.y + sy);
+	XSync (xdisplay, False);
+}
+
+/* Button 4 is the wheel up, 5 down */
+static void
+xtest_ctrl_wheel (GtkWidget *widget,
+		  gdouble    x,
+		  gdouble    y,
+		  guint      button)
+{
+	Display *xdisplay = gdk_x11_display_get_xdisplay (gtk_widget_get_display (widget));
+	KeyCode ctrl = XKeysymToKeycode (xdisplay, XK_Control_L);
+
+	xtest_warp (widget, x, y);
 	XTestFakeKeyEvent (xdisplay, ctrl, True, CurrentTime);
 	XTestFakeButtonEvent (xdisplay, button, True, CurrentTime);
 	XTestFakeButtonEvent (xdisplay, button, False, CurrentTime);
@@ -2441,6 +2452,128 @@ test_view_ctrl_wheel_zoom_anchor (void)
 #endif
 }
 
+#ifdef EV_TEST_HAVE_XTEST
+static GtkWidget *
+get_link_preview (GtkWidget *view)
+{
+	GtkWidget *child;
+
+	for (child = gtk_widget_get_first_child (view);
+	     child != NULL;
+	     child = gtk_widget_get_next_sibling (child)) {
+		if (GTK_IS_POPOVER (child))
+			return child;
+	}
+
+	return NULL;
+}
+
+/* Waits until the preview is shown, or until it is removed */
+static gboolean
+wait_for_link_preview (GtkWidget *view,
+		       gboolean   shown)
+{
+	gboolean timed_out = FALSE;
+	guint timeout_id;
+	GtkWidget *popover;
+
+	timeout_id = g_timeout_add_seconds (5, timeout_cb, &timed_out);
+	while (!timed_out) {
+		popover = get_link_preview (view);
+		if (shown ? popover != NULL && gtk_widget_get_mapped (popover) : popover == NULL)
+			break;
+		g_main_context_iteration (NULL, TRUE);
+	}
+	if (!timed_out)
+		g_source_remove (timeout_id);
+
+	return !timed_out;
+}
+
+/* Moves the pointer to a point of page 1 of test-more.pdf, in points from
+ * the bottom left corner */
+static void
+xtest_warp_to_page_point (GtkWidget *view,
+			  gdouble    x,
+			  gdouble    y)
+{
+	GtkAdjustment *hadjustment = gtk_scrollable_get_hadjustment (GTK_SCROLLABLE (view));
+	GtkAdjustment *vadjustment = gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (view));
+	GdkRectangle page_area;
+	GtkBorder border;
+	gdouble scale;
+
+	g_assert_true (ev_view_get_page_extents (EV_VIEW (view), 0, &page_area, &border));
+	scale = (gdouble) (page_area.width - border.left - border.right) / 200;
+	xtest_warp (view,
+		    page_area.x + border.left + x * scale - gtk_adjustment_get_value (hadjustment),
+		    page_area.y + border.top + (300 - y) * scale - gtk_adjustment_get_value (vadjustment));
+	run_main_loop_for (100);
+}
+#endif
+
+/* Hovering links crashed in GTK: the link preview was replaced and removed
+ * while GTK dispatched the motion events (GTK #5190) */
+static void
+test_view_link_preview_hover (void)
+{
+#ifdef EV_TEST_HAVE_XTEST
+	ViewFixture f;
+	GtkAdjustment *vadjustment;
+	GtkWidget *popover;
+
+	if (!view_fixture_init (&f, "test-more.pdf"))
+		return;
+
+	if (!xtest_available (f.view)) {
+		g_test_skip ("Synthesizing input needs X11 with XTEST");
+		view_fixture_clear (&f);
+		return;
+	}
+
+	vadjustment = gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (f.view));
+	ev_document_model_set_sizing_mode (f.model, EV_SIZING_FREE);
+	ev_document_model_set_scale (f.model, 2.0);
+	wait_for_zoom_settled (f.view, vadjustment);
+
+	/* The FitH link, to page 2 */
+	xtest_warp_to_page_point (f.view, 140, 90);
+	g_assert_true (wait_for_link_preview (f.view, TRUE));
+
+	/* Straight to other links while their previews are shown */
+	xtest_warp_to_page_point (f.view, 140, 75);
+	g_assert_true (wait_for_link_preview (f.view, TRUE));
+	xtest_warp_to_page_point (f.view, 90, 90);
+	g_assert_true (wait_for_link_preview (f.view, TRUE));
+	xtest_warp_to_page_point (f.view, 40, 75);
+	g_assert_true (wait_for_link_preview (f.view, TRUE));
+	popover = get_link_preview (f.view);
+
+	/* Onto the preview, which hides it */
+	xtest_warp (popover,
+		    gtk_widget_get_width (popover) / 2,
+		    gtk_widget_get_height (popover) / 2);
+	run_main_loop_for (100);
+	xtest_warp (f.view, 5, 5);
+	g_assert_true (wait_for_link_preview (f.view, FALSE));
+
+	/* Back to a link and out of it */
+	xtest_warp_to_page_point (f.view, 140, 90);
+	g_assert_true (wait_for_link_preview (f.view, TRUE));
+	xtest_warp_to_page_point (f.view, 100, 40);
+	g_assert_true (wait_for_link_preview (f.view, FALSE));
+
+	/* Destroyed with a preview that waits to be shown */
+	xtest_warp_to_page_point (f.view, 40, 75);
+	g_assert_nonnull (get_link_preview (f.view));
+	g_assert_false (gtk_widget_get_mapped (get_link_preview (f.view)));
+
+	view_fixture_clear (&f);
+#else
+	g_test_skip ("Built without XTEST");
+#endif
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -2515,6 +2648,8 @@ main (int argc, char *argv[])
 			 test_view_link_preview_invalid_dest);
 	g_test_add_func ("/libview/view/link-preview-destroyed",
 			 test_view_link_preview_destroyed);
+	g_test_add_func ("/libview/view/link-preview-hover",
+			 test_view_link_preview_hover);
 	g_test_add_func ("/libview/view/annotation-popup-visible",
 			 test_view_annotation_popup_visible);
 	g_test_add_func ("/libview/view/annotation-popup-document-changed",
