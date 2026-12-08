@@ -28,9 +28,10 @@
 #include <glib/gi18n.h>
 #include <glib/gprintf.h>
 
-/* Known backends (for bad extensions fix) */
-#define EV_BACKEND_PS  "PSDocument"
-#define EV_BACKEND_PDF "PdfDocument"
+/* Known backends (for bad extensions fix), by their library: the type
+ * of a sandboxed document is not the backend's */
+#define EV_BACKEND_PS  "libspectre"
+#define EV_BACKEND_PDF "poppler"
 
 typedef struct
 {
@@ -62,6 +63,20 @@ static const BadTitleEntry bad_prefixes[] = {
 	{ EV_BACKEND_PDF, "Microsoft PowerPoint - " }
 };
 
+static const gchar *
+get_backend (EvDocument *document)
+{
+	EvDocumentBackendInfo info = { NULL, NULL };
+
+	if (!ev_document_get_backend_info (document, &info) || info.name == NULL)
+		return NULL;
+
+	if (g_str_has_prefix (info.name, EV_BACKEND_PDF "/"))
+		return EV_BACKEND_PDF;
+
+	return info.name;
+}
+
 /* Some docs report titles with confusing extensions (ex. .doc for pdf).
 	   Erase the confusing extension of the title */
 static void
@@ -69,7 +84,9 @@ ev_window_title_sanitize_title (EvWindowTitle *window_title, char **title) {
 	const gchar *backend;
 	guint i;
 
-	backend = G_OBJECT_TYPE_NAME (window_title->document);
+	backend = get_backend (window_title->document);
+	if (backend == NULL)
+		return;
 
 	for (i = 0; i < G_N_ELEMENTS (bad_extensions); i++) {
 		if (g_ascii_strcasecmp (bad_extensions[i].backend, backend) == 0 &&
