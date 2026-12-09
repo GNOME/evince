@@ -33,7 +33,7 @@
  * make documents accessible, and does not depend on any accessibility
  * toolkit.
  *
- * Since: 49.0
+ * Since: 48.6
  */
 
 G_DEFINE_INTERFACE (EvDocumentStructure, ev_document_structure, 0)
@@ -52,7 +52,7 @@ ev_document_structure_default_init (EvDocumentStructureInterface *klass)
  *
  * Returns: %TRUE if the document has a logical structure
  *
- * Since: 49.0
+ * Since: 48.6
  */
 gboolean
 ev_document_structure_has_structure (EvDocumentStructure *document_structure)
@@ -87,7 +87,7 @@ ev_document_structure_has_structure (EvDocumentStructure *document_structure)
  *   no structure or the page has no structure elements. Free with
  *   g_list_free_full() and g_object_unref().
  *
- * Since: 49.0
+ * Since: 48.6
  */
 GList *
 ev_document_structure_get_page_elements (EvDocumentStructure *document_structure,

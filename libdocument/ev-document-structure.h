@@ -49,7 +49,7 @@ typedef struct _EvDocumentStructureInterface EvDocumentStructureInterface;
  * @has_structure: returns whether the document has a logical structure
  * @get_page_elements: returns the structure elements of a page
  *
- * Since: 49.0
+ * Since: 48.6
  */
 struct _EvDocumentStructureInterface {
 	GTypeInterface base_iface;

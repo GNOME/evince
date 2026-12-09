@@ -31,7 +31,7 @@
  * Structure elements form a tree in reading order. They are created by
  * backends implementing #EvDocumentStructure.
  *
- * Since: 49.0
+ * Since: 48.6
  */
 struct _EvStructureElement {
 	GObject parent_instance;
@@ -109,7 +109,7 @@ ev_structure_element_init (EvStructureElement *element)
  *
  * Returns: (transfer full): a new #EvStructureElement
  *
- * Since: 49.0
+ * Since: 48.6
  */
 EvStructureElement *
 ev_structure_element_new (EvStructureElementKind kind)
@@ -128,7 +128,7 @@ ev_structure_element_new (EvStructureElementKind kind)
  *
  * Returns: the kind of @element
  *
- * Since: 49.0
+ * Since: 48.6
  */
 EvStructureElementKind
 ev_structure_element_get_kind (EvStructureElement *element)
@@ -149,7 +149,7 @@ ev_structure_element_get_kind (EvStructureElement *element)
  * Returns: the heading level, or 0 if @element is not a heading or its
  *   level is not known
  *
- * Since: 49.0
+ * Since: 48.6
  */
 gint
 ev_structure_element_get_heading_level (EvStructureElement *element)
@@ -166,7 +166,7 @@ ev_structure_element_get_heading_level (EvStructureElement *element)
  *
  * Sets the level of a heading element.
  *
- * Since: 49.0
+ * Since: 48.6
  */
 void
 ev_structure_element_set_heading_level (EvStructureElement *element,
@@ -184,7 +184,7 @@ ev_structure_element_set_heading_level (EvStructureElement *element,
  *
  * Returns: the index of the page @element was retrieved for, or -1
  *
- * Since: 49.0
+ * Since: 48.6
  */
 gint
 ev_structure_element_get_page (EvStructureElement *element)
@@ -199,7 +199,7 @@ ev_structure_element_get_page (EvStructureElement *element)
  * @element: a #EvStructureElement
  * @page: a page index, or -1
  *
- * Since: 49.0
+ * Since: 48.6
  */
 void
 ev_structure_element_set_page (EvStructureElement *element,
@@ -219,7 +219,7 @@ ev_structure_element_set_page (EvStructureElement *element,
  *
  * Returns: (nullable): the text of @element
  *
- * Since: 49.0
+ * Since: 48.6
  */
 const gchar *
 ev_structure_element_get_text (EvStructureElement *element)
@@ -234,7 +234,7 @@ ev_structure_element_get_text (EvStructureElement *element)
  * @element: a #EvStructureElement
  * @text: (nullable): the text contents
  *
- * Since: 49.0
+ * Since: 48.6
  */
 void
 ev_structure_element_set_text (EvStructureElement *element,
@@ -255,7 +255,7 @@ ev_structure_element_set_text (EvStructureElement *element,
  *
  * Returns: (nullable): the alternate description of @element
  *
- * Since: 49.0
+ * Since: 48.6
  */
 const gchar *
 ev_structure_element_get_alt_text (EvStructureElement *element)
@@ -270,7 +270,7 @@ ev_structure_element_get_alt_text (EvStructureElement *element)
  * @element: a #EvStructureElement
  * @alt_text: (nullable): the alternate description
  *
- * Since: 49.0
+ * Since: 48.6
  */
 void
 ev_structure_element_set_alt_text (EvStructureElement *element,
@@ -291,7 +291,7 @@ ev_structure_element_set_alt_text (EvStructureElement *element,
  *
  * Returns: (nullable): the replacement text of @element
  *
- * Since: 49.0
+ * Since: 48.6
  */
 const gchar *
 ev_structure_element_get_actual_text (EvStructureElement *element)
@@ -306,7 +306,7 @@ ev_structure_element_get_actual_text (EvStructureElement *element)
  * @element: a #EvStructureElement
  * @actual_text: (nullable): the replacement text
  *
- * Since: 49.0
+ * Since: 48.6
  */
 void
 ev_structure_element_set_actual_text (EvStructureElement *element,
@@ -325,7 +325,7 @@ ev_structure_element_set_actual_text (EvStructureElement *element,
  * Returns: (nullable): the language of @element, as a language tag
  *   such as "en-US"
  *
- * Since: 49.0
+ * Since: 48.6
  */
 const gchar *
 ev_structure_element_get_language (EvStructureElement *element)
@@ -340,7 +340,7 @@ ev_structure_element_get_language (EvStructureElement *element)
  * @element: a #EvStructureElement
  * @language: (nullable): a language tag
  *
- * Since: 49.0
+ * Since: 48.6
  */
 void
 ev_structure_element_set_language (EvStructureElement *element,
@@ -370,7 +370,7 @@ ev_structure_element_set_language (EvStructureElement *element,
  *
  * Returns: %TRUE if the range is known
  *
- * Since: 49.0
+ * Since: 48.6
  */
 gboolean
 ev_structure_element_get_text_range (EvStructureElement *element,
@@ -393,7 +393,7 @@ ev_structure_element_get_text_range (EvStructureElement *element,
  * @start_offset: the start offset, in characters
  * @end_offset: the end offset, in characters (exclusive)
  *
- * Since: 49.0
+ * Since: 48.6
  */
 void
 ev_structure_element_set_text_range (EvStructureElement *element,
@@ -418,7 +418,7 @@ ev_structure_element_set_text_range (EvStructureElement *element,
  *
  * Returns: %TRUE if the area is known
  *
- * Since: 49.0
+ * Since: 48.6
  */
 gboolean
 ev_structure_element_get_area (EvStructureElement *element,
@@ -438,7 +438,7 @@ ev_structure_element_get_area (EvStructureElement *element,
  * @element: a #EvStructureElement
  * @area: (nullable): the area, or %NULL to unset it
  *
- * Since: 49.0
+ * Since: 48.6
  */
 void
 ev_structure_element_set_area (EvStructureElement *element,
@@ -457,7 +457,7 @@ ev_structure_element_set_area (EvStructureElement *element,
  *
  * Returns: (transfer none) (nullable): the parent of @element
  *
- * Since: 49.0
+ * Since: 48.6
  */
 EvStructureElement *
 ev_structure_element_get_parent (EvStructureElement *element)
@@ -474,7 +474,7 @@ ev_structure_element_get_parent (EvStructureElement *element)
  * Returns: (transfer none) (element-type EvStructureElement): the
  *   children of @element, in reading order
  *
- * Since: 49.0
+ * Since: 48.6
  */
 GList *
 ev_structure_element_get_children (EvStructureElement *element)
@@ -492,7 +492,7 @@ ev_structure_element_get_children (EvStructureElement *element)
  * Adds @child as the last child of @element. @element takes a
  * reference on @child.
  *
- * Since: 49.0
+ * Since: 48.6
  */
 void
 ev_structure_element_append_child (EvStructureElement *element,

@@ -73,7 +73,7 @@ G_BEGIN_DECLS
  * The kind of a #EvStructureElement, modelled after the standard
  * structure types of tagged PDF.
  *
- * Since: 49.0
+ * Since: 48.6
  */
 typedef enum {
 	EV_STRUCTURE_ELEMENT_KIND_UNKNOWN,
