@@ -107,6 +107,10 @@ ev_annotation_accessible_get_extents (AtkComponent *atk_component,
 	EvRectangle atk_rect;
 	gint page;
 
+	*x = *y = *width = *height = 0;
+	if (!self->priv->page)
+		return;
+
 	view_accessible = ev_page_accessible_get_view_accessible (self->priv->page);
 	page = ev_page_accessible_get_page (self->priv->page);
 	_transform_doc_rect_to_atk_rect (view_accessible, page, &self->priv->area, &atk_rect, coord_type);
@@ -139,7 +143,7 @@ ev_annotation_accessible_action_do_action (AtkAction *atk_action,
 	EvAnnotationAccessiblePrivate *priv = EV_ANNOTATION_ACCESSIBLE (atk_action)->priv;
 	EvView *view;
 
-	if (i != 0 || !annotation_is_actionable (priv->annot))
+	if (i != 0 || !annotation_is_actionable (priv->annot) || !priv->page)
 		return FALSE;
 
 	view = ev_page_accessible_get_view (priv->page);
@@ -276,6 +280,10 @@ ev_annotation_accessible_ref_state_set (AtkObject *atk_object)
 
 	state_set = ATK_OBJECT_CLASS (ev_annotation_accessible_parent_class)->ref_state_set (atk_object);
 	atk_state_set_clear_states (state_set);
+	if (!self->priv->page) {
+		atk_state_set_add_state (state_set, ATK_STATE_DEFUNCT);
+		return state_set;
+	}
 
 	page_accessible_state_set = atk_object_ref_state_set (ATK_OBJECT (self->priv->page));
 	copy_set = atk_state_set_or_sets (state_set, page_accessible_state_set);
@@ -306,6 +314,8 @@ ev_annotation_accessible_finalize (GObject *object)
 {
 	EvAnnotationAccessiblePrivate *priv = EV_ANNOTATION_ACCESSIBLE (object)->priv;
 
+	if (priv->page)
+		g_object_remove_weak_pointer (G_OBJECT (priv->page), (gpointer *) &priv->page);
 	g_object_unref (priv->annot);
 	g_free (priv->name);
 
@@ -352,6 +362,7 @@ ev_annotation_accessible_new (EvPageAccessible *page,
 
 	accessible = g_object_new (EV_TYPE_ANNOTATION_ACCESSIBLE, NULL);
 	accessible->priv->page = page;
+	g_object_add_weak_pointer (G_OBJECT (page), (gpointer *) &accessible->priv->page);
 	accessible->priv->annot = g_object_ref (annot);
 	accessible->priv->area = *area;
 	g_signal_connect_object (annot, "notify::label",

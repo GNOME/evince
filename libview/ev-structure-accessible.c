@@ -150,7 +150,7 @@ ev_structure_accessible_get_extents (AtkComponent *atk_component,
 	EvRectangle area, atk_rect;
 
 	*x = *y = *width = *height = 0;
-	if (!ev_structure_element_get_area (self->priv->element, &area))
+	if (!self->priv->page || !ev_structure_element_get_area (self->priv->element, &area))
 		return;
 
 	view_accessible = ev_page_accessible_get_view_accessible (self->priv->page);
@@ -215,10 +215,11 @@ ev_structure_accessible_image_iface_init (AtkImageIface *iface)
 	iface->get_image_position = ev_structure_accessible_get_image_position;
 }
 
+/* NULL once the page is gone */
 static AtkText *
 get_page_text (EvStructureAccessible *self)
 {
-	return ATK_TEXT (self->priv->page);
+	return self->priv->page ? ATK_TEXT (self->priv->page) : NULL;
 }
 
 static gint
@@ -243,7 +244,7 @@ ev_structure_text_accessible_get_text (AtkText *text,
 
 	if (end_offset < 0)
 		end_offset = get_length (self);
-	if (start_offset > end_offset)
+	if (start_offset > end_offset || !get_page_text (self))
 		return g_strdup ("");
 
 	return atk_text_get_text (get_page_text (self),
@@ -263,7 +264,7 @@ ev_structure_text_accessible_get_character_at_offset (AtkText *text,
 {
 	EvStructureAccessible *self = EV_STRUCTURE_ACCESSIBLE (text);
 
-	if (offset < 0 || offset >= get_length (self))
+	if (offset < 0 || offset >= get_length (self) || !get_page_text (self))
 		return 0;
 
 	return atk_text_get_character_at_offset (get_page_text (self), to_page_offset (self, offset));
@@ -274,6 +275,9 @@ ev_structure_text_accessible_get_caret_offset (AtkText *text)
 {
 	EvStructureAccessible *self = EV_STRUCTURE_ACCESSIBLE (text);
 	gint caret;
+
+	if (!get_page_text (self))
+		return -1;
 
 	caret = atk_text_get_caret_offset (get_page_text (self));
 	if (caret < self->priv->start_offset || caret > self->priv->end_offset)
@@ -288,7 +292,7 @@ ev_structure_text_accessible_set_caret_offset (AtkText *text,
 {
 	EvStructureAccessible *self = EV_STRUCTURE_ACCESSIBLE (text);
 
-	if (offset < 0 || offset > get_length (self))
+	if (offset < 0 || offset > get_length (self) || !get_page_text (self))
 		return FALSE;
 
 	return atk_text_set_caret_offset (get_page_text (self), to_page_offset (self, offset));
@@ -306,7 +310,7 @@ ev_structure_text_accessible_get_string_at_offset (AtkText            *text,
 	gchar *retval;
 
 	*start_offset = *end_offset = -1;
-	if (offset < 0 || offset > get_length (self))
+	if (offset < 0 || offset > get_length (self) || !get_page_text (self))
 		return NULL;
 
 	retval = atk_text_get_string_at_offset (get_page_text (self), to_page_offset (self, offset),
@@ -365,7 +369,7 @@ ev_structure_text_accessible_get_character_extents (AtkText      *text,
 	EvStructureAccessible *self = EV_STRUCTURE_ACCESSIBLE (text);
 
 	*x = *y = *width = *height = -1;
-	if (offset < 0 || offset >= get_length (self))
+	if (offset < 0 || offset >= get_length (self) || !get_page_text (self))
 		return;
 
 	atk_text_get_character_extents (get_page_text (self), to_page_offset (self, offset),
@@ -380,6 +384,9 @@ ev_structure_text_accessible_get_offset_at_point (AtkText      *text,
 {
 	EvStructureAccessible *self = EV_STRUCTURE_ACCESSIBLE (text);
 	gint offset;
+
+	if (!get_page_text (self))
+		return -1;
 
 	offset = atk_text_get_offset_at_point (get_page_text (self), x, y, coords);
 	if (offset < self->priv->start_offset || offset >= self->priv->end_offset)
@@ -399,7 +406,7 @@ ev_structure_text_accessible_get_run_attributes (AtkText *text,
 	gint start = -1, end = -1;
 
 	*start_offset = *end_offset = -1;
-	if (offset < 0 || offset >= get_length (self))
+	if (offset < 0 || offset >= get_length (self) || !get_page_text (self))
 		return NULL;
 
 	attributes = atk_text_get_run_attributes (get_page_text (self), to_page_offset (self, offset),
@@ -417,7 +424,9 @@ ev_structure_text_accessible_get_run_attributes (AtkText *text,
 static AtkAttributeSet *
 ev_structure_text_accessible_get_default_attributes (AtkText *text)
 {
-	return atk_text_get_default_attributes (get_page_text (EV_STRUCTURE_ACCESSIBLE (text)));
+	AtkText *page_text = get_page_text (EV_STRUCTURE_ACCESSIBLE (text));
+
+	return page_text ? atk_text_get_default_attributes (page_text) : NULL;
 }
 
 static void
@@ -587,6 +596,10 @@ ev_structure_accessible_ref_state_set (AtkObject *atk_object)
 
 	state_set = ATK_OBJECT_CLASS (ev_structure_accessible_parent_class)->ref_state_set (atk_object);
 	atk_state_set_clear_states (state_set);
+	if (!self->priv->page) {
+		atk_state_set_add_state (state_set, ATK_STATE_DEFUNCT);
+		return state_set;
+	}
 
 	page_accessible_state_set = atk_object_ref_state_set (ATK_OBJECT (self->priv->page));
 	copy_set = atk_state_set_or_sets (state_set, page_accessible_state_set);
@@ -614,6 +627,10 @@ ev_structure_accessible_finalize (GObject *object)
 {
 	EvStructureAccessiblePrivate *priv = EV_STRUCTURE_ACCESSIBLE (object)->priv;
 
+	if (priv->page)
+		g_object_remove_weak_pointer (G_OBJECT (priv->page), (gpointer *) &priv->page);
+	if (priv->parent)
+		g_object_remove_weak_pointer (G_OBJECT (priv->parent), (gpointer *) &priv->parent);
 	g_clear_pointer (&priv->children, g_ptr_array_unref);
 	g_object_unref (priv->element);
 	g_free (priv->name);
@@ -688,7 +705,9 @@ ev_structure_accessible_new (EvPageAccessible   *page,
 
 	accessible = g_object_new (type, NULL);
 	accessible->priv->page = page;
+	g_object_add_weak_pointer (G_OBJECT (page), (gpointer *) &accessible->priv->page);
 	accessible->priv->parent = parent;
+	g_object_add_weak_pointer (G_OBJECT (parent), (gpointer *) &accessible->priv->parent);
 	accessible->priv->element = g_object_ref (element);
 	accessible->priv->has_range = type == EV_TYPE_STRUCTURE_TEXT_ACCESSIBLE;
 	accessible->priv->start_offset = start;

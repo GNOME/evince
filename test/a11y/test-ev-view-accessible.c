@@ -191,6 +191,141 @@ test_annotation_name (void)
 	fixture_teardown (&fixture);
 }
 
+static gboolean
+has_heading (gpointer data)
+{
+	AtkObject *heading = ref_descendant_by_role (data, ATK_ROLE_HEADING);
+
+	if (heading == NULL)
+		return FALSE;
+	g_object_unref (heading);
+
+	return TRUE;
+}
+
+/* The structure is loaded in a thread after the other children */
+static void
+wait_for_structure (Fixture *fixture)
+{
+	AtkObject *page = ref_page (fixture, 0);
+
+	g_assert_true (wait_for (has_heading, page));
+	g_object_unref (page);
+}
+
+static void
+collect_descendants (AtkObject *accessible,
+		     GPtrArray *descendants)
+{
+	gint i, n;
+
+	n = atk_object_get_n_accessible_children (accessible);
+	for (i = 0; i < n; i++) {
+		AtkObject *child = atk_object_ref_accessible_child (accessible, i);
+
+		if (child == NULL)
+			continue;
+		collect_descendants (child, descendants);
+		g_ptr_array_add (descendants, child);
+	}
+}
+
+static void
+query_accessible (AtkObject *accessible)
+{
+	AtkStateSet *states;
+	gint         x, y, width, height;
+	gint         start, end;
+
+	states = atk_object_ref_state_set (accessible);
+	g_assert_true (atk_state_set_contains_state (states, ATK_STATE_DEFUNCT));
+	g_object_unref (states);
+	atk_object_get_name (accessible);
+	atk_object_get_parent (accessible);
+	atk_object_get_index_in_parent (accessible);
+
+	if (ATK_IS_COMPONENT (accessible))
+		atk_component_get_extents (ATK_COMPONENT (accessible), &x, &y,
+					   &width, &height, ATK_XY_WINDOW);
+	if (ATK_IS_IMAGE (accessible))
+		atk_image_get_image_size (ATK_IMAGE (accessible), &width, &height);
+	if (ATK_IS_TEXT (accessible)) {
+		AtkText *text = ATK_TEXT (accessible);
+
+		g_free (atk_text_get_text (text, 0, -1));
+		atk_text_get_character_at_offset (text, 0);
+		atk_text_get_caret_offset (text);
+		atk_text_set_caret_offset (text, 0);
+		g_free (atk_text_get_string_at_offset (text, 0, ATK_TEXT_GRANULARITY_WORD,
+						       &start, &end));
+		atk_text_get_character_extents (text, 0, &x, &y, &width, &height,
+						ATK_XY_WINDOW);
+		atk_text_get_offset_at_point (text, 10, 10, ATK_XY_WINDOW);
+		atk_attribute_set_free (atk_text_get_run_attributes (text, 0, &start, &end));
+		atk_attribute_set_free (atk_text_get_default_attributes (text));
+	}
+	if (ATK_IS_ACTION (accessible))
+		atk_action_do_action (ATK_ACTION (accessible), 0);
+}
+
+/* A screen reader can keep the accessibles of a page after the document
+ * changes, and the page is gone */
+static void
+check_accessibles_outlive_page (const gchar *dir,
+				const gchar *filename,
+				const gchar *type_prefix)
+{
+	Fixture     fixture = { 0, };
+	EvDocument *other;
+	AtkObject  *page;
+	GPtrArray  *descendants;
+	GPtrArray  *kept;
+	guint       i;
+
+	if (!fixture_setup (&fixture, dir, filename))
+		return;
+	if (g_str_equal (type_prefix, "EvStructure"))
+		wait_for_structure (&fixture);
+
+	page = ref_page (&fixture, 0);
+	descendants = g_ptr_array_new_with_free_func (g_object_unref);
+	collect_descendants (page, descendants);
+	g_object_unref (page);
+
+	kept = g_ptr_array_new_with_free_func (g_object_unref);
+	for (i = 0; i < descendants->len; i++) {
+		AtkObject *child = g_ptr_array_index (descendants, i);
+
+		if (g_str_has_prefix (G_OBJECT_TYPE_NAME (child), type_prefix))
+			g_ptr_array_add (kept, g_object_ref (child));
+	}
+	g_ptr_array_unref (descendants);
+	g_assert_cmpuint (kept->len, >, 0);
+
+	other = load_document ("data", "untagged.pdf");
+	ev_document_model_set_document (fixture.model, other);
+	g_object_unref (other);
+	process_events ();
+
+	for (i = 0; i < kept->len; i++)
+		query_accessible (g_ptr_array_index (kept, i));
+
+	g_ptr_array_unref (kept);
+	fixture_teardown (&fixture);
+}
+
+static void
+test_structure_outlives_page (void)
+{
+	check_accessibles_outlive_page ("data", "tagged.pdf", "EvStructure");
+}
+
+static void
+test_annotation_outlives_page (void)
+{
+	check_accessibles_outlive_page ("../data", "test-features.pdf", "EvAnnotation");
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -203,6 +338,10 @@ main (int argc, char *argv[])
 		g_error ("No document backends found");
 
 	g_test_add_func ("/libview/accessible/annotation-name", test_annotation_name);
+	g_test_add_func ("/libview/accessible/annotation-outlives-page",
+			 test_annotation_outlives_page);
+	g_test_add_func ("/libview/accessible/structure-outlives-page",
+			 test_structure_outlives_page);
 
 	return g_test_run ();
 }
