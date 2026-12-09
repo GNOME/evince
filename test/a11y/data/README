@@ -1,7 +1,8 @@
 Test documents for the accessibility tests
 
-tagged.pdf and untagged.pdf are written by generate-fixtures.py, a
-self-contained Python 3 script with no dependencies:
+tagged.pdf, untagged.pdf and tagged-order.pdf are written by
+generate-fixtures.py, a self-contained Python 3 script with no
+dependencies:
 
     ./generate-fixtures.py [output-directory]
 
@@ -28,4 +29,18 @@ tagged.pdf also has a structure tree:
 
 untagged.pdf has no structure tree and no marked content.
 
-If you change the generator, regenerate both files and commit them.
+tagged-order.pdf has one page whose reading order is not the order of
+its content stream. It shows, top to bottom, "1. Alpha", "1. Beta",
+"Gamma", "Middle", "Delta", a red square on the left and a green square
+on the right, painted in that order. Its structure tree:
+
+    Document
+      L
+        LI > Lbl "1.", LBody "Beta"         (the second line)
+        LI > Lbl "1.", LBody "Alpha"        (the first line)
+      P "Gamma" and "Delta"                 (not "Middle")
+      P "Middle"
+      Figure, Alt "Green square"            (painted second)
+      Figure, Alt "Red square"              (painted first)
+
+If you change the generator, regenerate the files and commit them.

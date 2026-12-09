@@ -178,10 +178,92 @@ def build(path, tagged):
     w.write(path, catalog)
 
 
+def build_order(path):
+    """One page whose reading order differs from the content stream, with
+    repeated strings, an element in two separate parts and two figures
+    whose structure order is not the paint order of their images."""
+    w = Writer()
+    catalog = w.reserve()
+    pages = w.reserve()
+    font = w.add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica '
+                 '/Encoding /WinAnsiEncoding >>')
+    red = w.add('<< /Type /XObject /Subtype /Image /Width 1 /Height 1 '
+                '/ColorSpace /DeviceRGB /BitsPerComponent 8 /Length 3 >>\n'
+                'stream\n\xff\x00\x00\nendstream')
+    green = w.add('<< /Type /XObject /Subtype /Image /Width 1 /Height 1 '
+                  '/ColorSpace /DeviceRGB /BitsPerComponent 8 /Length 3 >>\n'
+                  'stream\n\x00\xff\x00\nendstream')
+    ops = [
+        text('Lbl', 0, 12, 20, 265, '1.', True),
+        text('LBody', 1, 12, 40, 265, 'Alpha', True),
+        text('Lbl', 2, 12, 20, 245, '1.', True),
+        text('LBody', 3, 12, 40, 245, 'Beta', True),
+        text('P', 4, 12, 20, 225, 'Gamma', True),
+        text('P', 5, 12, 20, 205, 'Middle', True),
+        text('P', 6, 12, 20, 185, 'Delta', True),
+        '/Figure <</MCID 7>> BDC q 40 0 0 40 20 100 cm /Im1 Do Q EMC',
+        '/Figure <</MCID 8>> BDC q 40 0 0 40 150 100 cm /Im2 Do Q EMC',
+    ]
+    contents = w.add(stream('\n'.join(ops)))
+    page = w.reserve()
+    w.set(page, '<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %d %d] '
+          '/Resources << /Font << /F1 %d 0 R >> /XObject << /Im1 %d 0 R /Im2 %d 0 R >> >> '
+          '/Contents %d 0 R /StructParents 0 >>'
+          % (pages, PAGE_W, PAGE_H, font, red, green, contents))
+    w.set(pages, '<< /Type /Pages /Kids [%d 0 R] /Count 1 >>' % page)
+
+    root = w.reserve()
+    doc = w.reserve()
+    mcids = {}
+
+    def elem(kind, parent, kids, extra=''):
+        num = w.reserve()
+        w.set(num, '<< /Type /StructElem /S /%s /P %d 0 R /Pg %d 0 R /K %s%s >>'
+              % (kind, parent, page, kids, extra))
+        return num
+
+    def leaf(kind, parent, mcid, extra=''):
+        num = elem(kind, parent, '%d' % mcid, extra)
+        mcids[mcid] = num
+        return num
+
+    lst = w.reserve()
+    items = []
+    # The second item of the list is read first
+    for label, body in ((2, 3), (0, 1)):
+        li = w.reserve()
+        lbl = leaf('Lbl', li, label)
+        lbody = leaf('LBody', li, body)
+        w.set(li, '<< /Type /StructElem /S /LI /P %d 0 R /K [%d 0 R %d 0 R] >>'
+              % (lst, lbl, lbody))
+        items.append(li)
+    w.set(lst, '<< /Type /StructElem /S /L /P %d 0 R /K [%s] >>'
+          % (doc, ' '.join('%d 0 R' % i for i in items)))
+    # "Gamma" and "Delta" are one paragraph, with "Middle" between them
+    split = elem('P', doc, '[4 6]')
+    mcids[4] = mcids[6] = split
+    middle = leaf('P', doc, 5)
+    # The green figure comes first, but its image is painted second
+    fig_green = leaf('Figure', doc, 8, ' /Alt (Green square)')
+    fig_red = leaf('Figure', doc, 7, ' /Alt (Red square)')
+
+    w.set(doc, '<< /Type /StructElem /S /Document /P %d 0 R '
+          '/K [%d 0 R %d 0 R %d 0 R %d 0 R %d 0 R] >>'
+          % (root, lst, split, middle, fig_green, fig_red))
+    parent_tree = w.add('<< /Nums [0 [%s]] >>'
+                        % ' '.join('%d 0 R' % mcids[i] for i in range(9)))
+    w.set(root, '<< /Type /StructTreeRoot /K [%d 0 R] /ParentTree %d 0 R '
+          '/ParentTreeNextKey 1 >>' % (doc, parent_tree))
+    w.set(catalog, '<< /Type /Catalog /Pages %d 0 R /StructTreeRoot %d 0 R '
+          '/MarkInfo << /Marked true >> >>' % (pages, root))
+    w.write(path, catalog)
+
+
 def main():
     outdir = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(os.path.abspath(__file__))
     build(os.path.join(outdir, 'tagged.pdf'), True)
     build(os.path.join(outdir, 'untagged.pdf'), False)
+    build_order(os.path.join(outdir, 'tagged-order.pdf'))
 
 
 if __name__ == '__main__':

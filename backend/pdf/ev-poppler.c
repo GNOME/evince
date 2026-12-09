@@ -2187,6 +2187,7 @@ typedef struct {
 	gint              page_index;
 	gunichar         *chars;
 	gint             *offsets;
+	gboolean         *used;
 	glong             n_chars;
 	glong             cursor;
 	PopplerRectangle *rects;
@@ -2374,18 +2375,24 @@ pdf_structure_find_text (PdfStructureContext *ctx,
 		return FALSE;
 	}
 
+	/* Search from the end of the previous match, and then from the
+	 * start for text whose reading order is not the content order.
+	 * Text that was already matched is skipped, so repeated strings
+	 * match different occurrences.
+	 */
 	for (pass = 0; pass < 2; pass++) {
 		from = pass == 0 ? ctx->cursor : 0;
 
 		for (i = from; i + n_needle <= ctx->n_chars; i++) {
-			for (j = 0; j < n_needle && ctx->chars[i + j] == needle[j]; j++);
+			for (j = 0; j < n_needle && !ctx->used[i + j] && ctx->chars[i + j] == needle[j]; j++);
 			if (j < n_needle)
 				continue;
 
+			for (j = 0; j < n_needle; j++)
+				ctx->used[i + j] = TRUE;
 			*start = ctx->offsets[i];
 			*end = ctx->offsets[i + n_needle - 1] + 1;
-			if (pass == 0)
-				ctx->cursor = i + n_needle;
+			ctx->cursor = i + n_needle;
 			g_free (needle);
 
 			return TRUE;
@@ -2611,6 +2618,7 @@ pdf_document_structure_get_page_elements (EvDocumentStructure *document_structur
 	if (text) {
 		ctx.chars = g_new (gunichar, g_utf8_strlen (text, -1) + 1);
 		ctx.offsets = g_new (gint, g_utf8_strlen (text, -1) + 1);
+		ctx.used = g_new0 (gboolean, g_utf8_strlen (text, -1) + 1);
 		for (p = text, offset = 0; *p; p = g_utf8_next_char (p), offset++) {
 			gunichar c = g_utf8_get_char (p);
 
@@ -2634,6 +2642,7 @@ pdf_document_structure_get_page_elements (EvDocumentStructure *document_structur
 	g_list_free (ctx.figures);
 	g_free (ctx.chars);
 	g_free (ctx.offsets);
+	g_free (ctx.used);
 	g_free (ctx.rects);
 
 	return elements;

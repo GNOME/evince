@@ -292,6 +292,36 @@ test_spanning_section (void)
 	g_object_unref (document);
 }
 
+/* The reading order is not the order of the content stream */
+static void
+test_reading_order (void)
+{
+	EvDocument *document = load_document ("tagged-order.pdf");
+	g_autoptr(GPtrArray) flat = NULL;
+	g_autofree gchar *text = get_page_text (document, 0);
+	GList *elements = get_page_elements (document, 0);
+	EvStructureElement *label0, *label1;
+	gint start0, end0, start1, end1;
+
+	flat = flatten (elements);
+
+	/* The same string is found once for each element */
+	label0 = find_element (flat, EV_STRUCTURE_ELEMENT_KIND_LIST_LABEL, 0);
+	label1 = find_element (flat, EV_STRUCTURE_ELEMENT_KIND_LIST_LABEL, 1);
+	assert_text_range (label0, text, "1.");
+	assert_text_range (label1, text, "1.");
+	ev_structure_element_get_text_range (label0, &start0, &end0);
+	ev_structure_element_get_text_range (label1, &start1, &end1);
+	g_assert_cmpint (start0, !=, start1);
+
+	assert_text_range (find_element (flat, EV_STRUCTURE_ELEMENT_KIND_LIST_BODY, 0), text, "Beta");
+	assert_text_range (find_element (flat, EV_STRUCTURE_ELEMENT_KIND_LIST_BODY, 1), text, "Alpha");
+
+	g_list_free_full (elements, g_object_unref);
+
+	g_object_unref (document);
+}
+
 static void
 test_element (void)
 {
@@ -342,6 +372,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/a11y/structure/headings", test_headings);
 	g_test_add_func ("/a11y/structure/figure", test_figure);
 	g_test_add_func ("/a11y/structure/spanning-section", test_spanning_section);
+	g_test_add_func ("/a11y/structure/reading-order", test_reading_order);
 
 	result = g_test_run ();
 
