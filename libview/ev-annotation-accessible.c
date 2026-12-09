@@ -205,10 +205,12 @@ ev_annotation_accessible_get_name (AtkObject *atk_object)
 	if (atk_object->name)
 		return atk_object->name;
 
+	if (priv->name)
+		return priv->name;
+
 	if (EV_IS_ANNOTATION_MARKUP (priv->annot))
 		label = ev_annotation_markup_get_label (EV_ANNOTATION_MARKUP (priv->annot));
 
-	g_free (priv->name);
 	type = annotation_type_get_label (priv->annot);
 	if (label && *label) {
 		/* Translators: %1$s is the annotation type (e.g. "Note"), %2$s its author */
@@ -332,6 +334,15 @@ ev_annotation_accessible_init (EvAnnotationAccessible *accessible)
 	accessible->priv = ev_annotation_accessible_get_instance_private (accessible);
 }
 
+static void
+annotation_label_changed_cb (EvAnnotation           *annot,
+			     GParamSpec             *pspec,
+			     EvAnnotationAccessible *accessible)
+{
+	g_clear_pointer (&accessible->priv->name, g_free);
+	g_object_notify (G_OBJECT (accessible), "accessible-name");
+}
+
 EvAnnotationAccessible *
 ev_annotation_accessible_new (EvPageAccessible *page,
 			      EvAnnotation     *annot,
@@ -343,6 +354,9 @@ ev_annotation_accessible_new (EvPageAccessible *page,
 	accessible->priv->page = page;
 	accessible->priv->annot = g_object_ref (annot);
 	accessible->priv->area = *area;
+	g_signal_connect_object (annot, "notify::label",
+				 G_CALLBACK (annotation_label_changed_cb),
+				 accessible, 0);
 
 	return accessible;
 }

@@ -20,6 +20,22 @@ if enable_pdf
     args: ['--tap'],
     suite: ['libdocument', 'a11y'],
   )
+
+  test_ev_view_accessible = executable(
+    'test-ev-view-accessible',
+    'test-ev-view-accessible.c',
+    include_directories: top_inc,
+    dependencies: libevview_dep,
+  )
+
+  test(
+    'test-ev-view-accessible',
+    test_ev_view_accessible,
+    env: test_env,
+    protocol: 'tap',
+    args: ['--tap'],
+    suite: ['libview', 'a11y'],
+  )
 endif
 
 python3 = find_program('python3', required: false)
