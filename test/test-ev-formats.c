@@ -208,6 +208,45 @@ test_comics_no_pages (void)
 	g_assert_error (error, EV_DOCUMENT_ERROR, EV_DOCUMENT_ERROR_INVALID);
 }
 
+/* The size an entry declares is not allocated up front */
+static void
+test_comics_huge_size (void)
+{
+	EvDocument *document;
+	EvPage *page;
+	EvRenderContext *rc;
+	cairo_surface_t *surface;
+
+	if (!skip_unless_comics ())
+		return;
+
+	/* libarchive fails the first read of p2.png: it holds less data
+	 * than it declares */
+	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING,
+			       "Fatal error reading 'p2.png'*");
+	document = ev_test_load_document_or_fail ("test-huge-size.cbz");
+	g_test_assert_expected_messages ();
+
+	/* p1.png is read in several blocks */
+	surface = ev_test_render_page (document, 0, 0, 1.0);
+	ev_test_assert_pixel (surface, 5, 5, RED);
+	cairo_surface_destroy (surface);
+
+	page = ev_document_get_page (document, 1);
+	rc = ev_render_context_new (page, 0, 1.0);
+	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING,
+			       "Fatal error reading 'p2.png'*");
+	ev_document_doc_mutex_lock ();
+	surface = ev_document_render (document, rc);
+	ev_document_doc_mutex_unlock ();
+	g_test_assert_expected_messages ();
+	g_assert_null (surface);
+
+	g_object_unref (rc);
+	g_object_unref (page);
+	g_object_unref (document);
+}
+
 /* TIFF */
 
 static void
@@ -685,6 +724,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/backends/comics/tar-order", test_comics_tar_order);
 	g_test_add_func ("/backends/comics/rotated", test_comics_rotated);
 	g_test_add_func ("/backends/comics/no-pages", test_comics_no_pages);
+	g_test_add_func ("/backends/comics/huge-size", test_comics_huge_size);
 	g_test_add_func ("/backends/tiff/resolution", test_tiff_resolution);
 	g_test_add_func ("/backends/tiff/thumbnail", test_tiff_thumbnail);
 	g_test_add_func ("/backends/tiff/export", test_tiff_export);

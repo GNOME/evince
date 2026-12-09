@@ -18,13 +18,15 @@
 import io
 import os
 import shutil
+import struct
 import subprocess
 import tarfile
 import tempfile
 import zipfile
+import zlib
 
 import cairo
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, PngImagePlugin
 
 DATA_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -578,6 +580,34 @@ def make_comics():
         z.writestr(info, b'Not a page\n')
 
 
+def make_huge_size_cbz():
+    # Stored entries with a ZIP64 extra field.  p1.png, larger than the
+    # blocks the comics backend reads, declares its size; p2.png declares
+    # 2 TiB.
+    big = io.BytesIO()
+    info = PngImagePlugin.PngInfo()
+    info.add_text('Comment', 'x' * 12288)
+    Image.new('RGB', (20, 30), RED).save(big, 'PNG', pnginfo=info)
+    entries = [
+        (b'p1.png', big.getvalue(), len(big.getvalue())),
+        (b'p2.png', solid_png(GREEN), 2 << 40),
+    ]
+    files = directory = b''
+    for name, data, size in entries:
+        crc = zlib.crc32(data)
+        zip64 = struct.pack('<HHQQ', 1, 16, size, len(data))
+        header = struct.pack('<HHHHHIIIHH', 45, 0, 0, 0, 0x5c21, crc,
+                             0xffffffff, 0xffffffff, len(name), len(zip64))
+        directory += (struct.pack('<IH', 0x02014b50, 45) + header +
+                      struct.pack('<HHHII', 0, 0, 0, 0, len(files)) +
+                      name + zip64)
+        files += struct.pack('<I', 0x04034b50) + header + name + zip64 + data
+    end = struct.pack('<IHHHHIIH', 0x06054b50, 0, 0, len(entries),
+                      len(entries), len(directory), len(files), 0)
+    with open(out('test-huge-size.cbz'), 'wb') as f:
+        f.write(files + directory + end)
+
+
 XPS_LINKS_FDOC = """<?xml version="1.0" encoding="UTF-8"?>
 <FixedDocument xmlns="http://schemas.microsoft.com/xps/2005/06">
 <PageContent Source="/Documents/1/Pages/1.fpage"/>
@@ -751,6 +781,7 @@ def main():
     make_links_djvu()
     make_aniso_tiff()
     make_comics()
+    make_huge_size_cbz()
     make_links_xps()
 
 
