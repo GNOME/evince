@@ -2183,6 +2183,13 @@ pdf_document_text_iface_init (EvDocumentTextInterface *iface)
 
 /* Document structure */
 typedef struct {
+	EvStructureElement *element;
+	glong               start;
+	glong               end;
+	glong               n_matched;
+} PdfStructureRange;
+
+typedef struct {
 	PopplerPage      *page;
 	gint              page_index;
 	gunichar         *chars;
@@ -2193,6 +2200,7 @@ typedef struct {
 	PopplerRectangle *rects;
 	guint             n_rects;
 	GList            *figures;
+	GArray           *ranges;
 } PdfStructureContext;
 
 typedef struct {
@@ -2200,8 +2208,9 @@ typedef struct {
 	gboolean     has_content;
 	gboolean     on_page;
 	gboolean     has_range;
-	gint         start;
-	gint         end;
+	glong        start;
+	glong        end;
+	glong        n_matched;
 	gboolean     has_area;
 	EvRectangle  area;
 } PdfStructureAccum;
@@ -2318,20 +2327,55 @@ pdf_structure_accum_text (PdfStructureAccum *acc,
 	g_string_append (acc->text, text);
 }
 
+/* @start and @end index the non-space characters of the page, and
+ * @n_matched is how many of them in between belong to the element */
 static void
 pdf_structure_accum_range (PdfStructureAccum *acc,
-			   gint               start,
-			   gint               end)
+			   glong              start,
+			   glong              end,
+			   glong              n_matched)
 {
 	if (!acc->has_range) {
 		acc->has_range = TRUE;
 		acc->start = start;
 		acc->end = end;
+		acc->n_matched = n_matched;
 		return;
 	}
 
 	acc->start = MIN (acc->start, start);
 	acc->end = MAX (acc->end, end);
+	acc->n_matched += n_matched;
+}
+
+/* The range of an element is the hull of its parts. It is set once the
+ * whole page is matched, and only when no text of another element is in
+ * between: text of no element (artifacts like dot leaders) can be.
+ */
+static void
+pdf_structure_assign_ranges (PdfStructureContext *ctx)
+{
+	glong *n_used;
+	glong i;
+	guint j;
+
+	n_used = g_new (glong, ctx->n_chars + 1);
+	n_used[0] = 0;
+	for (i = 0; i < ctx->n_chars; i++)
+		n_used[i + 1] = n_used[i] + (ctx->used[i] ? 1 : 0);
+
+	for (j = 0; j < ctx->ranges->len; j++) {
+		PdfStructureRange *range = &g_array_index (ctx->ranges, PdfStructureRange, j);
+
+		if (n_used[range->end] - n_used[range->start] != range->n_matched)
+			continue;
+
+		ev_structure_element_set_text_range (range->element,
+						     ctx->offsets[range->start],
+						     ctx->offsets[range->end - 1] + 1);
+	}
+
+	g_free (n_used);
 }
 
 static void
@@ -2353,8 +2397,8 @@ pdf_structure_accum_area (PdfStructureAccum *acc,
 static gboolean
 pdf_structure_find_text (PdfStructureContext *ctx,
 			 const gchar         *text,
-			 gint                *start,
-			 gint                *end)
+			 glong               *start,
+			 glong               *end)
 {
 	gunichar *needle;
 	glong     n_needle = 0;
@@ -2390,8 +2434,8 @@ pdf_structure_find_text (PdfStructureContext *ctx,
 
 			for (j = 0; j < n_needle; j++)
 				ctx->used[i + j] = TRUE;
-			*start = ctx->offsets[i];
-			*end = ctx->offsets[i + n_needle - 1] + 1;
+			*start = i;
+			*end = i + n_needle;
 			ctx->cursor = i + n_needle;
 			g_free (needle);
 
@@ -2410,7 +2454,8 @@ pdf_structure_add_content (PdfStructureContext     *ctx,
 			   PdfStructureAccum       *acc)
 {
 	gchar *text;
-	gint   start, end, i;
+	glong  start, end;
+	gint   i;
 
 	text = poppler_structure_element_get_text (content, POPPLER_STRUCTURE_GET_TEXT_NONE);
 	if (!text || !*text) {
@@ -2420,9 +2465,9 @@ pdf_structure_add_content (PdfStructureContext     *ctx,
 
 	pdf_structure_accum_text (acc, text);
 	if (pdf_structure_find_text (ctx, text, &start, &end)) {
-		pdf_structure_accum_range (acc, start, end);
+		pdf_structure_accum_range (acc, start, end, end - start);
 
-		for (i = start; i < end && i < ctx->n_rects; i++) {
+		for (i = ctx->offsets[start]; i <= ctx->offsets[end - 1] && i < ctx->n_rects; i++) {
 			PopplerRectangle *rect = ctx->rects + i;
 			EvRectangle area;
 
@@ -2492,8 +2537,11 @@ pdf_structure_build_element (PdfStructureContext         *ctx,
 
 	if (acc.text->len > 0)
 		ev_structure_element_set_text (element, acc.text->str);
-	if (acc.has_range)
-		ev_structure_element_set_text_range (element, acc.start, acc.end);
+	if (acc.has_range) {
+		PdfStructureRange range = { element, acc.start, acc.end, acc.n_matched };
+
+		g_array_append_val (ctx->ranges, range);
+	}
 	if (acc.has_area)
 		ev_structure_element_set_area (element, &acc.area);
 	else if (kind == EV_STRUCTURE_ELEMENT_KIND_FIGURE)
@@ -2506,7 +2554,7 @@ pdf_structure_build_element (PdfStructureContext         *ctx,
 	parent_acc->on_page = TRUE;
 	pdf_structure_accum_text (parent_acc, acc.text->str);
 	if (acc.has_range)
-		pdf_structure_accum_range (parent_acc, acc.start, acc.end);
+		pdf_structure_accum_range (parent_acc, acc.start, acc.end, acc.n_matched);
 	if (acc.has_area)
 		pdf_structure_accum_area (parent_acc, &acc.area);
 	g_string_free (acc.text, TRUE);
@@ -2633,13 +2681,16 @@ pdf_document_structure_get_page_elements (EvDocumentStructure *document_structur
 	poppler_page_get_text_layout (ctx.page, &ctx.rects, &ctx.n_rects);
 
 	acc.text = g_string_new (NULL);
+	ctx.ranges = g_array_new (FALSE, FALSE, sizeof (PdfStructureRange));
 	elements = pdf_structure_process_level (&ctx, iter, &acc);
 	g_string_free (acc.text, TRUE);
 	poppler_structure_element_iter_free (iter);
 
+	pdf_structure_assign_ranges (&ctx);
 	pdf_structure_assign_figure_areas (&ctx);
 
 	g_list_free (ctx.figures);
+	g_array_unref (ctx.ranges);
 	g_free (ctx.chars);
 	g_free (ctx.offsets);
 	g_free (ctx.used);

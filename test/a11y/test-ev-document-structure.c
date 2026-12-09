@@ -300,7 +300,7 @@ test_reading_order (void)
 	g_autoptr(GPtrArray) flat = NULL;
 	g_autofree gchar *text = get_page_text (document, 0);
 	GList *elements = get_page_elements (document, 0);
-	EvStructureElement *label0, *label1;
+	EvStructureElement *element, *label0, *label1;
 	gint start0, end0, start1, end1;
 
 	flat = flatten (elements);
@@ -316,6 +316,12 @@ test_reading_order (void)
 
 	assert_text_range (find_element (flat, EV_STRUCTURE_ELEMENT_KIND_LIST_BODY, 0), text, "Beta");
 	assert_text_range (find_element (flat, EV_STRUCTURE_ELEMENT_KIND_LIST_BODY, 1), text, "Alpha");
+
+	/* A range does not cover the text of other elements */
+	element = find_element (flat, EV_STRUCTURE_ELEMENT_KIND_PARAGRAPH, 0);
+	g_assert_cmpstr (ev_structure_element_get_text (element), ==, "Gamma Delta");
+	g_assert_false (ev_structure_element_get_text_range (element, NULL, NULL));
+	assert_text_range (find_element (flat, EV_STRUCTURE_ELEMENT_KIND_PARAGRAPH, 1), text, "Middle");
 
 	g_list_free_full (elements, g_object_unref);
 
