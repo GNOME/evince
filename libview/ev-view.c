@@ -3195,6 +3195,9 @@ ev_view_handle_form_field (EvView      *view,
 
 }
 
+static void activate_in_idle (EvView  *view,
+			      gpointer element);
+
 gboolean
 _ev_view_activate_form_field (EvView      *view,
 			      EvFormField *field)
@@ -3202,7 +3205,7 @@ _ev_view_activate_form_field (EvView      *view,
 	if (!view->document || field->is_read_only)
 		return FALSE;
 
-	ev_view_handle_form_field (view, field);
+	activate_in_idle (view, field);
 
 	return TRUE;
 }
@@ -3890,22 +3893,79 @@ ev_view_handle_annotation (EvView       *view,
 	}
 }
 
-gboolean
-_ev_view_activate_annotation (EvView       *view,
-			      EvAnnotation *annot)
+/* The annotation might have been removed */
+static gboolean
+view_has_annotation (EvView       *view,
+		     EvAnnotation *annot)
 {
 	EvMappingList *annots;
 
 	if (!view->document || !view->page_cache)
 		return FALSE;
 
-	/* The annotation might have been removed */
 	annots = ev_page_cache_get_annot_mapping (view->page_cache,
 						  ev_annotation_get_page_index (annot));
-	if (!annots || !ev_mapping_list_find (annots, annot))
+
+	return annots && ev_mapping_list_find (annots, annot);
+}
+
+/* Accessible actions run in an idle, so that the screen reader that
+ * asked for them is not blocked by what they open */
+typedef struct {
+	GWeakRef    view;
+	EvDocument *document;
+	GObject    *element;
+} ActivateData;
+
+static void
+activate_data_free (ActivateData *data)
+{
+	g_weak_ref_clear (&data->view);
+	g_object_unref (data->document);
+	g_object_unref (data->element);
+	g_free (data);
+}
+
+static gboolean
+activate_idle (gpointer user_data)
+{
+	ActivateData *data = user_data;
+	EvView *view = g_weak_ref_get (&data->view);
+
+	/* The view might show another document by now */
+	if (view != NULL && view->document == data->document) {
+		if (EV_IS_FORM_FIELD (data->element))
+			ev_view_handle_form_field (view, EV_FORM_FIELD (data->element));
+		else if (view_has_annotation (view, EV_ANNOTATION (data->element)))
+			ev_view_handle_annotation (view, EV_ANNOTATION (data->element),
+						   0, 0, GDK_CURRENT_TIME);
+	}
+	g_clear_object (&view);
+
+	return G_SOURCE_REMOVE;
+}
+
+static void
+activate_in_idle (EvView  *view,
+		  gpointer element)
+{
+	ActivateData *data = g_new0 (ActivateData, 1);
+
+	g_weak_ref_init (&data->view, view);
+	data->document = g_object_ref (view->document);
+	data->element = g_object_ref (element);
+	g_idle_add_full (G_PRIORITY_DEFAULT_IDLE, activate_idle, data,
+			 (GDestroyNotify) activate_data_free);
+}
+
+gboolean
+_ev_view_activate_annotation (EvView       *view,
+			      EvAnnotation *annot)
+{
+	if (!view_has_annotation (view, annot))
 		return FALSE;
 
-	ev_view_handle_annotation (view, annot, 0, 0, GDK_CURRENT_TIME);
+	activate_in_idle (view, annot);
 
 	return TRUE;
 }

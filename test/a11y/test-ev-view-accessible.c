@@ -431,6 +431,50 @@ test_form_field_text_words (void)
 }
 
 static gboolean
+is_checked (gpointer data)
+{
+	AtkStateSet *states = atk_object_ref_state_set (data);
+	gboolean     checked;
+
+	checked = atk_state_set_contains_state (states, ATK_STATE_CHECKED);
+	g_object_unref (states);
+
+	return checked;
+}
+
+static gboolean
+is_not_checked (gpointer data)
+{
+	return !is_checked (data);
+}
+
+/* Actions run in an idle, so that the screen reader asking for them is
+ * not blocked */
+static void
+test_form_field_action_idle (void)
+{
+	Fixture    fixture = { 0, };
+	AtkObject *page;
+	AtkObject *check_box;
+
+	if (!fixture_setup (&fixture, "../data", "test-features.pdf"))
+		return;
+
+	page = ref_page (&fixture, 0);
+	check_box = ref_descendant_by_role (page, ATK_ROLE_CHECK_BOX);
+	g_assert_nonnull (check_box);
+	g_assert_true (is_checked (check_box));
+
+	g_assert_true (atk_action_do_action (ATK_ACTION (check_box), 0));
+	g_assert_true (is_checked (check_box));
+	g_assert_true (wait_for (is_not_checked, check_box));
+
+	g_object_unref (check_box);
+	g_object_unref (page);
+	fixture_teardown (&fixture);
+}
+
+static gboolean
 has_paragraph (gpointer data)
 {
 	AtkObject *paragraph = ref_descendant_by_role (data, ATK_ROLE_PARAGRAPH);
@@ -651,6 +695,8 @@ main (int argc, char *argv[])
 			 test_annotation_outlives_page);
 	g_test_add_func ("/libview/accessible/annotation-outlives-view",
 			 test_annotation_outlives_view);
+	g_test_add_func ("/libview/accessible/form-field-action-idle",
+			 test_form_field_action_idle);
 	g_test_add_func ("/libview/accessible/form-field-text-reset",
 			 test_form_field_text_reset);
 	g_test_add_func ("/libview/accessible/form-field-text-words",
