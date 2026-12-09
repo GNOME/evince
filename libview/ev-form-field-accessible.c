@@ -491,22 +491,39 @@ ev_form_field_accessible_init (EvFormFieldAccessible *accessible)
 	accessible->priv->end_index = -1;
 }
 
+/* The text of the document, which a ResetForm action can change
+ * without updating the field */
+static gchar *
+form_field_text_dup_document_text (EvFormFieldTextAccessible *self)
+{
+	EvFormFieldAccessiblePrivate *priv = EV_FORM_FIELD_ACCESSIBLE (self)->priv;
+	EvView *view = ev_page_accessible_get_view (priv->page);
+
+	if (view && EV_IS_DOCUMENT_FORMS (view->document))
+		return ev_document_forms_form_field_text_get_text (EV_DOCUMENT_FORMS (view->document),
+								   priv->form_field);
+
+	return g_strdup (EV_FORM_FIELD_TEXT (priv->form_field)->text);
+}
+
 static gchar *
 form_field_text_dup_contents (EvFormFieldTextAccessible *self)
 {
 	EvFormField *field = EV_FORM_FIELD_ACCESSIBLE (self)->priv->form_field;
-	EvFormFieldText *field_text = EV_FORM_FIELD_TEXT (field);
-	const gchar *text = field_text->text;
+	gchar *text = form_field_text_dup_document_text (self);
 	GString *masked;
 	glong i, len;
 
-	if (!text || !g_utf8_validate (text, -1, NULL))
+	if (!text || !g_utf8_validate (text, -1, NULL)) {
+		g_free (text);
 		return g_strdup ("");
+	}
 
-	if (!field_text->is_password)
-		return g_strdup (text);
+	if (!EV_FORM_FIELD_TEXT (field)->is_password)
+		return text;
 
 	len = g_utf8_strlen (text, -1);
+	g_free (text);
 	masked = g_string_sized_new (len * 3);
 	for (i = 0; i < len; i++)
 		g_string_append_unichar (masked, 0x25CF);
@@ -517,8 +534,14 @@ form_field_text_dup_contents (EvFormFieldTextAccessible *self)
 static const gchar *
 form_field_text_get_contents (EvFormFieldTextAccessible *self)
 {
-	if (!self->text)
-		self->text = form_field_text_dup_contents (self);
+	gchar *text = form_field_text_dup_contents (self);
+
+	if (g_strcmp0 (text, self->text) == 0) {
+		g_free (text);
+	} else {
+		g_free (self->text);
+		self->text = text;
+	}
 
 	return self->text;
 }

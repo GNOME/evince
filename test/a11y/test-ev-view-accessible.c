@@ -167,6 +167,23 @@ ref_descendant_by_role (AtkObject *accessible,
 }
 
 static void
+collect_descendants (AtkObject *accessible,
+		     GPtrArray *descendants)
+{
+	gint i, n;
+
+	n = atk_object_get_n_accessible_children (accessible);
+	for (i = 0; i < n; i++) {
+		AtkObject *child = atk_object_ref_accessible_child (accessible, i);
+
+		if (child == NULL)
+			continue;
+		collect_descendants (child, descendants);
+		g_ptr_array_add (descendants, child);
+	}
+}
+
+static void
 test_annotation_name (void)
 {
 	Fixture     fixture = { 0, };
@@ -259,6 +276,92 @@ test_annotation_removed (void)
 	fixture_teardown (&fixture);
 }
 
+static AtkObject *
+ref_text_field (AtkObject   *page,
+		const gchar *text)
+{
+	GPtrArray *descendants = g_ptr_array_new_with_free_func (g_object_unref);
+	AtkObject *found = NULL;
+	guint      i;
+
+	collect_descendants (page, descendants);
+	for (i = 0; i < descendants->len && !found; i++) {
+		AtkObject *child = g_ptr_array_index (descendants, i);
+		g_autofree gchar *child_text = NULL;
+
+		if (!g_str_equal (G_OBJECT_TYPE_NAME (child), "EvFormFieldTextAccessible"))
+			continue;
+
+		child_text = atk_text_get_text (ATK_TEXT (child), 0, -1);
+		if (g_strcmp0 (child_text, text) == 0)
+			found = g_object_ref (child);
+	}
+	g_ptr_array_unref (descendants);
+
+	return found;
+}
+
+static EvLinkAction *
+get_reset_form_action (EvDocument *document)
+{
+	EvLinkAction  *action = NULL;
+	EvMappingList *mappings;
+	EvPage        *page;
+	GList         *l;
+
+	page = ev_document_get_page (document, 0);
+	mappings = ev_document_forms_get_form_fields (EV_DOCUMENT_FORMS (document), page);
+	g_object_unref (page);
+
+	for (l = ev_mapping_list_get_list (mappings); l; l = l->next) {
+		EvFormField *field = ((EvMapping *) l->data)->data;
+		EvLinkAction *link_action;
+
+		if (!field->activation_link)
+			continue;
+
+		link_action = ev_link_get_action (field->activation_link);
+		if (ev_link_action_get_action_type (link_action) == EV_LINK_ACTION_TYPE_RESET_FORM)
+			action = g_object_ref (link_action);
+	}
+	ev_mapping_list_unref (mappings);
+	g_assert_nonnull (action);
+
+	return action;
+}
+
+/* The text of a field follows the document after a ResetForm action */
+static void
+test_form_field_text_reset (void)
+{
+	Fixture       fixture = { 0, };
+	EvLinkAction *action;
+	AtkObject    *page;
+	AtkObject    *field;
+	gchar        *text;
+
+	if (!fixture_setup (&fixture, "../data", "test-more.pdf"))
+		return;
+
+	page = ref_page (&fixture, 0);
+	field = ref_text_field (page, "Hello");
+	g_assert_nonnull (field);
+
+	action = get_reset_form_action (fixture.document);
+	ev_document_forms_reset_form (EV_DOCUMENT_FORMS (fixture.document), action);
+	ev_view_reload (EV_VIEW (fixture.view));
+	g_object_unref (action);
+
+	text = atk_text_get_text (ATK_TEXT (field), 0, -1);
+	g_assert_cmpstr (text, ==, "");
+	g_free (text);
+	g_assert_cmpint (atk_text_get_character_count (ATK_TEXT (field)), ==, 0);
+
+	g_object_unref (field);
+	g_object_unref (page);
+	fixture_teardown (&fixture);
+}
+
 static gboolean
 has_heading (gpointer data)
 {
@@ -279,23 +382,6 @@ wait_for_structure (Fixture *fixture)
 
 	g_assert_true (wait_for (has_heading, page));
 	g_object_unref (page);
-}
-
-static void
-collect_descendants (AtkObject *accessible,
-		     GPtrArray *descendants)
-{
-	gint i, n;
-
-	n = atk_object_get_n_accessible_children (accessible);
-	for (i = 0; i < n; i++) {
-		AtkObject *child = atk_object_ref_accessible_child (accessible, i);
-
-		if (child == NULL)
-			continue;
-		collect_descendants (child, descendants);
-		g_ptr_array_add (descendants, child);
-	}
 }
 
 static void
@@ -439,6 +525,8 @@ main (int argc, char *argv[])
 			 test_annotation_outlives_page);
 	g_test_add_func ("/libview/accessible/annotation-outlives-view",
 			 test_annotation_outlives_view);
+	g_test_add_func ("/libview/accessible/form-field-text-reset",
+			 test_form_field_text_reset);
 	g_test_add_func ("/libview/accessible/structure-outlives-page",
 			 test_structure_outlives_page);
 	g_test_add_func ("/libview/accessible/structure-outlives-view",
