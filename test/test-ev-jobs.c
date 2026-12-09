@@ -191,6 +191,27 @@ test_job_page_data (void)
 	g_object_unref (document);
 }
 
+/* The results that nobody took are freed with the job, as when the job
+ * is cancelled before the page cache gets them */
+static void
+test_job_page_data_free (void)
+{
+	EvDocument *document = load_document ("test-more.pdf");
+	EvJob *job;
+	gpointer link;
+
+	job = ev_job_page_data_new (document, 0, EV_PAGE_DATA_INCLUDE_ALL);
+	run_job_and_succeed (job);
+
+	link = ev_mapping_list_nth (EV_JOB_PAGE_DATA (job)->link_mapping, 0)->data;
+	g_object_add_weak_pointer (link, &link);
+
+	g_object_unref (job);
+	g_assert_null (link);
+
+	g_object_unref (document);
+}
+
 static void
 test_job_thumbnail (void)
 {
@@ -772,6 +793,7 @@ main (int argc, char *argv[])
 #if EV_TEST_HAVE_PDF
 	g_test_add_func ("/libview/jobs/render", test_job_render);
 	g_test_add_func ("/libview/jobs/page-data", test_job_page_data);
+	g_test_add_func ("/libview/jobs/page-data-free", test_job_page_data_free);
 	g_test_add_func ("/libview/jobs/thumbnail", test_job_thumbnail);
 	g_test_add_func ("/libview/jobs/links", test_job_links);
 	g_test_add_func ("/libview/jobs/attachments-annots", test_job_attachments_annots);
