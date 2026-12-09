@@ -523,6 +523,55 @@ ref_text_by_role (AtkObject   *page,
 	return found;
 }
 
+static void
+get_heading_size (AtkObject *page,
+		  gint      *width,
+		  gint      *height)
+{
+	AtkObject *heading = ref_descendant_by_role (page, ATK_ROLE_HEADING);
+	gint       x, y;
+
+	g_assert_nonnull (heading);
+	atk_component_get_extents (ATK_COMPONENT (heading), &x, &y, width, height,
+				   ATK_XY_WINDOW);
+	g_object_unref (heading);
+}
+
+/* The extents of structure elements follow the zoom and the rotation */
+static void
+test_structure_extents (void)
+{
+	Fixture    fixture = { 0, };
+	AtkObject *page;
+	gint       width, height, zoomed_width, zoomed_height;
+
+	if (!fixture_setup (&fixture, "data", "tagged.pdf"))
+		return;
+	wait_for_structure (&fixture);
+
+	ev_document_model_set_sizing_mode (fixture.model, EV_SIZING_FREE);
+	ev_document_model_set_scale (fixture.model, 1.);
+	process_events ();
+	page = ref_page (&fixture, 0);
+	get_heading_size (page, &width, &height);
+	g_assert_cmpint (width, >, height);
+
+	ev_document_model_set_scale (fixture.model, 2.);
+	process_events ();
+	get_heading_size (page, &zoomed_width, &zoomed_height);
+	g_assert_cmpint (ABS (zoomed_width - 2 * width), <=, 2);
+	g_assert_cmpint (ABS (zoomed_height - 2 * height), <=, 2);
+
+	ev_document_model_set_rotation (fixture.model, 90);
+	process_events ();
+	get_heading_size (page, &zoomed_width, &zoomed_height);
+	g_assert_cmpint (ABS (zoomed_height - 2 * width), <=, 2);
+	g_assert_cmpint (ABS (zoomed_width - 2 * height), <=, 2);
+
+	g_object_unref (page);
+	fixture_teardown (&fixture);
+}
+
 /* The text of a paragraph with an inline figure, and the text of an
  * element without a role, are exposed */
 static void
@@ -701,6 +750,7 @@ main (int argc, char *argv[])
 			 test_form_field_text_reset);
 	g_test_add_func ("/libview/accessible/form-field-text-words",
 			 test_form_field_text_words);
+	g_test_add_func ("/libview/accessible/structure-extents", test_structure_extents);
 	g_test_add_func ("/libview/accessible/structure-text", test_structure_text);
 	g_test_add_func ("/libview/accessible/structure-outlives-page",
 			 test_structure_outlives_page);
