@@ -6190,6 +6190,7 @@ ev_window_dispose (GObject *object)
 	EvWindow *window = EV_WINDOW (object);
 	EvWindowPrivate *priv = GET_PRIVATE (window);
 	GObject *mpkeys = ev_application_get_media_keys (EV_APP);
+	GtkShortcutsWindow *help_overlay;
 
 	priv->closed = TRUE;
 
@@ -6287,7 +6288,24 @@ ev_window_dispose (GObject *object)
 
 	g_clear_pointer (&priv->print_queue, g_queue_free);
 
+	/* GTK destroys the help overlay but not its content, which is left
+	 * pointing to the freed overlay: GTK reaches it on the next change
+	 * of style and fails. The overlay uses its content until it is
+	 * finalized, so we take the content out and destroy it after that */
+	help_overlay = gtk_application_window_get_help_overlay (GTK_APPLICATION_WINDOW (window));
+	if (help_overlay != NULL)
+		g_object_ref (help_overlay);
+
 	G_OBJECT_CLASS (ev_window_parent_class)->dispose (object);
+
+	if (help_overlay != NULL) {
+		GtkWidget *content = g_object_ref (gtk_bin_get_child (GTK_BIN (help_overlay)));
+
+		gtk_container_remove (GTK_CONTAINER (help_overlay), content);
+		g_object_unref (help_overlay);
+		gtk_widget_destroy (content);
+		g_object_unref (content);
+	}
 }
 
 /*
