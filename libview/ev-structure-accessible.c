@@ -718,7 +718,7 @@ ev_structure_accessible_new (EvPageAccessible   *page,
 			     AtkRole             role)
 {
 	EvStructureAccessible *accessible;
-	gint start, end;
+	gint start = 0, end = 0;
 	GType type;
 	gboolean has_range;
 
