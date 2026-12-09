@@ -296,7 +296,6 @@ job_page_data_finished_cb (EvJob       *job,
         }
 
 	data->done = TRUE;
-	data->dirty = FALSE;
 
 	g_clear_object (&data->job);
 
@@ -326,6 +325,7 @@ ev_page_cache_schedule_job_if_needed (EvPageCache *cache,
 	flags = ev_page_cache_get_flags_for_data (cache, data);
 
 	data->flags = cache->flags;
+	data->dirty = FALSE;
 	data->job = ev_job_page_data_new (cache->document, page, flags);
 	g_signal_connect (data->job, "finished",
 			  G_CALLBACK (job_page_data_finished_cb),
