@@ -292,6 +292,16 @@ test_spanning_section (void)
 	g_object_unref (document);
 }
 
+static void
+assert_no_wrong_area (EvStructureElement *figure,
+		      gdouble             x1)
+{
+	EvRectangle area;
+
+	if (ev_structure_element_get_area (figure, &area))
+		g_assert_cmpfloat_with_epsilon (area.x1, x1, 0.5);
+}
+
 /* The reading order is not the order of the content stream */
 static void
 test_reading_order (void)
@@ -322,6 +332,14 @@ test_reading_order (void)
 	g_assert_cmpstr (ev_structure_element_get_text (element), ==, "Gamma Delta");
 	g_assert_false (ev_structure_element_get_text_range (element, NULL, NULL));
 	assert_text_range (find_element (flat, EV_STRUCTURE_ELEMENT_KIND_PARAGRAPH, 1), text, "Middle");
+
+	/* An alternate text is never given the area of another image */
+	element = find_element (flat, EV_STRUCTURE_ELEMENT_KIND_FIGURE, 0);
+	g_assert_cmpstr (ev_structure_element_get_alt_text (element), ==, "Red square");
+	assert_no_wrong_area (element, 20.);
+	element = find_element (flat, EV_STRUCTURE_ELEMENT_KIND_FIGURE, 1);
+	g_assert_cmpstr (ev_structure_element_get_alt_text (element), ==, "Green square");
+	assert_no_wrong_area (element, 150.);
 
 	g_list_free_full (elements, g_object_unref);
 

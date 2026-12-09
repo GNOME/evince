@@ -181,7 +181,7 @@ def build(path, tagged):
 def build_order(path):
     """One page whose reading order differs from the content stream, with
     repeated strings, an element in two separate parts and two figures
-    whose structure order is not the paint order of their images."""
+    and two figures with images."""
     w = Writer()
     catalog = w.reserve()
     pages = w.reserve()
@@ -243,13 +243,14 @@ def build_order(path):
     split = elem('P', doc, '[4 6]')
     mcids[4] = mcids[6] = split
     middle = leaf('P', doc, 5)
-    # The green figure comes first, but its image is painted second
-    fig_green = leaf('Figure', doc, 8, ' /Alt (Green square)')
+    # The figures are in the order their images are painted, which is
+    # not the order of the image mapping of poppler
     fig_red = leaf('Figure', doc, 7, ' /Alt (Red square)')
+    fig_green = leaf('Figure', doc, 8, ' /Alt (Green square)')
 
     w.set(doc, '<< /Type /StructElem /S /Document /P %d 0 R '
           '/K [%d 0 R %d 0 R %d 0 R %d 0 R %d 0 R] >>'
-          % (root, lst, split, middle, fig_green, fig_red))
+          % (root, lst, split, middle, fig_red, fig_green))
     parent_tree = w.add('<< /Nums [0 [%s]] >>'
                         % ' '.join('%d 0 R' % mcids[i] for i in range(9)))
     w.set(root, '<< /Type /StructTreeRoot /K [%d 0 R] /ParentTree %d 0 R '

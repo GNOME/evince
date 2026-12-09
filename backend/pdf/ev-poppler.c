@@ -2600,27 +2600,28 @@ pdf_structure_process_level (PdfStructureContext         *ctx,
 static void
 pdf_structure_assign_figure_areas (PdfStructureContext *ctx)
 {
-	GList *images, *l, *f;
+	GList *images;
 
 	if (!ctx->figures)
 		return;
 
-	/* Figures have no text to locate them: match them with the
-	 * images of the page, but only when there is one image per figure.
+	/* Figures have no text to locate them, and poppler does not tell
+	 * which image a figure contains. Images are painted in any order,
+	 * so match a figure with an image only when there is one of each.
 	 */
-	images = poppler_page_get_image_mapping (ctx->page);
-	if (g_list_length (images) == g_list_length (ctx->figures)) {
-		ctx->figures = g_list_reverse (ctx->figures);
-		for (l = images, f = ctx->figures; l && f; l = l->next, f = f->next) {
-			PopplerImageMapping *mapping = l->data;
-			EvRectangle area;
+	if (ctx->figures->next)
+		return;
 
-			area.x1 = mapping->area.x1;
-			area.y1 = mapping->area.y1;
-			area.x2 = mapping->area.x2;
-			area.y2 = mapping->area.y2;
-			ev_structure_element_set_area (f->data, &area);
-		}
+	images = poppler_page_get_image_mapping (ctx->page);
+	if (images && !images->next) {
+		PopplerImageMapping *mapping = images->data;
+		EvRectangle area;
+
+		area.x1 = mapping->area.x1;
+		area.y1 = mapping->area.y1;
+		area.x2 = mapping->area.x2;
+		area.y2 = mapping->area.y2;
+		ev_structure_element_set_area (ctx->figures->data, &area);
 	}
 	poppler_page_free_image_mapping (images);
 }
