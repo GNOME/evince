@@ -191,6 +191,60 @@ test_annotation_name (void)
 	fixture_teardown (&fixture);
 }
 
+static EvAnnotation *
+get_text_annotation (EvDocument *document,
+		     gint        index)
+{
+	EvAnnotation  *annot = NULL;
+	EvMappingList *mappings;
+	EvPage        *page;
+	GList         *l;
+
+	page = ev_document_get_page (document, index);
+	mappings = ev_document_annotations_get_annotations (EV_DOCUMENT_ANNOTATIONS (document), page);
+	g_object_unref (page);
+
+	for (l = ev_mapping_list_get_list (mappings); l; l = l->next) {
+		EvMapping *mapping = l->data;
+
+		if (EV_IS_ANNOTATION_TEXT (mapping->data))
+			annot = mapping->data;
+	}
+	g_assert_nonnull (annot);
+	g_object_ref (annot);
+	ev_mapping_list_unref (mappings);
+
+	return annot;
+}
+
+/* The action of an annotation that was removed does nothing */
+static void
+test_annotation_removed (void)
+{
+	Fixture       fixture = { 0, };
+	EvAnnotation *annot;
+	AtkObject    *page;
+	AtkObject    *accessible;
+
+	if (!fixture_setup (&fixture, "../data", "test-features.pdf"))
+		return;
+
+	page = ref_page (&fixture, 0);
+	accessible = ref_descendant_by_role (page, ATK_ROLE_COMMENT);
+	g_assert_nonnull (accessible);
+	g_assert_cmpint (atk_action_get_n_actions (ATK_ACTION (accessible)), ==, 1);
+
+	annot = get_text_annotation (fixture.document, 0);
+	ev_view_remove_annotation (EV_VIEW (fixture.view), annot);
+	g_object_unref (annot);
+
+	g_assert_false (atk_action_do_action (ATK_ACTION (accessible), 0));
+
+	g_object_unref (accessible);
+	g_object_unref (page);
+	fixture_teardown (&fixture);
+}
+
 static gboolean
 has_heading (gpointer data)
 {
@@ -366,6 +420,7 @@ main (int argc, char *argv[])
 		g_error ("No document backends found");
 
 	g_test_add_func ("/libview/accessible/annotation-name", test_annotation_name);
+	g_test_add_func ("/libview/accessible/annotation-removed", test_annotation_removed);
 	g_test_add_func ("/libview/accessible/annotation-outlives-page",
 			 test_annotation_outlives_page);
 	g_test_add_func ("/libview/accessible/annotation-outlives-view",

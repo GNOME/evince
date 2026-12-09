@@ -150,9 +150,7 @@ ev_annotation_accessible_action_do_action (AtkAction *atk_action,
 	if (!view)
 		return FALSE;
 
-	_ev_view_activate_annotation (view, priv->annot);
-
-	return TRUE;
+	return _ev_view_activate_annotation (view, priv->annot);
 }
 
 static gint
