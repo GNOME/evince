@@ -75,35 +75,38 @@ test(
   suite: 'libdocument',
 )
 
-# The pixbuf cache is not exported by libevview, link its objects directly
+# The pixbuf and page caches are not exported by libevview, link their
+# objects directly
 if enable_pdf
-  test_ev_pixbuf_cache = executable(
-    'test-ev-pixbuf-cache',
-    'test-ev-pixbuf-cache.c',
-    objects: libevview.extract_all_objects(recursive: false),
-    include_directories: [top_inc, libview_inc],
-    dependencies: [
-      libevtest_dep,
-      libevview_dep.partial_dependency(includes: true, sources: true),
-      gspell_dep,
-      gstreamer_base_dep,
-      gstreamer_dep,
-      gstreamer_video_dep,
-      gtk_unix_print_dep,
-      gthread_dep,
-      m_dep,
-    ],
-    c_args: ['-DEVINCE_COMPILATION'],
-  )
+  foreach name: ['test-ev-pixbuf-cache', 'test-ev-page-cache']
+    exe = executable(
+      name,
+      name + '.c',
+      objects: libevview.extract_all_objects(recursive: false),
+      include_directories: [top_inc, libview_inc],
+      dependencies: [
+        libevtest_dep,
+        libevview_dep.partial_dependency(includes: true, sources: true),
+        gspell_dep,
+        gstreamer_base_dep,
+        gstreamer_dep,
+        gstreamer_video_dep,
+        gtk_unix_print_dep,
+        gthread_dep,
+        m_dep,
+      ],
+      c_args: ['-DEVINCE_COMPILATION'],
+    )
 
-  test(
-    'test-ev-pixbuf-cache',
-    test_ev_pixbuf_cache,
-    env: test_env,
-    protocol: 'tap',
-    args: ['--tap'],
-    suite: 'libview',
-  )
+    test(
+      name,
+      exe,
+      env: test_env,
+      protocol: 'tap',
+      args: ['--tap'],
+      suite: 'libview',
+    )
+  endforeach
 endif
 
 # The media player is not exported by libevview either
