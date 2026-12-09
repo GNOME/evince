@@ -793,10 +793,31 @@ ev_job_page_data_run (EvJob *job)
 }
 
 static void
+ev_job_page_data_dispose (GObject *object)
+{
+	EvJobPageData *job = EV_JOB_PAGE_DATA (object);
+
+	g_clear_pointer (&job->link_mapping, ev_mapping_list_unref);
+	g_clear_pointer (&job->image_mapping, ev_mapping_list_unref);
+	g_clear_pointer (&job->form_field_mapping, ev_mapping_list_unref);
+	g_clear_pointer (&job->annot_mapping, ev_mapping_list_unref);
+	g_clear_pointer (&job->media_mapping, ev_mapping_list_unref);
+	g_clear_pointer (&job->text_mapping, cairo_region_destroy);
+	g_clear_pointer (&job->text, g_free);
+	g_clear_pointer (&job->text_layout, g_free);
+	g_clear_pointer (&job->text_attrs, pango_attr_list_unref);
+	g_clear_pointer (&job->text_log_attrs, g_free);
+
+	G_OBJECT_CLASS (ev_job_page_data_parent_class)->dispose (object);
+}
+
+static void
 ev_job_page_data_class_init (EvJobPageDataClass *class)
 {
-	EvJobClass *job_class = EV_JOB_CLASS (class);
+	GObjectClass *oclass = G_OBJECT_CLASS (class);
+	EvJobClass   *job_class = EV_JOB_CLASS (class);
 
+	oclass->dispose = ev_job_page_data_dispose;
 	job_class->run = ev_job_page_data_run;
 }
 
