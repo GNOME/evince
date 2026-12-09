@@ -67,11 +67,42 @@ test_window_close_while_loading (gconstpointer data)
 	g_test_assert_expected_messages ();
 }
 
+/* GTK does not destroy the content of the help overlay, left pointing to the
+ * freed overlay, and the next change of style fails on it. libhandy changes
+ * the style once soon after the first window is created, so this was hit by
+ * closing that window at once */
+static void
+test_window_close_help_overlay (void)
+{
+	GtkWidget          *window;
+	GtkShortcutsWindow *help_overlay;
+	GtkWidget          *content;
+	GtkCssProvider     *provider;
+
+	window = ev_window_new ();
+	help_overlay = gtk_application_window_get_help_overlay (GTK_APPLICATION_WINDOW (window));
+	g_assert_nonnull (help_overlay);
+	content = gtk_bin_get_child (GTK_BIN (help_overlay));
+	g_assert_nonnull (content);
+	g_object_add_weak_pointer (G_OBJECT (content), (gpointer *) &content);
+
+	gtk_widget_destroy (window);
+	g_assert_null (content);
+
+	provider = gtk_css_provider_new ();
+	gtk_style_context_add_provider_for_screen (gdk_screen_get_default (),
+						   GTK_STYLE_PROVIDER (provider),
+						   GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+	run_main_loop (1000);
+	gtk_style_context_remove_provider_for_screen (gdk_screen_get_default (),
+						      GTK_STYLE_PROVIDER (provider));
+	g_object_unref (provider);
+}
+
 int
 main (int argc, char *argv[])
 {
 	EvApplication *application;
-	GtkWidget     *first;
 	GError        *error = NULL;
 	gchar         *local_uri;
 	int            result;
@@ -94,15 +125,11 @@ main (int argc, char *argv[])
 	g_application_register (G_APPLICATION (application), NULL, &error);
 	g_assert_no_error (error);
 
-	/* libhandy sets up its style in the background once a window exists,
-	 * and a window closed before that gives a critical, unrelated to the
-	 * tests: keep this one open until the end */
-	first = ev_window_new ();
-	run_main_loop (1000);
-
 	local_uri = g_filename_to_uri (EV_TEST_PDF, NULL, &error);
 	g_assert_no_error (error);
 
+	g_test_add_func ("/shell/window/close-help-overlay",
+			 test_window_close_help_overlay);
 	g_test_add_data_func ("/shell/window/close-while-loading-local",
 			      local_uri, test_window_close_while_loading);
 	/* Not a native file: it is copied to a temporary file first */
@@ -112,7 +139,6 @@ main (int argc, char *argv[])
 
 	result = g_test_run ();
 
-	gtk_widget_destroy (first);
 	g_free (local_uri);
 	g_object_unref (application);
 	ev_shutdown ();
