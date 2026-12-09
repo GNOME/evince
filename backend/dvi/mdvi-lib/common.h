@@ -130,6 +130,7 @@ extern long	msgetn __PROTO((const Uchar *, size_t));
 #define STRCEQ(a,b)	(strcasecmp((a), (b)) == 0)
 #define STRNCEQ(a,b,n)	(strncasecmp((a), (b), (n)) == 0)
 
+extern int	file_has_bytes __PROTO((FILE *, Ulong));
 extern char	*read_string __PROTO((FILE *, int, char *, size_t));
 extern size_t	read_bcpl __PROTO((FILE *, char *, size_t, size_t));
 extern char	*read_alloc_bcpl __PROTO((FILE *, size_t, size_t *));
