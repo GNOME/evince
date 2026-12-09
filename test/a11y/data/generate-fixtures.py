@@ -181,7 +181,8 @@ def build(path, tagged):
 def build_order(path):
     """One page whose reading order differs from the content stream, with
     repeated strings, an element in two separate parts and two figures
-    and two figures with images."""
+    two figures with images, a paragraph with an inline figure and text
+    in a Div."""
     w = Writer()
     catalog = w.reserve()
     pages = w.reserve()
@@ -203,6 +204,10 @@ def build_order(path):
         text('P', 6, 12, 20, 185, 'Delta', True),
         '/Figure <</MCID 7>> BDC q 40 0 0 40 20 100 cm /Im1 Do Q EMC',
         '/Figure <</MCID 8>> BDC q 40 0 0 40 150 100 cm /Im2 Do Q EMC',
+        text('Div', 12, 12, 20, 60, 'Loose text', True),
+        text('P', 9, 12, 20, 40, 'Inline', True),
+        '/Figure <</MCID 10>> BDC q 10 0 0 10 60 38 cm /Im1 Do Q EMC',
+        text('P', 11, 12, 75, 40, 'image', True),
     ]
     contents = w.add(stream('\n'.join(ops)))
     page = w.reserve()
@@ -248,11 +253,19 @@ def build_order(path):
     fig_red = leaf('Figure', doc, 7, ' /Alt (Red square)')
     fig_green = leaf('Figure', doc, 8, ' /Alt (Green square)')
 
+    # A paragraph with an inline figure, and text in a Div
+    inline = w.reserve()
+    icon = leaf('Figure', inline, 10, ' /Alt (Icon)')
+    w.set(inline, '<< /Type /StructElem /S /P /P %d 0 R /Pg %d 0 R /K [9 %d 0 R 11] >>'
+          % (doc, page, icon))
+    mcids[9] = mcids[11] = inline
+    div = leaf('Div', doc, 12)
+
     w.set(doc, '<< /Type /StructElem /S /Document /P %d 0 R '
-          '/K [%d 0 R %d 0 R %d 0 R %d 0 R %d 0 R] >>'
-          % (root, lst, split, middle, fig_red, fig_green))
+          '/K [%d 0 R %d 0 R %d 0 R %d 0 R %d 0 R %d 0 R %d 0 R] >>'
+          % (root, lst, split, middle, fig_red, fig_green, inline, div))
     parent_tree = w.add('<< /Nums [0 [%s]] >>'
-                        % ' '.join('%d 0 R' % mcids[i] for i in range(9)))
+                        % ' '.join('%d 0 R' % mcids[i] for i in range(13)))
     w.set(root, '<< /Type /StructTreeRoot /K [%d 0 R] /ParentTree %d 0 R '
           '/ParentTreeNextKey 1 >>' % (doc, parent_tree))
     w.set(catalog, '<< /Type /Catalog /Pages %d 0 R /StructTreeRoot %d 0 R '

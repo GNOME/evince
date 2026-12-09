@@ -431,13 +431,13 @@ test_form_field_text_words (void)
 }
 
 static gboolean
-has_heading (gpointer data)
+has_paragraph (gpointer data)
 {
-	AtkObject *heading = ref_descendant_by_role (data, ATK_ROLE_HEADING);
+	AtkObject *paragraph = ref_descendant_by_role (data, ATK_ROLE_PARAGRAPH);
 
-	if (heading == NULL)
+	if (paragraph == NULL)
 		return FALSE;
-	g_object_unref (heading);
+	g_object_unref (paragraph);
 
 	return TRUE;
 }
@@ -448,8 +448,66 @@ wait_for_structure (Fixture *fixture)
 {
 	AtkObject *page = ref_page (fixture, 0);
 
-	g_assert_true (wait_for (has_heading, page));
+	g_assert_true (wait_for (has_paragraph, page));
 	g_object_unref (page);
+}
+
+static AtkObject *
+ref_text_by_role (AtkObject   *page,
+		  AtkRole      role,
+		  const gchar *text)
+{
+	GPtrArray *descendants = g_ptr_array_new_with_free_func (g_object_unref);
+	AtkObject *found = NULL;
+	guint      i;
+
+	collect_descendants (page, descendants);
+	for (i = 0; i < descendants->len && !found; i++) {
+		AtkObject *child = g_ptr_array_index (descendants, i);
+		gchar     *child_text;
+
+		if (atk_object_get_role (child) != role || !ATK_IS_TEXT (child))
+			continue;
+
+		child_text = atk_text_get_text (ATK_TEXT (child), 0, -1);
+		if (g_strcmp0 (child_text, text) == 0)
+			found = g_object_ref (child);
+		g_free (child_text);
+	}
+	g_ptr_array_unref (descendants);
+
+	return found;
+}
+
+/* The text of a paragraph with an inline figure, and the text of an
+ * element without a role, are exposed */
+static void
+test_structure_text (void)
+{
+	Fixture    fixture = { 0, };
+	AtkObject *page;
+	AtkObject *accessible;
+	AtkObject *figure;
+
+	if (!fixture_setup (&fixture, "data", "tagged-order.pdf"))
+		return;
+	wait_for_structure (&fixture);
+
+	page = ref_page (&fixture, 0);
+	accessible = ref_text_by_role (page, ATK_ROLE_PARAGRAPH, "Inline\nimage");
+	g_assert_nonnull (accessible);
+	figure = ref_descendant_by_role (accessible, ATK_ROLE_IMAGE);
+	g_assert_nonnull (figure);
+	g_assert_cmpstr (atk_object_get_name (figure), ==, "Icon");
+	g_object_unref (figure);
+	g_object_unref (accessible);
+
+	accessible = ref_text_by_role (page, ATK_ROLE_SECTION, "Loose text");
+	g_assert_nonnull (accessible);
+	g_object_unref (accessible);
+
+	g_object_unref (page);
+	fixture_teardown (&fixture);
 }
 
 static void
@@ -597,6 +655,7 @@ main (int argc, char *argv[])
 			 test_form_field_text_reset);
 	g_test_add_func ("/libview/accessible/form-field-text-words",
 			 test_form_field_text_words);
+	g_test_add_func ("/libview/accessible/structure-text", test_structure_text);
 	g_test_add_func ("/libview/accessible/structure-outlives-page",
 			 test_structure_outlives_page);
 	g_test_add_func ("/libview/accessible/structure-outlives-view",

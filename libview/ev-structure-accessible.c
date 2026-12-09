@@ -137,6 +137,26 @@ has_accessible_descendants (EvStructureElement *element)
 	return FALSE;
 }
 
+/* Elements with text and accessible descendants without text, like a
+ * paragraph with an inline figure, expose their text too */
+static gboolean
+has_text_in_accessible_descendants (EvStructureElement *element)
+{
+	GList *l;
+
+	for (l = ev_structure_element_get_children (element); l; l = l->next) {
+		EvStructureElement *child = l->data;
+
+		if (get_role_for_kind (ev_structure_element_get_kind (child)) != ATK_ROLE_INVALID &&
+		    ev_structure_element_get_text_range (child, NULL, NULL))
+			return TRUE;
+		if (has_text_in_accessible_descendants (child))
+			return TRUE;
+	}
+
+	return FALSE;
+}
+
 static void
 ev_structure_accessible_get_extents (AtkComponent *atk_component,
 				     gint         *x,
@@ -703,7 +723,7 @@ ev_structure_accessible_new (EvPageAccessible   *page,
 	gboolean has_range;
 
 	has_range = ev_structure_element_get_text_range (element, &start, &end) &&
-		    !has_accessible_descendants (element) && start < end;
+		    !has_text_in_accessible_descendants (element) && start < end;
 
 	if (role == ATK_ROLE_IMAGE)
 		type = EV_TYPE_STRUCTURE_IMAGE_ACCESSIBLE;
@@ -726,14 +746,33 @@ ev_structure_accessible_new (EvPageAccessible   *page,
 	return accessible;
 }
 
+/* Text in an element without a role (a Div) is exposed as a section,
+ * unless an ancestor exposes it, or it is a link, an annotation or a form
+ * field, which have accessibles of their own.
+ */
+static gboolean
+is_loose_text (EvStructureElement *element)
+{
+	switch (ev_structure_element_get_kind (element)) {
+	case EV_STRUCTURE_ELEMENT_KIND_LINK:
+	case EV_STRUCTURE_ELEMENT_KIND_ANNOT:
+	case EV_STRUCTURE_ELEMENT_KIND_FORM:
+		return FALSE;
+	default:
+		return ev_structure_element_get_text_range (element, NULL, NULL) &&
+		       !has_accessible_descendants (element);
+	}
+}
+
 /* Elements without a role of their own are skipped, and their children
  * added to @parent instead.
  */
-void
-ev_structure_accessible_build (EvPageAccessible *page,
-			       AtkObject        *parent,
-			       GList            *elements,
-			       GPtrArray        *accessibles)
+static void
+build_accessibles (EvPageAccessible *page,
+		   AtkObject        *parent,
+		   GList            *elements,
+		   GPtrArray        *accessibles,
+		   gboolean          in_text)
 {
 	GList *l;
 
@@ -746,18 +785,31 @@ ev_structure_accessible_build (EvPageAccessible *page,
 		role = get_role_for_kind (ev_structure_element_get_kind (element));
 		children = ev_structure_element_get_children (element);
 		if (role == ATK_ROLE_INVALID) {
-			ev_structure_accessible_build (page, parent, children, accessibles);
-			continue;
+			if (in_text || !is_loose_text (element)) {
+				build_accessibles (page, parent, children, accessibles, in_text);
+				continue;
+			}
+			role = ATK_ROLE_SECTION;
 		}
 
 		accessible = ev_structure_accessible_new (page, parent, element, role);
 		if (children) {
 			accessible->priv->children = g_ptr_array_new_with_free_func (g_object_unref);
-			ev_structure_accessible_build (page, ATK_OBJECT (accessible), children,
-						       accessible->priv->children);
+			build_accessibles (page, ATK_OBJECT (accessible), children,
+					   accessible->priv->children,
+					   in_text || accessible->priv->has_range);
 		}
 		g_ptr_array_add (accessibles, accessible);
 	}
+}
+
+void
+ev_structure_accessible_build (EvPageAccessible *page,
+			       AtkObject        *parent,
+			       GList            *elements,
+			       GPtrArray        *accessibles)
+{
+	build_accessibles (page, parent, elements, accessibles, FALSE);
 }
 
 EvStructureElement *

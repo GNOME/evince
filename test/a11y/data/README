@@ -32,7 +32,8 @@ untagged.pdf has no structure tree and no marked content.
 tagged-order.pdf has one page whose reading order is not the order of
 its content stream. It shows, top to bottom, "1. Alpha", "1. Beta",
 "Gamma", "Middle", "Delta", a red square on the left and a green square
-on the right, painted in that order. Its structure tree:
+on the right, painted in that order, "Loose text", and "Inline", a
+small red square and "image" on one line. Its structure tree:
 
     Document
       L
@@ -42,5 +43,7 @@ on the right, painted in that order. Its structure tree:
       P "Middle"
       Figure, Alt "Red square"
       Figure, Alt "Green square"
+      P "Inline", Figure (Alt "Icon"), "image"
+      Div "Loose text"
 
 If you change the generator, regenerate the files and commit them.
