@@ -20,6 +20,7 @@
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include "common.h"
 
@@ -65,13 +66,25 @@ Ulong	mugetn(const Uchar *p, size_t n)
 	return v;
 }
 
+/* whether `in' holds `n' more bytes; only regular files are checked */
+int	file_has_bytes(FILE *in, Ulong n)
+{
+	struct stat st;
+	long	pos;
+
+	if(fstat(fileno(in), &st) < 0 || !S_ISREG(st.st_mode) ||
+	   (pos = ftell(in)) < 0)
+		return 1;
+	return pos <= st.st_size && n <= (Ulong)(st.st_size - pos);
+}
+
 char	*read_string(FILE *in, int s, char *buffer, size_t len)
 {
 	Ulong	n;
 	char	*str;
 
 	n = fugetn(in, s ? s : 1);
-	if(n >= INT_MAX)
+	if(n >= INT_MAX || !file_has_bytes(in, n))
 		return NULL;
 	if((str = buffer) == NULL || n + 1 > len)
 		str = mdvi_malloc(n + 1);

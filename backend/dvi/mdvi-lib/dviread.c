@@ -25,7 +25,6 @@
 #include <errno.h>
 #include <unistd.h>
 #include <fcntl.h>
-#include <sys/stat.h>
 
 #include "mdvi.h"
 #include "private.h"
@@ -206,13 +205,10 @@ static int get_bytes(DviContext *dvi, size_t n)
 	if(NEEDBYTES(dvi, n)) {
 		size_t	required;
 		int	newlen;
-		struct stat st;
 
 		/* the file must hold the bytes before we allocate for them */
 		if(dvi->buffer.frozen || dvi->in == NULL || feof(dvi->in) ||
-		   (fstat(fileno(dvi->in), &st) == 0 && S_ISREG(st.st_mode) &&
-		    (off_t)(n - (dvi->buffer.length - dvi->buffer.pos)) >
-		    st.st_size - ftell(dvi->in))) {
+		   !file_has_bytes(dvi->in, n - (dvi->buffer.length - dvi->buffer.pos))) {
 			/* this is EOF */
 			dviwarn(dvi, _("unexpected EOF\n"));
 			return -1;

@@ -173,7 +173,8 @@ static int vf_load_font(DviParams *params, DviFont *font)
 			cc = fuget1(p);
 			tfm = fuget3(p);
 		}
-		if(pl < 0 || pl > INT_MAX - 256 - mlen)
+		if(pl < 0 || pl > INT_MAX - 256 - mlen ||
+		   !file_has_bytes(p, pl))
 			goto badvf;
 		if (cc < 0 || cc > 65536) {
 			/* TeX engines do not support char codes bigger than 65535 */
