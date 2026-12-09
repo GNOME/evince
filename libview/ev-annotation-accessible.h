@@ -49,3 +49,6 @@ GType                   ev_annotation_accessible_get_type (void);
 EvAnnotationAccessible *ev_annotation_accessible_new      (EvPageAccessible *page,
 							   EvAnnotation     *annot,
 							   EvRectangle      *area);
+EvAnnotation           *ev_annotation_accessible_get_annotation (EvAnnotationAccessible *accessible);
+void                    ev_annotation_accessible_set_area       (EvAnnotationAccessible *accessible,
+								 const EvRectangle      *area);

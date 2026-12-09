@@ -1613,12 +1613,85 @@ ev_page_accessible_component_iface_init (AtkComponentIface *iface)
         iface->get_extents = ev_page_accessible_get_extents;
 }
 
+static AtkObject *
+find_annotation_accessible (EvPageAccessible *self,
+			    EvAnnotation     *annot)
+{
+	guint i;
+
+	for (i = 0; self->priv->children && i < self->priv->children->len; i++) {
+		AtkObject *child = g_ptr_array_index (self->priv->children, i);
+
+		if (EV_IS_ANNOTATION_ACCESSIBLE (child) &&
+		    ev_annotation_accessible_get_annotation (EV_ANNOTATION_ACCESSIBLE (child)) == annot)
+			return child;
+	}
+
+	return NULL;
+}
+
+/* Annotations can be added, removed or moved after the children are
+ * created */
+static void
+ev_page_accessible_update_annotations (EvPageAccessible *self)
+{
+	EvView *view = ev_page_accessible_get_view (self);
+	EvMappingList *annots;
+	GList *l;
+	gint i;
+
+	if (view == NULL)
+		return;
+
+	annots = ev_page_cache_get_annot_mapping (view->page_cache, self->priv->page);
+
+	for (i = self->priv->children ? self->priv->children->len - 1 : -1; i >= 0; i--) {
+		AtkObject *child = g_ptr_array_index (self->priv->children, i);
+		EvMapping *mapping;
+
+		if (!EV_IS_ANNOTATION_ACCESSIBLE (child))
+			continue;
+
+		mapping = annots ? ev_mapping_list_find (annots, ev_annotation_accessible_get_annotation (EV_ANNOTATION_ACCESSIBLE (child))) : NULL;
+		if (mapping) {
+			ev_annotation_accessible_set_area (EV_ANNOTATION_ACCESSIBLE (child), &mapping->area);
+			continue;
+		}
+
+		g_object_ref (child);
+		g_ptr_array_remove_index (self->priv->children, i);
+		g_signal_emit_by_name (self, "children-changed::remove", i, child);
+		atk_object_notify_state_change (child, ATK_STATE_DEFUNCT, TRUE);
+		g_object_unref (child);
+	}
+
+	for (l = ev_mapping_list_get_list (annots); l; l = l->next) {
+		EvMapping *mapping = l->data;
+		AtkObject *child;
+
+		if (find_annotation_accessible (self, mapping->data))
+			continue;
+
+		if (!self->priv->children)
+			self->priv->children = g_ptr_array_new_with_free_func ((GDestroyNotify) g_object_unref);
+
+		child = ATK_OBJECT (ev_annotation_accessible_new (self, EV_ANNOTATION (mapping->data), &mapping->area));
+		g_ptr_array_add (self->priv->children, child);
+		g_signal_emit_by_name (self, "children-changed::add", self->priv->children->len - 1, child);
+	}
+}
+
 static void
 page_cached_cb (EvPageCache *cache,
 		gint page,
 		EvPageAccessible *self)
 {
-	if (page == self->priv->page)
+	if (page != self->priv->page)
+		return;
+
+	if (self->priv->children_initialized)
+		ev_page_accessible_update_annotations (self);
+	else
 		ev_page_accessible_initialize_children (self);
 }
 
@@ -1640,10 +1713,9 @@ ev_page_accessible_new (EvViewAccessible *view_accessible,
 	view = ev_page_accessible_get_view (EV_PAGE_ACCESSIBLE (atk_page));
 	if (ev_page_cache_is_page_cached (view->page_cache, page))
 		ev_page_accessible_initialize_children (EV_PAGE_ACCESSIBLE (atk_page));
-	else
-		g_signal_connect (view->page_cache, "page-cached",
-				  G_CALLBACK (page_cached_cb),
-				  atk_page);
+	g_signal_connect_object (view->page_cache, "page-cached",
+				 G_CALLBACK (page_cached_cb),
+				 atk_page, 0);
 
         return EV_PAGE_ACCESSIBLE (atk_page);
 }

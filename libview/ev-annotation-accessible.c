@@ -369,3 +369,16 @@ ev_annotation_accessible_new (EvPageAccessible *page,
 
 	return accessible;
 }
+
+EvAnnotation *
+ev_annotation_accessible_get_annotation (EvAnnotationAccessible *accessible)
+{
+	return accessible->priv->annot;
+}
+
+void
+ev_annotation_accessible_set_area (EvAnnotationAccessible *accessible,
+				   const EvRectangle      *area)
+{
+	accessible->priv->area = *area;
+}

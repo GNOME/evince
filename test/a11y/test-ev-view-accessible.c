@@ -217,7 +217,20 @@ get_text_annotation (EvDocument *document,
 	return annot;
 }
 
-/* The action of an annotation that was removed does nothing */
+static gboolean
+has_no_comment (gpointer data)
+{
+	AtkObject *comment = ref_descendant_by_role (data, ATK_ROLE_COMMENT);
+
+	if (comment == NULL)
+		return TRUE;
+	g_object_unref (comment);
+
+	return FALSE;
+}
+
+/* The accessible of an annotation that was removed goes away, and its
+ * action does nothing */
 static void
 test_annotation_removed (void)
 {
@@ -239,6 +252,7 @@ test_annotation_removed (void)
 	g_object_unref (annot);
 
 	g_assert_false (atk_action_do_action (ATK_ACTION (accessible), 0));
+	g_assert_true (wait_for (has_no_comment, page));
 
 	g_object_unref (accessible);
 	g_object_unref (page);
