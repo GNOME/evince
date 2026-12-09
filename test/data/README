@@ -97,6 +97,11 @@ test-order.cbz, test-order.cbt
 test-no-pages.cbz
 	A ZIP archive with only readme.txt.
 
+test-huge-size.cbz
+	A ZIP archive with two stored 20x30 pages and ZIP64 extra fields:
+	p1.png (red, over 12 KiB with a text chunk) and p2.png (green),
+	which declares an uncompressed size of 2 TiB.
+
 test-links.xps
 	Two 200x300 pages.  Page one has a link to https://www.gnome.org/
 	at (20, 20)-(80, 40) and a link to the anchor "second" at
