@@ -251,8 +251,14 @@ query_accessible (AtkObject *accessible)
 		atk_image_get_image_size (ATK_IMAGE (accessible), &width, &height);
 	if (ATK_IS_TEXT (accessible)) {
 		AtkText *text = ATK_TEXT (accessible);
+		gchar   *string;
 
-		g_free (atk_text_get_text (text, 0, -1));
+		/* What is left of the text is consistent */
+		string = atk_text_get_text (text, 0, -1);
+		g_assert_nonnull (string);
+		g_assert_cmpint (g_utf8_strlen (string, -1), ==,
+				 atk_text_get_character_count (text));
+		g_free (string);
 		atk_text_get_character_at_offset (text, 0);
 		atk_text_get_caret_offset (text);
 		atk_text_set_caret_offset (text, 0);
@@ -269,14 +275,16 @@ query_accessible (AtkObject *accessible)
 }
 
 /* A screen reader can keep the accessibles of a page after the document
- * changes, and the page is gone */
+ * changes, and the page is gone, or after the view is gone */
 static void
 check_accessibles_outlive_page (const gchar *dir,
 				const gchar *filename,
-				const gchar *type_prefix)
+				const gchar *type_prefix,
+				gboolean     destroy_view)
 {
 	Fixture     fixture = { 0, };
 	EvDocument *other;
+	AtkObject  *view_accessible = NULL;
 	AtkObject  *page;
 	GPtrArray  *descendants;
 	GPtrArray  *kept;
@@ -290,7 +298,6 @@ check_accessibles_outlive_page (const gchar *dir,
 	page = ref_page (&fixture, 0);
 	descendants = g_ptr_array_new_with_free_func (g_object_unref);
 	collect_descendants (page, descendants);
-	g_object_unref (page);
 
 	kept = g_ptr_array_new_with_free_func (g_object_unref);
 	for (i = 0; i < descendants->len; i++) {
@@ -302,28 +309,49 @@ check_accessibles_outlive_page (const gchar *dir,
 	g_ptr_array_unref (descendants);
 	g_assert_cmpuint (kept->len, >, 0);
 
-	other = load_document ("data", "untagged.pdf");
-	ev_document_model_set_document (fixture.model, other);
-	g_object_unref (other);
+	/* The page keeps a raw pointer to the view accessible */
+	if (destroy_view) {
+		view_accessible = g_object_ref (gtk_widget_get_accessible (fixture.view));
+		g_clear_pointer (&fixture.window, gtk_widget_destroy);
+	} else {
+		g_clear_object (&page);
+		other = load_document ("data", "untagged.pdf");
+		ev_document_model_set_document (fixture.model, other);
+		g_object_unref (other);
+	}
 	process_events ();
 
 	for (i = 0; i < kept->len; i++)
 		query_accessible (g_ptr_array_index (kept, i));
 
 	g_ptr_array_unref (kept);
+	g_clear_object (&page);
+	g_clear_object (&view_accessible);
 	fixture_teardown (&fixture);
 }
 
 static void
 test_structure_outlives_page (void)
 {
-	check_accessibles_outlive_page ("data", "tagged.pdf", "EvStructure");
+	check_accessibles_outlive_page ("data", "tagged.pdf", "EvStructure", FALSE);
+}
+
+static void
+test_structure_outlives_view (void)
+{
+	check_accessibles_outlive_page ("data", "tagged.pdf", "EvStructure", TRUE);
 }
 
 static void
 test_annotation_outlives_page (void)
 {
-	check_accessibles_outlive_page ("../data", "test-features.pdf", "EvAnnotation");
+	check_accessibles_outlive_page ("../data", "test-features.pdf", "EvAnnotation", FALSE);
+}
+
+static void
+test_annotation_outlives_view (void)
+{
+	check_accessibles_outlive_page ("../data", "test-features.pdf", "EvAnnotation", TRUE);
 }
 
 int
@@ -340,8 +368,12 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/accessible/annotation-name", test_annotation_name);
 	g_test_add_func ("/libview/accessible/annotation-outlives-page",
 			 test_annotation_outlives_page);
+	g_test_add_func ("/libview/accessible/annotation-outlives-view",
+			 test_annotation_outlives_view);
 	g_test_add_func ("/libview/accessible/structure-outlives-page",
 			 test_structure_outlives_page);
+	g_test_add_func ("/libview/accessible/structure-outlives-view",
+			 test_structure_outlives_view);
 
 	return g_test_run ();
 }

@@ -222,9 +222,15 @@ get_page_text (EvStructureAccessible *self)
 	return self->priv->page ? ATK_TEXT (self->priv->page) : NULL;
 }
 
+/* 0 while the text of the page is not available */
 static gint
 get_length (EvStructureAccessible *self)
 {
+	AtkText *page_text = get_page_text (self);
+
+	if (!page_text || atk_text_get_character_count (page_text) < self->priv->end_offset)
+		return 0;
+
 	return self->priv->end_offset - self->priv->start_offset;
 }
 
@@ -241,15 +247,18 @@ ev_structure_text_accessible_get_text (AtkText *text,
 				       gint     end_offset)
 {
 	EvStructureAccessible *self = EV_STRUCTURE_ACCESSIBLE (text);
+	gchar *retval;
 
 	if (end_offset < 0)
 		end_offset = get_length (self);
 	if (start_offset > end_offset || !get_page_text (self))
 		return g_strdup ("");
 
-	return atk_text_get_text (get_page_text (self),
-				  to_page_offset (self, start_offset),
-				  to_page_offset (self, end_offset));
+	retval = atk_text_get_text (get_page_text (self),
+				    to_page_offset (self, start_offset),
+				    to_page_offset (self, end_offset));
+
+	return retval ? retval : g_strdup ("");
 }
 
 static gint
