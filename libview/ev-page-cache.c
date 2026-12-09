@@ -271,27 +271,27 @@ job_page_data_finished_cb (EvJob       *job,
 	data = &cache->page_list[job_data->page];
 
 	if (job_data->flags & EV_PAGE_DATA_INCLUDE_LINKS)
-		data->link_mapping = job_data->link_mapping;
+		data->link_mapping = g_steal_pointer (&job_data->link_mapping);
 	if (job_data->flags & EV_PAGE_DATA_INCLUDE_IMAGES)
-		data->image_mapping = job_data->image_mapping;
+		data->image_mapping = g_steal_pointer (&job_data->image_mapping);
 	if (job_data->flags & EV_PAGE_DATA_INCLUDE_FORMS)
-		data->form_field_mapping = job_data->form_field_mapping;
+		data->form_field_mapping = g_steal_pointer (&job_data->form_field_mapping);
 	if (job_data->flags & EV_PAGE_DATA_INCLUDE_ANNOTS)
-		data->annot_mapping = job_data->annot_mapping;
+		data->annot_mapping = g_steal_pointer (&job_data->annot_mapping);
         if (job_data->flags & EV_PAGE_DATA_INCLUDE_MEDIA)
-                data->media_mapping = job_data->media_mapping;
+                data->media_mapping = g_steal_pointer (&job_data->media_mapping);
 	if (job_data->flags & EV_PAGE_DATA_INCLUDE_TEXT_MAPPING)
-		data->text_mapping = job_data->text_mapping;
+		data->text_mapping = g_steal_pointer (&job_data->text_mapping);
 	if (job_data->flags & EV_PAGE_DATA_INCLUDE_TEXT_LAYOUT) {
-		data->text_layout = job_data->text_layout;
+		data->text_layout = g_steal_pointer (&job_data->text_layout);
 		data->text_layout_length = job_data->text_layout_length;
 	}
 	if (job_data->flags & EV_PAGE_DATA_INCLUDE_TEXT)
-		data->text = job_data->text;
+		data->text = g_steal_pointer (&job_data->text);
 	if (job_data->flags & EV_PAGE_DATA_INCLUDE_TEXT_ATTRS)
-		data->text_attrs = job_data->text_attrs;
+		data->text_attrs = g_steal_pointer (&job_data->text_attrs);
         if (job_data->flags & EV_PAGE_DATA_INCLUDE_TEXT_LOG_ATTRS) {
-                data->text_log_attrs = job_data->text_log_attrs;
+                data->text_log_attrs = g_steal_pointer (&job_data->text_log_attrs);
                 data->text_log_attrs_length = job_data->text_log_attrs_length;
         }
 
