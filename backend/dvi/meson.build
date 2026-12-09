@@ -43,3 +43,18 @@ test(
   args: ['--tap'],
   suite: ['backends', 'dvi'],
 )
+
+test_mdvi_dvi = executable(
+  'test-mdvi-dvi',
+  'test-mdvi-dvi.c',
+  include_directories: top_inc,
+  dependencies: [glib_dep, libmdvi_dep, kpathsea_dep, m_dep],
+)
+
+test(
+  'test-mdvi-dvi',
+  test_mdvi_dvi,
+  protocol: 'tap',
+  args: ['--tap'],
+  suite: ['backends', 'dvi'],
+)
