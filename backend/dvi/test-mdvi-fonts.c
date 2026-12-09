@@ -21,7 +21,9 @@
  * must load, and malformed ones must be rejected without reading or
  * writing out of bounds. Each case runs in a subprocess, so a crash is
  * reported as a failure; build with -Db_sanitize=address to catch reads
- * out of bounds that do not crash.
+ * out of bounds that do not crash. The cases with huge lengths limit the
+ * address space, so an allocation of that length fails and mdvi-lib
+ * aborts, as it does with overcommit disabled.
  */
 
 #include "config.h"
@@ -30,11 +32,14 @@
 #include <glib/gstdio.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
+#include <sys/resource.h>
 
 #include "mdvi.h"
 
 extern DviFontInfo vf_font_info;
 extern DviFontInfo pk_font_info;
+extern DviFontInfo gf_font_info;
 
 static gchar *tmp_dir;
 
@@ -62,6 +67,26 @@ write_file (const gchar *name,
 	g_assert_no_error (error);
 
 	return path;
+}
+
+/* Leave `margin' bytes of address space to the process */
+static void
+limit_address_space (rlim_t margin)
+{
+	struct rlimit limit;
+	gchar *statm = NULL;
+	guint64 pages;
+
+	if (!g_file_get_contents ("/proc/self/statm", &statm, NULL, NULL)) {
+		g_test_message ("no /proc/self/statm: not limiting memory");
+		return;
+	}
+	pages = g_ascii_strtoull (statm, NULL, 10);
+	g_free (statm);
+
+	g_assert_cmpint (getrlimit (RLIMIT_AS, &limit), ==, 0);
+	limit.rlim_cur = pages * sysconf (_SC_PAGESIZE) + margin;
+	g_assert_cmpint (setrlimit (RLIMIT_AS, &limit), ==, 0);
 }
 
 /*
@@ -399,22 +424,20 @@ test_ofm_bad_sizes (void)
 }
 
 /*
- * VF and PK, loaded from an open file as the font search does
+ * VF, PK and GF, loaded from an open file as the font search does
  */
 
-static int
-load_font (DviFontInfo *finfo,
-	   GByteArray  *a,
-	   DviFont     *font)
+static void
+open_font (GByteArray *a,
+	   DviParams  *params,
+	   DviFont    *font)
 {
-	DviParams params;
 	gchar *path = write_file ("test.font", a, G_MAXSIZE);
-	int status;
 
-	memset (&params, 0, sizeof (params));
-	params.mag = 1.0;
-	params.tfm_conv = 1.0;
-	params.dpi = params.vdpi = 600;
+	memset (params, 0, sizeof (DviParams));
+	params->mag = 1.0;
+	params->tfm_conv = 1.0;
+	params->dpi = params->vdpi = 600;
 
 	memset (font, 0, sizeof (DviFont));
 	font->fontname = (char *) "test";
@@ -422,10 +445,20 @@ load_font (DviFontInfo *finfo,
 	font->in = fopen (path, "rb");
 	g_assert_nonnull (font->in);
 
-	status = finfo->load (&params, font);
-
-	fclose (font->in);
 	g_free (path);
+}
+
+static int
+load_font (DviFontInfo *finfo,
+	   GByteArray  *a,
+	   DviFont     *font)
+{
+	DviParams params;
+	int status;
+
+	open_font (a, &params, font);
+	status = finfo->load (&params, font);
+	fclose (font->in);
 
 	return status;
 }
@@ -478,6 +511,148 @@ test_vf_no_chars (void)
 	g_byte_array_unref (a);
 }
 
+/* A VF font whose only character declares `length' bytes of DVI, of
+ * which the file holds two */
+static GByteArray *
+build_vf_long_char (guint32 length)
+{
+	GByteArray *a = g_byte_array_new ();
+
+	put (a, 247, 1);		/* pre */
+	put (a, 202, 1);
+	put (a, 0, 1);
+	put (a, 0x12345678, 4);
+	put (a, 10 << 20, 4);
+	put (a, 242, 1);		/* long char */
+	put (a, length, 4);
+	put (a, 65, 4);
+	put (a, 0x100000, 4);
+	put (a, 138, 1);		/* nop */
+	put (a, 138, 1);
+	put (a, 248, 1);		/* post */
+
+	return a;
+}
+
+static void
+test_vf_long_char (void)
+{
+	GByteArray *a = build_vf_long_char (2);
+	DviFont font;
+
+	g_assert_cmpint (load_font (&vf_font_info, a, &font), ==, 0);
+	g_assert_cmpint (font.chars[0].width, ==, 3);
+	mdvi_free (font.chars);
+	mdvi_free (font.private);
+	g_byte_array_unref (a);
+}
+
+/* The loader must reject the length before it allocates for it */
+static void
+test_vf_long_char_huge (void)
+{
+	GByteArray *a = build_vf_long_char (0x7ffffe00);
+	DviFont font;
+
+	limit_address_space (512 * 1024 * 1024);
+	g_assert_cmpint (load_font (&vf_font_info, a, &font), ==, -1);
+	g_byte_array_unref (a);
+}
+
+#define GF_CHAR 65
+
+/* A GF font with one blank 1x1 character, whose glyph holds a special of
+ * `length' bytes, of which only `data' is in the file */
+static GByteArray *
+build_gf (guint32      length,
+	  const gchar *data)
+{
+	GByteArray *a = g_byte_array_new ();
+	guint32 boc, post;
+	int i;
+
+	put (a, 247, 1);		/* pre */
+	put (a, 131, 1);		/* GF id */
+	put (a, 0, 1);			/* no comment */
+
+	boc = a->len;
+	put (a, 68, 1);			/* boc1 */
+	put (a, GF_CHAR, 1);
+	put (a, 0, 1);			/* max_m - min_m */
+	put (a, 0, 1);			/* max_m */
+	put (a, 0, 1);			/* max_n - min_n */
+	put (a, 0, 1);			/* max_n */
+	put (a, 242, 1);		/* xxx4 */
+	put (a, length, 4);
+	g_byte_array_append (a, (const guint8 *) data, strlen (data));
+	put (a, 69, 1);			/* eoc */
+
+	post = a->len;
+	put (a, 248, 1);		/* post */
+	put (a, boc, 4);
+	put (a, 10 << 20, 4);		/* design size */
+	put (a, 0, 4);			/* checksum */
+	put (a, 0x10000, 4);		/* hppp */
+	put (a, 0x10000, 4);		/* vppp */
+	for (i = 0; i < 4; i++)		/* bounding box */
+		put (a, 0, 4);
+	put (a, 246, 1);		/* char_loc0 */
+	put (a, GF_CHAR, 1);
+	put (a, 1, 1);			/* dm */
+	put (a, 0x100000, 4);		/* TFM width */
+	put (a, boc, 4);
+	put (a, 249, 1);		/* post_post */
+	put (a, post, 4);
+	put (a, 131, 1);
+	for (i = 0; i < 4; i++)
+		put (a, 223, 1);
+
+	return a;
+}
+
+static int
+load_gf_glyph (GByteArray *a)
+{
+	DviParams params;
+	DviFont font;
+	DviFontChar *ch;
+	int status;
+
+	open_font (a, &params, &font);
+	g_assert_cmpint (gf_font_info.load (&params, &font), ==, 0);
+	g_assert_cmpint (font.loc, ==, GF_CHAR);
+	g_assert_cmpint (font.hic, ==, GF_CHAR);
+
+	status = gf_font_info.getglyph (&params, &font, GF_CHAR);
+	fclose (font.in);
+
+	ch = &font.chars[0];
+	if (ch->glyph.data)
+		bitmap_destroy (ch->glyph.data);
+	mdvi_free (font.chars);
+
+	return status;
+}
+
+static void
+test_gf_special (void)
+{
+	GByteArray *a = build_gf (5, "hello");
+
+	g_assert_cmpint (load_gf_glyph (a), ==, 0);
+	g_byte_array_unref (a);
+}
+
+static void
+test_gf_special_huge (void)
+{
+	GByteArray *a = build_gf (0x7ffffffe, "hello");
+
+	limit_address_space (512 * 1024 * 1024);
+	g_assert_cmpint (load_gf_glyph (a), ==, -1);
+	g_byte_array_unref (a);
+}
+
 static void
 test_pk_truncated_preamble (void)
 {
@@ -526,6 +701,10 @@ main (int argc, char **argv)
 		{ "/mdvi/ofm/bad-sizes", test_ofm_bad_sizes },
 		{ "/mdvi/vf/valid", test_vf_valid },
 		{ "/mdvi/vf/no-chars", test_vf_no_chars },
+		{ "/mdvi/vf/long-char", test_vf_long_char },
+		{ "/mdvi/vf/long-char-huge", test_vf_long_char_huge },
+		{ "/mdvi/gf/special", test_gf_special },
+		{ "/mdvi/gf/special-huge", test_gf_special_huge },
 		{ "/mdvi/pk/truncated-preamble", test_pk_truncated_preamble },
 	};
 	guint i;
