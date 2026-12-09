@@ -143,6 +143,8 @@ ev_structure_element_get_kind (EvStructureElement *element)
  * @element: a #EvStructureElement
  *
  * Gets the level of a heading, from 1 (the most important) to 6.
+ * Generic headings, whose level depends on their nesting (H in PDF),
+ * have level 0.
  *
  * Returns: the heading level, or 0 if @element is not a heading or its
  *   level is not known
@@ -359,6 +361,12 @@ ev_structure_element_set_language (EvStructureElement *element,
  * Gets the range of characters covered by @element in the text of the
  * page it was retrieved for, as returned by ev_document_text_get_text().
  * The offsets are in characters, and @end_offset is exclusive.
+ *
+ * The range goes from the first to the last character of the contents
+ * of @element, which need not be contiguous: text that belongs to no
+ * element, such as the dot leaders of a table of contents, can be in
+ * between. Elements whose contents are apart, with text of other
+ * elements in between, have no range.
  *
  * Returns: %TRUE if the range is known
  *
