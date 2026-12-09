@@ -362,6 +362,74 @@ test_form_field_text_reset (void)
 	fixture_teardown (&fixture);
 }
 
+static void
+set_comment_text (EvDocument  *document,
+		  const gchar *text)
+{
+	EvMappingList *mappings;
+	EvPage        *page;
+	GList         *l;
+
+	page = ev_document_get_page (document, 0);
+	mappings = ev_document_forms_get_form_fields (EV_DOCUMENT_FORMS (document), page);
+	g_object_unref (page);
+
+	for (l = ev_mapping_list_get_list (mappings); l; l = l->next) {
+		EvFormField *field = ((EvMapping *) l->data)->data;
+
+		if (EV_IS_FORM_FIELD_TEXT (field) &&
+		    EV_FORM_FIELD_TEXT (field)->type == EV_FORM_FIELD_TEXT_MULTILINE)
+			ev_document_forms_form_field_text_set_text (EV_DOCUMENT_FORMS (document),
+								    field, text);
+	}
+	ev_mapping_list_unref (mappings);
+}
+
+static void
+assert_word_at_offset (AtkObject   *field,
+		       gint         offset,
+		       const gchar *word,
+		       gint         start,
+		       gint         end)
+{
+	gchar *string;
+	gint   start_offset, end_offset;
+
+	string = atk_text_get_string_at_offset (ATK_TEXT (field), offset,
+						ATK_TEXT_GRANULARITY_WORD,
+						&start_offset, &end_offset);
+	g_assert_cmpstr (string, ==, word);
+	g_assert_cmpint (start_offset, ==, start);
+	g_assert_cmpint (end_offset, ==, end);
+	g_free (string);
+}
+
+/* A word goes from its start to the start of the next one */
+static void
+test_form_field_text_words (void)
+{
+	Fixture    fixture = { 0, };
+	AtkObject *page;
+	AtkObject *field;
+
+	if (!fixture_setup (&fixture, "../data", "test-more.pdf"))
+		return;
+
+	page = ref_page (&fixture, 0);
+	field = ref_text_field (page, "Hello");
+	g_assert_nonnull (field);
+
+	set_comment_text (fixture.document, "one two three");
+	assert_word_at_offset (field, 0, "one ", 0, 4);
+	assert_word_at_offset (field, 3, "one ", 0, 4);
+	assert_word_at_offset (field, 4, "two ", 4, 8);
+	assert_word_at_offset (field, 9, "three", 8, 13);
+
+	g_object_unref (field);
+	g_object_unref (page);
+	fixture_teardown (&fixture);
+}
+
 static gboolean
 has_heading (gpointer data)
 {
@@ -527,6 +595,8 @@ main (int argc, char *argv[])
 			 test_annotation_outlives_view);
 	g_test_add_func ("/libview/accessible/form-field-text-reset",
 			 test_form_field_text_reset);
+	g_test_add_func ("/libview/accessible/form-field-text-words",
+			 test_form_field_text_words);
 	g_test_add_func ("/libview/accessible/structure-outlives-page",
 			 test_structure_outlives_page);
 	g_test_add_func ("/libview/accessible/structure-outlives-view",

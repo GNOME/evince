@@ -589,18 +589,18 @@ ev_form_field_text_accessible_get_caret_offset (AtkText *text)
 	return 0;
 }
 
+/* Words and sentences go from their start to the start of the next one */
 static gboolean
 is_boundary (const PangoLogAttr *attr,
-	     AtkTextGranularity  granularity,
-	     gboolean            start)
+	     AtkTextGranularity  granularity)
 {
 	switch (granularity) {
 	case ATK_TEXT_GRANULARITY_CHAR:
 		return attr->is_cursor_position;
 	case ATK_TEXT_GRANULARITY_WORD:
-		return start ? attr->is_word_start : attr->is_word_end;
+		return attr->is_word_start;
 	case ATK_TEXT_GRANULARITY_SENTENCE:
-		return start ? attr->is_sentence_start : attr->is_sentence_end;
+		return attr->is_sentence_start;
 	case ATK_TEXT_GRANULARITY_LINE:
 	case ATK_TEXT_GRANULARITY_PARAGRAPH:
 		return attr->is_mandatory_break;
@@ -642,12 +642,10 @@ ev_form_field_text_accessible_get_string_at_offset (AtkText            *text,
 			end++;
 	} else {
 		start = offset;
-		while (start > 0 && !is_boundary (&attrs[start], granularity, TRUE))
+		while (start > 0 && !is_boundary (&attrs[start], granularity))
 			start--;
 		end = offset + 1;
-		while (end < len && !is_boundary (&attrs[end], granularity,
-						  granularity == ATK_TEXT_GRANULARITY_LINE ||
-						  granularity == ATK_TEXT_GRANULARITY_PARAGRAPH))
+		while (end < len && !is_boundary (&attrs[end], granularity))
 			end++;
 	}
 	g_free (attrs);
