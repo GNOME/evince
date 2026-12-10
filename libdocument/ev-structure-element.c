@@ -20,7 +20,7 @@
 
 #include <config.h>
 
-#include "ev-structure-element.h"
+#include "ev-structure-element-private.h"
 
 /**
  * EvStructureElement:

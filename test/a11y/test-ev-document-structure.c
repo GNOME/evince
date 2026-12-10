@@ -17,6 +17,7 @@
  */
 
 #include <evince-document.h>
+#include "ev-structure-element-private.h"
 
 static EvDocument *
 load_document (const gchar *filename)

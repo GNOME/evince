@@ -126,48 +126,23 @@ EvStructureElementKind  ev_structure_element_get_kind          (EvStructureEleme
 EV_PUBLIC
 gint                    ev_structure_element_get_heading_level (EvStructureElement    *element);
 EV_PUBLIC
-void                    ev_structure_element_set_heading_level (EvStructureElement    *element,
-								 gint                   level);
-EV_PUBLIC
 const gchar            *ev_structure_element_get_text          (EvStructureElement    *element);
-EV_PUBLIC
-void                    ev_structure_element_set_text          (EvStructureElement    *element,
-								 const gchar           *text);
 EV_PUBLIC
 const gchar            *ev_structure_element_get_alt_text      (EvStructureElement    *element);
 EV_PUBLIC
-void                    ev_structure_element_set_alt_text      (EvStructureElement    *element,
-								 const gchar           *alt_text);
-EV_PUBLIC
 const gchar            *ev_structure_element_get_actual_text   (EvStructureElement    *element);
 EV_PUBLIC
-void                    ev_structure_element_set_actual_text   (EvStructureElement    *element,
-								 const gchar           *actual_text);
-EV_PUBLIC
 const gchar            *ev_structure_element_get_language      (EvStructureElement    *element);
-EV_PUBLIC
-void                    ev_structure_element_set_language      (EvStructureElement    *element,
-								 const gchar           *language);
 EV_PUBLIC
 gboolean                ev_structure_element_get_text_range    (EvStructureElement    *element,
 								 gint                  *start_offset,
 								 gint                  *end_offset);
 EV_PUBLIC
-void                    ev_structure_element_set_text_range    (EvStructureElement    *element,
-								 gint                   start_offset,
-								 gint                   end_offset);
-EV_PUBLIC
 gboolean                ev_structure_element_get_area          (EvStructureElement    *element,
 								 EvRectangle           *area);
-EV_PUBLIC
-void                    ev_structure_element_set_area          (EvStructureElement    *element,
-								 const EvRectangle     *area);
 EV_PUBLIC
 EvStructureElement     *ev_structure_element_get_parent        (EvStructureElement    *element);
 EV_PUBLIC
 GList                  *ev_structure_element_get_children      (EvStructureElement    *element);
-EV_PUBLIC
-void                    ev_structure_element_append_child      (EvStructureElement    *element,
-								 EvStructureElement    *child);
 
 G_END_DECLS

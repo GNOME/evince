@@ -57,6 +57,7 @@
 #include "ev-document-text.h"
 #include "ev-document-structure.h"
 #include "ev-form-field-private.h"
+#include "ev-structure-element-private.h"
 #include "ev-selection.h"
 #include "ev-transition-effect.h"
 #include "ev-attachment.h"

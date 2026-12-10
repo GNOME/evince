@@ -10,6 +10,7 @@ if enable_pdf
     'test-ev-document-structure.c',
     include_directories: top_inc,
     dependencies: libevdocument_dep,
+    c_args: ['-DEVINCE_COMPILATION'],
   )
 
   test(
