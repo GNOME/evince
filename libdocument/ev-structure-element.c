@@ -38,7 +38,6 @@ struct _EvStructureElement {
 
 	EvStructureElementKind kind;
 	gint                   heading_level;
-	gint                   page;
 
 	gchar                 *text;
 	gchar                 *alt_text;
@@ -96,7 +95,6 @@ ev_structure_element_class_init (EvStructureElementClass *klass)
 static void
 ev_structure_element_init (EvStructureElement *element)
 {
-	element->page = -1;
 	element->start_offset = -1;
 	element->end_offset = -1;
 }
@@ -176,38 +174,6 @@ ev_structure_element_set_heading_level (EvStructureElement *element,
 	g_return_if_fail (level >= 0);
 
 	element->heading_level = level;
-}
-
-/**
- * ev_structure_element_get_page:
- * @element: a #EvStructureElement
- *
- * Returns: the index of the page @element was retrieved for, or -1
- *
- * Since: 48.6
- */
-gint
-ev_structure_element_get_page (EvStructureElement *element)
-{
-	g_return_val_if_fail (EV_IS_STRUCTURE_ELEMENT (element), -1);
-
-	return element->page;
-}
-
-/**
- * ev_structure_element_set_page:
- * @element: a #EvStructureElement
- * @page: a page index, or -1
- *
- * Since: 48.6
- */
-void
-ev_structure_element_set_page (EvStructureElement *element,
-			       gint                page)
-{
-	g_return_if_fail (EV_IS_STRUCTURE_ELEMENT (element));
-
-	element->page = page;
 }
 
 /**

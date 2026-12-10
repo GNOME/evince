@@ -2522,7 +2522,6 @@ pdf_structure_build_element (PdfStructureContext         *ctx,
 
 	kind = pdf_structure_element_kind (poppler_structure_element_get_kind (poppler_element), &level);
 	element = ev_structure_element_new (kind);
-	ev_structure_element_set_page (element, ctx->page_index);
 	ev_structure_element_set_heading_level (element, level);
 
 	str = poppler_structure_element_get_alt_text (poppler_element);

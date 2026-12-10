@@ -195,7 +195,6 @@ test_headings (void)
 	element = find_element (flat0, EV_STRUCTURE_ELEMENT_KIND_HEADING, 0);
 	g_assert_nonnull (element);
 	g_assert_cmpint (ev_structure_element_get_heading_level (element), ==, 1);
-	g_assert_cmpint (ev_structure_element_get_page (element), ==, 0);
 	g_assert_cmpstr (ev_structure_element_get_text (element), ==, "Tagged Title");
 	assert_text_range (element, text0, "Tagged Title");
 	g_assert_true (ev_structure_element_get_area (element, &area));
@@ -213,7 +212,6 @@ test_headings (void)
 	element = find_element (flat1, EV_STRUCTURE_ELEMENT_KIND_HEADING, 0);
 	g_assert_nonnull (element);
 	g_assert_cmpint (ev_structure_element_get_heading_level (element), ==, 2);
-	g_assert_cmpint (ev_structure_element_get_page (element), ==, 1);
 	assert_text_range (element, text1, "Appendix");
 
 	element = find_element (flat0, EV_STRUCTURE_ELEMENT_KIND_PARAGRAPH, 0);
@@ -267,7 +265,6 @@ test_spanning_section (void)
 	/* Only the part of the section on the second page is returned */
 	section = find_element (flat, EV_STRUCTURE_ELEMENT_KIND_SECTION, 0);
 	g_assert_nonnull (section);
-	g_assert_cmpint (ev_structure_element_get_page (section), ==, 1);
 	children = ev_structure_element_get_children (section);
 	g_assert_cmpuint (g_list_length (children), ==, 1);
 
@@ -355,7 +352,6 @@ test_element (void)
 	EvRectangle out;
 	gint start, end;
 
-	g_assert_cmpint (ev_structure_element_get_page (parent), ==, -1);
 	g_assert_cmpint (ev_structure_element_get_heading_level (parent), ==, 0);
 	g_assert_null (ev_structure_element_get_text (parent));
 	g_assert_false (ev_structure_element_get_text_range (parent, &start, &end));

@@ -129,11 +129,6 @@ EV_PUBLIC
 void                    ev_structure_element_set_heading_level (EvStructureElement    *element,
 								 gint                   level);
 EV_PUBLIC
-gint                    ev_structure_element_get_page          (EvStructureElement    *element);
-EV_PUBLIC
-void                    ev_structure_element_set_page          (EvStructureElement    *element,
-								 gint                   page);
-EV_PUBLIC
 const gchar            *ev_structure_element_get_text          (EvStructureElement    *element);
 EV_PUBLIC
 void                    ev_structure_element_set_text          (EvStructureElement    *element,
