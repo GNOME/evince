@@ -1,4 +1,125 @@
 =============
+Evince   48.6
+=============
+
+backends:
+  * Fix crash on comic books that libarchive cannot open (Germán Poo-Caamaño)
+  * Do not trust the size of comics archive entries (#2176, Germán Poo-Caamaño)
+  * Reject DVI PK and GF fonts without characters (#2177, Germán Poo-Caamaño)
+  * Leave out DVI glyphs larger than 16383 pixels instead of aborting (Germán Poo-Caamaño)
+  * Expose the structure of tagged PDF documents (Germán Poo-Caamaño)
+  * Read the DVI hsb colors and clamp color components (Germán Poo-Caamaño)
+  * Do not allocate DVI specials and font lengths larger than the file (Germán Poo-Caamaño)
+  * Release the DjVu page after rendering it (Germán Poo-Caamaño)
+  * Do not read a freed page when removing a PDF annotation (Germán Poo-Caamaño)
+  * Strip trailing newlines from PDF outline titles (#1911, Darafei Praliaskouski)
+  * Report document security for password-protected PDFs (Germán Poo-Caamaño)
+  * Resolve relative DjVu links on the first page (Germán Poo-Caamaño)
+  * Do not unref a NULL action for XPS links (Germán Poo-Caamaño)
+  * Set has_popup on PDF markup annotations without popups (Germán Poo-Caamaño)
+  * Do not report a PDF font scan progress above 1.0 (Germán Poo-Caamaño)
+  * Fix undefined behaviour reading DVI files, DVI colours and TIFF pixels (Germán Poo-Caamaño)
+  * Fix memory leaks in the PDF and DjVu backends (Germán Poo-Caamaño)
+
+build:
+  * Stop silencing the warnings about deprecated API, and fix or silence them (Germán Poo-Caamaño)
+  * Load libstdc++ at startup in Clang AddressSanitizer builds (Germán Poo-Caamaño)
+  * Set HAVE_CAIRO_PDF and HAVE_CAIRO_PS in config (Qiu Wenbo)
+  * Do not fail on GCC 15 format-overflow in synctex (Germán Poo-Caamaño)
+
+cut-n-paste:
+  * Free the SyncTeX scanner when there is no .synctex file (Germán Poo-Caamaño)
+
+libdocument:
+  * Read keywords from pdf:Keywords in XMP metadata (#1224, Darafei Praliaskouski)
+  * Check that the file size is known before reading it (#2038, Germán Poo-Caamaño)
+  * Do not print libxml2 errors for malformed XMP metadata (#2126, Germán Poo-Caamaño)
+  * Add EvDocumentStructure, the structure of tagged documents (Germán Poo-Caamaño)
+  * Return encrypted documents from the fd, gfile and stream factories (Germán Poo-Caamaño)
+  * Check the range of the page index when getting page labels and sizes (Germán Poo-Caamaño)
+  * Do not return a dangling pointer for EvAnnotation:color (Germán Poo-Caamaño)
+  * Remove the temporary directory of opened attachments (Germán Poo-Caamaño)
+  * Check the exit status of the compression command (Germán Poo-Caamaño)
+  * Do not ref NULL dates when copying the document information (Germán Poo-Caamaño)
+  * Fix other small bugs and memory leaks (Germán Poo-Caamaño)
+
+libmisc:
+  * Prefer page labels over the outline search in the page entry (#2123, Darafei Praliaskouski)
+  * Add one completion idle at a time in the page widget (Germán Poo-Caamaño)
+
+libview:
+  * Move the caret with Page Up and Page Down (#365, #1675, Germán Poo-Caamaño)
+  * Move the caret to the page we go to (#453, Joanmarie Diggs)
+  * Stop media playback when leaving its page (#1021, Darafei Praliaskouski)
+  * Report the states of radio buttons to screen readers (#1509, Germán Poo-Caamaño)
+  * Show the caret when a screen reader moves it (#1675, Germán Poo-Caamaño)
+  * Move the caret to a find result and tell screen readers (#1679, Germán Poo-Caamaño)
+  * Notify when adding an annotation is cancelled (#1730, Darafei Praliaskouski)
+  * Only open the note popups whose icon is visible (#1731, Darafei Praliaskouski)
+  * Make Home and End scroll within the current page (#1745, Darafei Praliaskouski)
+  * Forget the focused accessible when the document changes (#1948, Germán Poo-Caamaño)
+  * Fix saving of custom print settings (#2003, efferre)
+  * Release jobs before ev_job_scheduler_wait() returns (#2116, Germán Poo-Caamaño)
+  * Clear the focused element when the document changes (#2124, #2128, Darafei Praliaskouski)
+  * Skip the link preview of links without a valid page (#2124, Germán Poo-Caamaño)
+  * Fix a race between cancelling and destroying thread jobs (#2166, Germán Poo-Caamaño)
+  * Show the video in the page on Wayland (#2175, Germán Poo-Caamaño)
+  * Fix the position of pages and text reported to screen readers (Jonathan Michalon)
+  * Implement text selection for screen readers (Victor Kareh, Germán Poo-Caamaño)
+  * Expose the document structure, annotations and form fields to screen readers, and make links and form fields operable (Germán Poo-Caamaño)
+  * Let the accessibles outlive the view, and release the links of link accessibles (Germán Poo-Caamaño)
+  * Free the results of page data jobs, and fetch the data again for a page that changed during its job (Germán Poo-Caamaño)
+  * Draw the page again when its data is loaded (Germán Poo-Caamaño)
+  * Remove the draw page idle of a finalized print operation (Germán Poo-Caamaño)
+  * Close the note windows when the document changes (Germán Poo-Caamaño)
+  * Do not use a removed empty annotation (Germán Poo-Caamaño)
+  * Keep the view alive in form field idle callbacks (Germán Poo-Caamaño)
+  * Save form field edits that only change the case (Germán Poo-Caamaño)
+  * Clean up the link preview when the view is disposed (Darafei Praliaskouski)
+  * Do not show the link preview when its thumbnail fails (Germán Poo-Caamaño)
+  * Do not allow zooming in at the maximum scale (Darafei Praliaskouski)
+  * Fix the fit zoom of the default dual page layout (Colin Kinloch)
+  * Reject print ranges outside the document (Darafei Praliaskouski)
+  * Check pixbuf cache before clearing selection (Balló György)
+  * Scroll each axis by its own shift while selecting (Roberto Vidal)
+  * Do not leave the save job hanging for .xz documents (Germán Poo-Caamaño)
+  * Fix the progress of the find job (Germán Poo-Caamaño)
+  * Fix other small bugs and memory leaks (Germán Poo-Caamaño)
+
+previewer:
+  * Style the view by its CSS name (Germán Poo-Caamaño)
+
+properties:
+  * Use the first paper size that matches the page (Germán Poo-Caamaño)
+
+shell:
+  * Disconnect from the previous document when it changes (#1660, Darafei Praliaskouski)
+  * Drop the annotations of the sidebar when one is removed (#1978, Germán Poo-Caamaño)
+  * Prefer existing local paths over URI parsing (#2055, Darafei Praliaskouski)
+  * Show page labels in the annotations sidebar (#2120, Darafei Praliaskouski)
+  * Cancel the fonts job of the Properties dialog when the document changes (John Pye, Germán Poo-Caamaño)
+  * Do not use a closed window in its file callbacks (Germán Poo-Caamaño)
+  * Keep % in the arguments of evince --preview (Germán Poo-Caamaño)
+  * Destroy the content of the help overlay (Germán Poo-Caamaño)
+  * Clear the annotations sidebar when the document changes (Germán Poo-Caamaño)
+  * Remove the pending idle sources of the thumbnails sidebar (Darafei Praliaskouski)
+  * Remove the pending find idle source when disposing the window (Germán Poo-Caamaño)
+  * Track the attachments job of the attachments sidebar (Germán Poo-Caamaño)
+  * Compare the zoom levels with the maximum scale at 72 dpi (Darafei Praliaskouski)
+  * Fix other small bugs and memory leaks (Germán Poo-Caamaño, Darafei Praliaskouski)
+
+tests:
+  * Add a test suite for libdocument, libview, the shell and the backends, and run it in CI (Germán Poo-Caamaño)
+  * Add an AddressSanitizer test setup with suppressions for leaks in other libraries (Germán Poo-Caamaño)
+
+thumbnailer:
+  * Start the time monitor before loading the document (#2150, Sivaprasad Murali)
+  * Exit with a failure status when the time limit is reached (#2150, Darafei Praliaskouski)
+
+Developers:
+  * Balló György, Colin Kinloch, Darafei Praliaskouski, efferre, Germán Poo-Caamaño, Joanmarie Diggs, John Pye, Jonathan Michalon, Qiu Wenbo, Roberto Vidal, Sivaprasad Murali, Victor Kareh
+
+=============
 Evince   48.5
 =============
 

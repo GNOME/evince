@@ -58,6 +58,55 @@
   <translation type="gettext">evince</translation>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="48.6" type="stable" date="2026-12-14">
+      <description>
+        <p>This release fixes a security issue, improves support for screen readers and fixes many bugs:</p>
+        <ul>
+          <li>Comic book archives that declare a wrong size no longer crash the viewer or the thumbnailer</li>
+          <li>DVI documents whose fonts have no characters no longer crash the viewer</li>
+          <li>Reloading a document with the Properties dialog open no longer crashes the viewer</li>
+          <li>Screen readers can read the structure of tagged PDF documents, their annotations and form fields, and use links and form fields</li>
+          <li>Screen readers follow the caret on Page Up, Page Down, searches and links to other pages</li>
+          <li>Screen readers can select text, and get the right state of radio buttons and the right position of pages</li>
+          <li>Videos in documents play inside the page on Wayland, and stop when leaving their page</li>
+          <li>Home and End scroll within the current page</li>
+          <li>Custom print settings are saved</li>
+          <li>DVI colors given as hue, saturation and brightness are shown correctly</li>
+          <li>The print preview follows the theme and opens files whose names contain %</li>
+          <li>The thumbnailer applies its time limit while it loads the document</li>
+          <li>Fixes for many crashes and memory leaks</li>
+        </ul>
+      </description>
+      <issues>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/365">#365</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/453">#453</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/1021">#1021</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/1224">#1224</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/1509">#1509</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/1660">#1660</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/1675">#1675</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/1679">#1679</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/1730">#1730</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/1731">#1731</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/1745">#1745</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/1911">#1911</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/1948">#1948</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/1978">#1978</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2003">#2003</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2038">#2038</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2055">#2055</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2116">#2116</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2120">#2120</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2123">#2123</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2124">#2124</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2126">#2126</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2128">#2128</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2150">#2150</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2166">#2166</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2175">#2175</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2176">#2176</issue>
+      </issues>
+    </release>
     <release version="48.5" type="stable" date="2026-11-15">
       <description>
         <p>Security fixes.</p>

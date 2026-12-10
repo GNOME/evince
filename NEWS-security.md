@@ -1,10 +1,28 @@
 Security fixes
 ==============
 
+* Evince 48.6
+
+    * Do not trust the size of comics archive entries (#2176).
+      CVE-2026-115544. (Germán Poo-Caamaño; reported by Ankur Tyagi
+      of Cisco Talos)
+    * Reject PK and GF fonts without characters in the DVI backend
+      (#2177). (Germán Poo-Caamaño; reported by Benjamin Kincses)
+
 * Evince 48.5
 
     * Fix use-after-free in the bundled SyncTeX parser (#2132).
-      CVE-2026-63729. (Germán Poo-Caamaño)
+      CVE-2026-63729. (Germán Poo-Caamaño; reported by Fatih Çelik)
+    * Fix heap overflow decoding packed glyphs of PK fonts (#2169).
+      CVE-2026-149759. (Germán Poo-Caamaño; reported by David Chen)
+    * Escape field codes in the arguments passed to ev_spawn, which
+      the fix for CVE-2026-46529 missed (#2153). CVE-2026-151237.
+      (Germán Poo-Caamaño)
+
+* Evince 48.2
+
+    * Quote strings in arguments used when calling ev_spawn (#2153).
+      CVE-2026-46529. (Germán Poo-Caamaño; reported by Medeiros)
 
 * Evince 3.24.1
 
