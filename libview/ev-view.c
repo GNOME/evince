@@ -5262,6 +5262,7 @@ link_preview_job_finished_cb (EvJobThumbnailCairo *job,
 	if (ev_job_is_failed (EV_JOB (job))) {
 		gtk_widget_unparent (priv->link_preview.popover);
 		priv->link_preview.popover = NULL;
+		g_clear_handle_id (&priv->link_preview.delay_timeout_id, g_source_remove);
 		g_object_unref (job);
 		priv->link_preview.job = NULL;
 		return;
