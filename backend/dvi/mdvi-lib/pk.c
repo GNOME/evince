@@ -515,7 +515,7 @@ static int pk_load_font(DviParams *unused, DviFont *font)
 				loc = cc;
 			if(cc > hic)
 				hic = cc;
-			if(cc > maxch) {
+			if(cc >= maxch) {
 				font->chars = xresize(font->chars,
 					DviFontChar, cc + 16);
 				for(i = maxch; i < cc + 16; i++)
