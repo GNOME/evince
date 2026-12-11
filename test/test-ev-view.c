@@ -1611,6 +1611,96 @@ out:
 	g_free (uri);
 }
 
+static gboolean
+job_is_running (void)
+{
+	return ev_job_scheduler_get_running_thread_job () != NULL;
+}
+
+/* A print job cancelled while it runs adds an idle to finish the page:
+ * finalizing the operation before the job ends must remove it */
+static void
+test_print_cancel_running_job_then_finalize (void)
+{
+	EvDocument       *document;
+	EvPrintOperation *op;
+	GtkPrintSettings *settings;
+	PrintDialogs      dialogs = { NULL, NULL };
+	gboolean          timed_out = FALSE;
+	guint             timeout_id;
+	gchar            *output, *uri;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	document = load_shapes_or_skip ();
+	if (!document)
+		return;
+
+	op = ev_print_operation_new (document);
+	g_assert_nonnull (op);
+
+	output = g_build_filename (g_get_tmp_dir (), "test-ev-view-print-XXXXXX", NULL);
+	g_close (g_mkstemp (output), NULL);
+	g_unlink (output);
+	uri = g_filename_to_uri (output, NULL, NULL);
+
+	settings = gtk_print_settings_new ();
+	gtk_print_settings_set_printer (settings, "Print to File");
+	gtk_print_settings_set (settings, GTK_PRINT_SETTINGS_OUTPUT_URI, uri);
+	gtk_print_settings_set (settings, GTK_PRINT_SETTINGS_OUTPUT_FILE_FORMAT, "ps");
+	ev_print_operation_set_print_settings (op, settings);
+	g_object_unref (settings);
+
+	ev_print_operation_run (op, NULL);
+
+	find_print_dialogs (&dialogs);
+	g_assert_nonnull (dialogs.print_dialog);
+
+	timeout_id = g_timeout_add_seconds (10, timeout_cb, &timed_out);
+	while (!timed_out &&
+	       gtk_print_unix_dialog_get_selected_printer (GTK_PRINT_UNIX_DIALOG (dialogs.print_dialog)) == NULL)
+		g_main_context_iteration (NULL, TRUE);
+	if (timed_out) {
+		g_test_skip ("No \"Print to File\" printer");
+		gtk_dialog_response (GTK_DIALOG (dialogs.print_dialog), GTK_RESPONSE_CANCEL);
+		goto out;
+	}
+	g_source_remove (timeout_id);
+
+	/* The job of the first page blocks on the document lock */
+	ev_document_doc_mutex_lock ();
+	gtk_dialog_response (GTK_DIALOG (dialogs.print_dialog), GTK_RESPONSE_OK);
+
+	timed_out = FALSE;
+	timeout_id = g_timeout_add_seconds (10, timeout_cb, &timed_out);
+	while (!timed_out && !job_is_running ())
+		g_main_context_iteration (NULL, TRUE);
+	if (!timed_out)
+		g_source_remove (timeout_id);
+	g_assert_false (timed_out);
+
+	ev_print_operation_cancel (op);
+	g_object_unref (op);
+	op = NULL;
+	ev_document_doc_mutex_unlock ();
+
+	timed_out = FALSE;
+	timeout_id = g_timeout_add (500, timeout_cb, &timed_out);
+	while (!timed_out)
+		g_main_context_iteration (NULL, TRUE);
+
+out:
+	if (op != NULL)
+		g_object_unref (op);
+	g_object_unref (document);
+	g_unlink (output);
+	g_free (output);
+	g_free (uri);
+}
+
 static GtkWidget *
 create_view_window (EvDocumentModel *model,
 		    GtkWidget      **view)
@@ -2895,6 +2985,8 @@ main (int argc, char *argv[])
 			      "shapes.dvi", test_print_export_range_past_end);
 	g_test_add_data_func ("/libview/print-operation/export-range-past-end/pdf",
 			      "shapes.pdf", test_print_export_range_past_end);
+	g_test_add_func ("/libview/print-operation/cancel-running-job-then-finalize",
+			 test_print_cancel_running_job_then_finalize);
 	g_test_add_func ("/libview/view/focus-document-changed",
 			 test_view_focus_document_changed);
 	g_test_add_func ("/libview/view/form-field-text-unchanged",
