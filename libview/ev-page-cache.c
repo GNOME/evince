@@ -91,6 +91,8 @@ static void job_page_data_finished_cb (EvJob       *job,
 				       EvPageCache *cache);
 static void job_page_data_cancelled_cb (EvJob       *job,
 					EvPageCacheData *data);
+static void ev_page_cache_schedule_job_if_needed (EvPageCache *cache,
+						  gint         page);
 
 G_DEFINE_TYPE (EvPageCache, ev_page_cache, G_TYPE_OBJECT)
 
@@ -269,6 +271,13 @@ job_page_data_finished_cb (EvJob       *job,
 	EvPageCacheData *data;
 
 	data = &cache->page_list[job_data->page];
+
+	/* The page changed while the job ran, fetch it again */
+	if (data->dirty) {
+		g_clear_object (&data->job);
+		ev_page_cache_schedule_job_if_needed (cache, job_data->page);
+		return;
+	}
 
 	if (job_data->flags & EV_PAGE_DATA_INCLUDE_LINKS)
 		data->link_mapping = g_steal_pointer (&job_data->link_mapping);
