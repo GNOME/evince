@@ -3066,6 +3066,87 @@ test_view_scroll_keys_keep_focus (void)
 	view_fixture_clear (&f);
 }
 
+static gboolean
+node_has_color (GskRenderNode *node,
+		const GdkRGBA *color)
+{
+	guint i, n;
+
+	switch (gsk_render_node_get_node_type (node)) {
+	case GSK_COLOR_NODE:
+		return gdk_rgba_equal (gsk_color_node_get_color (node), color);
+	case GSK_CONTAINER_NODE:
+		n = gsk_container_node_get_n_children (node);
+		for (i = 0; i < n; i++) {
+			if (node_has_color (gsk_container_node_get_child (node, i), color))
+				return TRUE;
+		}
+		return FALSE;
+	case GSK_OPACITY_NODE:
+		return node_has_color (gsk_opacity_node_get_child (node), color);
+	case GSK_TRANSFORM_NODE:
+		return node_has_color (gsk_transform_node_get_child (node), color);
+	case GSK_CLIP_NODE:
+		return node_has_color (gsk_clip_node_get_child (node), color);
+	default:
+		return FALSE;
+	}
+}
+
+/* The previewer's style must apply to its view: like the main window, the
+ * view has the background of the window around the pages, not the theme's
+ * background for views */
+static void
+test_previewer_css (void)
+{
+	GtkCssProvider *provider;
+	GtkStyleContext *context;
+	GtkWidget *window;
+	GtkWidget *view;
+	GdkPaintable *paintable;
+	GtkSnapshot *snapshot;
+	GskRenderNode *node;
+	GdkRGBA window_color;
+	gchar *path;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	path = g_test_build_filename (G_TEST_DIST, "..", "previewer",
+				      "evince-previewer.css", NULL);
+	provider = gtk_css_provider_new ();
+	gtk_css_provider_load_from_path (provider, path);
+
+	view = GTK_WIDGET (ev_view_new ());
+	context = gtk_widget_get_style_context (view);
+	gtk_style_context_add_provider (context, GTK_STYLE_PROVIDER (provider),
+					GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+	g_assert_true (gtk_style_context_lookup_color (context, "theme_bg_color",
+						       &window_color));
+
+	window = gtk_window_new ();
+	gtk_window_set_default_size (GTK_WINDOW (window), 200, 200);
+	gtk_window_set_child (GTK_WINDOW (window), view);
+	gtk_window_present (GTK_WINDOW (window));
+	process_events ();
+
+	paintable = gtk_widget_paintable_new (view);
+	snapshot = gtk_snapshot_new ();
+	gdk_paintable_snapshot (paintable, snapshot, 200, 200);
+	node = gtk_snapshot_free_to_node (snapshot);
+	g_assert_nonnull (node);
+	g_assert_true (node_has_color (node, &window_color));
+
+	gsk_render_node_unref (node);
+	g_object_unref (paintable);
+	gtk_window_destroy (GTK_WINDOW (window));
+	process_events ();
+	g_object_unref (provider);
+	g_free (path);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -3158,6 +3239,7 @@ main (int argc, char *argv[])
 			 test_view_scroll_keys_keep_focus);
 	g_test_add_func ("/libview/view/annotation-popup-data-after-draw",
 			 test_view_annotation_popup_data_after_draw);
+	g_test_add_func ("/libview/view/previewer-css", test_previewer_css);
 
 	result = g_test_run ();
 
