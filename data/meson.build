@@ -62,11 +62,10 @@ install_data(
   gschema_file,
   install_dir: join_paths(ev_datadir, 'glib-2.0', 'schemas'),
 )
-if ev_debug
-  gnome.compile_schemas(
-    depend_files: gschema_file,
-  )
-endif
+# Compiled in every build type: the tests of the shell read it
+gnome.compile_schemas(
+  depend_files: gschema_file,
+)
 
 # man file
 man_pages = ['evince.1', 'evince-previewer.1', 'evince-thumbnailer.1']

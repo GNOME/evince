@@ -14,6 +14,7 @@ test_env.set('GTK_A11Y', 'none')
 test_env.set('GDK_DEBUG', 'no-portals')
 test_env.set('GIO_USE_VFS', 'local')
 test_env.set('GSETTINGS_BACKEND', 'memory')
+test_env.set('GSETTINGS_SCHEMA_DIR', meson.project_build_root() / 'data')
 
 test_backend_cflags = []
 foreach backend: ['comics', 'djvu', 'dvi', 'pdf', 'ps', 'tiff', 'xps']
@@ -155,6 +156,25 @@ test(
   args: ['--tap'],
   suite: 'libmisc',
 )
+
+if enable_viewer and enable_pdf
+  test_ev_window_close = executable(
+    'test-ev-window-close',
+    sources: evince_sources + files('test-ev-window-close.c'),
+    include_directories: [top_inc, include_directories('../shell')],
+    dependencies: [libevtest_dep, evince_deps],
+    c_args: evince_cflags,
+  )
+
+  test(
+    'test-ev-window-close',
+    test_ev_window_close,
+    env: test_env,
+    protocol: 'tap',
+    args: ['--tap'],
+    suite: 'shell',
+  )
+endif
 
 if enable_thumbnailer
   thumbnailer_env = test_env
