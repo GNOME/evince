@@ -70,6 +70,21 @@ or
 G_MESSAGES_DEBUG=all evince document.pdf
 ```
 
+### Run the tests under AddressSanitizer
+
+Some libraries used by Evince leak memory, and LeakSanitizer reports
+those leaks as failures of the tests. `test/lsan.supp` suppresses
+them; it does not suppress leaks in Evince itself.
+
+```
+meson setup -Db_sanitize=address,undefined _build
+ninja -C _build
+meson test -C _build --setup=asan --print-errorlogs
+```
+
+The `asan` setup uses the suppressions, and makes the sanitizers record
+the full stack of each leak, so that the suppressions match.
+
 
 ## Code Style
 

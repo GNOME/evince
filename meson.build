@@ -504,6 +504,17 @@ endif
 
 subdir('test')
 
+# For builds with -Db_sanitize=address,undefined. The full stacks let
+# the suppressions match; UBSan reports do not stop the tests
+add_test_setup(
+  'asan',
+  env: {
+    'ASAN_OPTIONS': 'fast_unwind_on_malloc=0',
+    'LSAN_OPTIONS': 'suppressions=' + source_root / 'test' / 'lsan.supp',
+    'UBSAN_OPTIONS': 'print_stacktrace=1',
+  },
+)
+
 subdir('data')
 subdir('test/a11y')
 

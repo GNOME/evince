@@ -1,0 +1,32 @@
+# LeakSanitizer suppressions for leaks in libraries used by Evince.
+# Leaks in Evince itself do not belong here: fix them instead.
+#
+# LSAN_OPTIONS=suppressions=$srcdir/test/lsan.supp
+
+# fontconfig: its configuration and font caches, kept until exit
+leak:libfontconfig.so
+
+# libpaper: the paper list that Ghostscript loads (PostScript backend)
+leak:paperinit
+
+# GTK 3: the print dialog's printer option widgets
+leak:gtk_printer_option_widget_set_source
+
+# GTK 3: a GScanner token string, parsing the key bindings of a CSS
+# provider
+leak:gtk_binding_entry_add_signal_from_string
+
+# GTK 3: the string value of a setting reset by libhandy's style manager
+leak:gtk_settings_reset_property
+
+# GTK 3: a realized popover leaks its entry in the toplevel's registered
+# windows (issue not filed yet: _gtk_window_remove_popover unrealizes it
+# in gtk_widget_unparent, so popover_unrealize never runs)
+leak:gtk_popover_set_relative_to
+
+# GDK 3 (X11): the native window implementation made for the video
+# widget's window
+leak:gdk_window_ensure_native
+
+# GStreamer GL: caps features built while negotiating caps
+leak:gst_gl_upload_transform_caps
