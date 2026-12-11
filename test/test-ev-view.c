@@ -2917,6 +2917,99 @@ test_view_link_preview_hover (void)
 #endif
 }
 
+/* Issues #2133, #2170 and #2163: the arrow keys scroll the view, and keep
+ * the focus in it. The "scroll" key bindings must report that they handled
+ * the key, or the window moves the focus with it */
+static gboolean
+activate_scroll_binding (GtkWidget      *view,
+			 GtkScrollType   scroll,
+			 GtkOrientation  orientation)
+{
+	GtkShortcutAction *action = gtk_signal_action_new ("scroll");
+	GVariant *args = g_variant_ref_sink (g_variant_new ("(ii)", scroll, orientation));
+	gboolean handled;
+
+	handled = gtk_shortcut_action_activate (action, 0, view, args);
+	g_variant_unref (args);
+	g_object_unref (action);
+
+	return handled;
+}
+
+static void
+test_view_scroll_keys_keep_focus (void)
+{
+	ViewFixture f;
+	GtkAdjustment *vadjustment;
+	GtkWidget *box, *entry, *scrolled;
+	gint i;
+
+	if (!view_fixture_init (&f, "4-page.pdf"))
+		return;
+
+	/* Another focusable widget above the view, as the zoom entry */
+	scrolled = gtk_widget_get_parent (f.view);
+	g_object_ref (scrolled);
+	gtk_window_set_child (GTK_WINDOW (f.window), NULL);
+	box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
+	entry = gtk_entry_new ();
+	gtk_box_append (GTK_BOX (box), entry);
+	gtk_widget_set_vexpand (scrolled, TRUE);
+	gtk_box_append (GTK_BOX (box), scrolled);
+	g_object_unref (scrolled);
+	gtk_window_set_child (GTK_WINDOW (f.window), box);
+
+	ev_document_model_set_sizing_mode (f.model, EV_SIZING_FREE);
+	ev_document_model_set_scale (f.model, 2.0);
+	vadjustment = gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (f.view));
+	wait_for_adjustment_settled (vadjustment);
+
+	g_assert_true (gtk_widget_grab_focus (f.view));
+	g_assert_true (gtk_window_get_focus (GTK_WINDOW (f.window)) == f.view);
+
+#ifdef EV_TEST_HAVE_XTEST
+	/* Real key presses on X11 */
+	if (xtest_available (f.view)) {
+		Display *xdisplay = gdk_x11_display_get_xdisplay (gtk_widget_get_display (f.view));
+		KeySym keys[] = { XK_Down, XK_Down, XK_Down, XK_Up, XK_Up, XK_Up, XK_Up };
+
+		xtest_warp (f.view, 100, 100);
+		process_events ();
+		for (i = 0; i < (gint) G_N_ELEMENTS (keys); i++) {
+			KeyCode code = XKeysymToKeycode (xdisplay, keys[i]);
+
+			XTestFakeKeyEvent (xdisplay, code, True, CurrentTime);
+			XTestFakeKeyEvent (xdisplay, code, False, CurrentTime);
+			XSync (xdisplay, False);
+			run_main_loop_for (100);
+			g_assert_true (gtk_window_get_focus (GTK_WINDOW (f.window)) == f.view);
+			if (keys[i] == XK_Down)
+				g_assert_cmpfloat (gtk_adjustment_get_value (vadjustment), >, 0);
+		}
+	}
+#endif
+	/* What GTK does with the key bindings, on any display */
+	for (i = 0; i < 3; i++) {
+		g_assert_true (activate_scroll_binding (f.view, GTK_SCROLL_STEP_FORWARD,
+							GTK_ORIENTATION_VERTICAL));
+		process_events ();
+	}
+	g_assert_cmpfloat (gtk_adjustment_get_value (vadjustment), >, 0);
+	for (i = 0; i < 4; i++) {
+		g_assert_true (activate_scroll_binding (f.view, GTK_SCROLL_STEP_BACKWARD,
+							GTK_ORIENTATION_VERTICAL));
+		process_events ();
+	}
+	g_assert_true (activate_scroll_binding (f.view, GTK_SCROLL_PAGE_FORWARD,
+						GTK_ORIENTATION_VERTICAL));
+	g_assert_true (activate_scroll_binding (f.view, GTK_SCROLL_PAGE_BACKWARD,
+						GTK_ORIENTATION_VERTICAL));
+
+	g_assert_true (gtk_window_get_focus (GTK_WINDOW (f.window)) == f.view);
+
+	view_fixture_clear (&f);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -3005,6 +3098,8 @@ main (int argc, char *argv[])
 			 test_view_annotation_popup_visible);
 	g_test_add_func ("/libview/view/annotation-popup-document-changed",
 			 test_view_annotation_popup_document_changed);
+	g_test_add_func ("/libview/view/scroll-keys-keep-focus",
+			 test_view_scroll_keys_keep_focus);
 
 	result = g_test_run ();
 
