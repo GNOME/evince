@@ -19,6 +19,11 @@
 
 #include "ev-test-utils.h"
 
+#if defined (__GLIBC__) && __GLIBC_PREREQ (2, 33)
+#include <malloc.h>
+#define HAVE_MALLINFO2 1
+#endif
+
 #define RED   0xff0000
 #define GREEN 0x00ff00
 #define BLUE  0x0000ff
@@ -414,6 +419,45 @@ add_backend_test (const BackendTest *test,
 	g_test_add_data_func (path, test, func);
 }
 
+#define DJVU_RENDERS 500
+
+/* Each render must release its page: the document kept them until closed */
+static void
+test_djvu_render_releases_page (void)
+{
+#ifdef HAVE_MALLINFO2
+	const BackendTest *test = &backend_tests[2];
+	EvDocument *document;
+	gsize before, after;
+	gint i;
+
+	g_assert_cmpstr (test->backend, ==, "djvu");
+	if (skip_if_not_built (test))
+		return;
+
+	document = ev_test_load_document_or_fail (test->filename);
+	cairo_surface_destroy (ev_test_render_page (document, 0, 0, 0.5));
+
+	before = mallinfo2 ().uordblks;
+	if (before == 0) {
+		/* Sanitizers replace the allocator */
+		g_test_skip ("mallinfo2() does not report the heap");
+		g_object_unref (document);
+		return;
+	}
+	for (i = 0; i < DJVU_RENDERS; i++)
+		cairo_surface_destroy (ev_test_render_page (document, 0, 0, 0.5));
+	after = mallinfo2 ().uordblks;
+
+	/* About 1200 bytes a render when pages were kept */
+	g_assert_cmpuint (after, <, before + DJVU_RENDERS * 100);
+
+	g_object_unref (document);
+#else
+	g_test_skip ("mallinfo2() not available");
+#endif
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -441,6 +485,8 @@ main (int argc, char *argv[])
 
 	g_test_add_func ("/libdocument/dvi/color-specials", test_dvi_color_specials);
 	g_test_add_func ("/libdocument/dvi/color-range", test_dvi_color_range);
+	g_test_add_func ("/libdocument/djvu/render-releases-page",
+			 test_djvu_render_releases_page);
 	g_test_add_func ("/libdocument/comics/not-an-archive", test_comics_not_an_archive);
 
 	result = g_test_run ();
