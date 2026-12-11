@@ -72,6 +72,34 @@ test_window_close_while_loading (gconstpointer data)
 	g_test_assert_expected_messages ();
 }
 
+static void
+test_window_close_destroys_help_overlay (void)
+{
+	EvWindow  *window;
+	GtkWidget *overlay;
+	GtkWidget *content;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	window = ev_window_new ();
+	overlay = GTK_WIDGET (gtk_application_window_get_help_overlay (GTK_APPLICATION_WINDOW (window)));
+	g_assert_nonnull (overlay);
+	content = gtk_window_get_child (GTK_WINDOW (overlay));
+	g_assert_nonnull (content);
+
+	g_object_add_weak_pointer (G_OBJECT (overlay), (gpointer *) &overlay);
+	g_object_add_weak_pointer (G_OBJECT (content), (gpointer *) &content);
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	run_main_loop (500);
+
+	g_assert_null (overlay);
+	g_assert_null (content);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -100,6 +128,8 @@ main (int argc, char *argv[])
 	g_test_add_data_func ("/shell/window/close-while-loading-remote",
 			      "resource:///org/gnome/evince/style.css",
 			      test_window_close_while_loading);
+	g_test_add_func ("/shell/window/close-destroys-help-overlay",
+			 test_window_close_destroys_help_overlay);
 
 	result = g_test_run ();
 
