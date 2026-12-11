@@ -4537,7 +4537,7 @@ ev_view_size_allocate (GtkWidget      *widget,
 	EvView *view = EV_VIEW (widget);
 	EvViewPrivate *priv = GET_PRIVATE (view);
 
-	if (!priv->document || ev_view_is_loading (view))
+	if (!priv->document)
 		return;
 
 	if (priv->sizing_mode == EV_SIZING_FIT_WIDTH ||
