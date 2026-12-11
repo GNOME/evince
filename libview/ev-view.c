@@ -8439,6 +8439,19 @@ ev_view_new (void)
 	return g_object_new (EV_TYPE_VIEW, NULL);
 }
 
+/* The windows of the notes are created when drawing the page, which may
+ * happen before its annotations are loaded */
+static void
+page_cached_cb (EvPageCache *page_cache,
+		gint         page,
+		EvView      *view)
+{
+	EvViewPrivate *priv = GET_PRIVATE (view);
+
+	if (page >= priv->start_page && page <= priv->end_page)
+		gtk_widget_queue_draw (GTK_WIDGET (view));
+}
+
 static void
 setup_caches (EvView *view)
 {
@@ -8454,6 +8467,8 @@ setup_caches (EvView *view)
 				 EV_PAGE_DATA_INCLUDE_TEXT_ATTRS |
 		                 EV_PAGE_DATA_INCLUDE_TEXT_LOG_ATTRS);
 
+	g_signal_connect_object (priv->page_cache, "page-cached",
+				 G_CALLBACK (page_cached_cb), view, 0);
 	g_signal_connect (priv->pixbuf_cache, "job-finished", G_CALLBACK (job_finished_cb), view);
 }
 
