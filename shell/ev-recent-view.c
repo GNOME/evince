@@ -634,6 +634,7 @@ ev_recent_view_refresh (EvRecentView *ev_recent_view)
 
                 ev_recent_view_get_document_info (ev_recent_view, uri, recent_item);
 		g_list_store_append (priv->model, recent_item);
+		g_object_unref (recent_item);
 
                 if (++n_items == MAX_RECENT_VIEW_ITEMS)
                         break;
