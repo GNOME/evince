@@ -1979,6 +1979,163 @@ test_view_link_preview_destroyed (void)
 	g_object_unref (document);
 }
 
+/* A document of two pages, with a link on the first page to the second
+ * one, which cannot be rendered */
+typedef struct {
+	EvDocument parent;
+} TestNoRenderDocument;
+
+typedef struct {
+	EvDocumentClass parent_class;
+} TestNoRenderDocumentClass;
+
+GType test_no_render_document_get_type (void);
+
+static void test_no_render_document_links_init (EvDocumentLinksInterface *iface);
+
+G_DEFINE_TYPE_WITH_CODE (TestNoRenderDocument, test_no_render_document, EV_TYPE_DOCUMENT,
+			 G_IMPLEMENT_INTERFACE (EV_TYPE_DOCUMENT_LINKS,
+						test_no_render_document_links_init))
+
+#define NO_RENDER_PAGE_WIDTH  200
+#define NO_RENDER_PAGE_HEIGHT 300
+
+static gboolean
+test_no_render_load_stream (EvDocument          *document,
+			    GInputStream        *stream,
+			    EvDocumentLoadFlags  flags,
+			    GCancellable        *cancellable,
+			    GError             **error)
+{
+	return TRUE;
+}
+
+static gint
+test_no_render_get_n_pages (EvDocument *document)
+{
+	return 2;
+}
+
+static void
+test_no_render_get_page_size (EvDocument *document,
+			      EvPage     *page,
+			      double     *width,
+			      double     *height)
+{
+	*width = NO_RENDER_PAGE_WIDTH;
+	*height = NO_RENDER_PAGE_HEIGHT;
+}
+
+static cairo_surface_t *
+test_no_render_render (EvDocument      *document,
+		       EvRenderContext *rc)
+{
+	cairo_surface_t *surface;
+	cairo_t *cr;
+	gint width, height;
+
+	if (rc->page->index != 0)
+		return NULL;
+
+	ev_render_context_compute_transformed_size (rc,
+						    NO_RENDER_PAGE_WIDTH,
+						    NO_RENDER_PAGE_HEIGHT,
+						    &width, &height);
+	surface = cairo_image_surface_create (CAIRO_FORMAT_ARGB32, width, height);
+	cr = cairo_create (surface);
+	cairo_set_source_rgb (cr, 1., 1., 1.);
+	cairo_paint (cr);
+	cairo_destroy (cr);
+
+	return surface;
+}
+
+static void
+test_no_render_document_init (TestNoRenderDocument *self)
+{
+}
+
+static void
+test_no_render_document_class_init (TestNoRenderDocumentClass *klass)
+{
+	EvDocumentClass *document_class = EV_DOCUMENT_CLASS (klass);
+
+	document_class->load_stream = test_no_render_load_stream;
+	document_class->get_n_pages = test_no_render_get_n_pages;
+	document_class->get_page_size = test_no_render_get_page_size;
+	document_class->render = test_no_render_render;
+}
+
+static EvMappingList *
+test_no_render_get_links (EvDocumentLinks *links,
+			  EvPage          *page)
+{
+	g_autoptr(EvLinkDest) dest = NULL;
+	g_autoptr(EvLinkAction) action = NULL;
+	EvMapping *mapping;
+
+	if (page->index != 0)
+		return ev_mapping_list_new (page->index, NULL, g_object_unref);
+
+	dest = ev_link_dest_new_page (1);
+	action = ev_link_action_new_dest (dest);
+	mapping = g_new (EvMapping, 1);
+	mapping->area.x1 = 10;
+	mapping->area.y1 = 10;
+	mapping->area.x2 = 100;
+	mapping->area.y2 = 50;
+	mapping->data = ev_link_new ("To page 2", action);
+
+	return ev_mapping_list_new (0, g_list_prepend (NULL, mapping), g_object_unref);
+}
+
+static void
+test_no_render_document_links_init (EvDocumentLinksInterface *iface)
+{
+	iface->get_links = test_no_render_get_links;
+}
+
+/* When the thumbnail of the link preview failed, the popover was removed
+ * but not the delay to show it, which then showed a NULL popover */
+static void
+test_view_link_preview_failed_thumbnail (void)
+{
+	g_autoptr(GInputStream) stream = NULL;
+	EvDocument      *document;
+	EvDocumentModel *model;
+	GtkWidget       *window;
+	GtkWidget       *view;
+	GdkRectangle     page_area;
+	GtkBorder        border;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	document = g_object_new (test_no_render_document_get_type (), NULL);
+	stream = g_memory_input_stream_new ();
+	g_assert_true (ev_document_load_stream (document, stream,
+						EV_DOCUMENT_LOAD_FLAG_NONE,
+						NULL, NULL));
+
+	model = ev_document_model_new_with_document (document);
+	ev_document_model_set_sizing_mode (model, EV_SIZING_FREE);
+	ev_document_model_set_scale (model, 1.0);
+	window = create_view_window (model, &view);
+	g_assert_true (wait_for_page_data (view));
+	g_assert_true (ev_view_get_page_extents (EV_VIEW (view), 0, &page_area, &border));
+
+	motion_at (view, page_area.x + border.left + 50, page_area.y + border.top + 30);
+	run_main_loop_for (1000);
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	run_main_loop_for (100);
+
+	g_object_unref (model);
+	g_object_unref (document);
+}
+
 /* Resizing after a zoom takes several frames, slower under ASan: wait
  * until the adjustment does not change for a while */
 static void
@@ -2748,6 +2905,8 @@ main (int argc, char *argv[])
 			 test_view_link_preview_invalid_dest);
 	g_test_add_func ("/libview/view/link-preview-destroyed",
 			 test_view_link_preview_destroyed);
+	g_test_add_func ("/libview/view/link-preview-failed-thumbnail",
+			 test_view_link_preview_failed_thumbnail);
 	g_test_add_func ("/libview/view/link-preview-hover",
 			 test_view_link_preview_hover);
 	g_test_add_func ("/libview/view/annotation-popup-visible",
