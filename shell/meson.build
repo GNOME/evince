@@ -31,7 +31,6 @@ evince_sources = files(
   'ev-sidebar-page.c',
   'ev-sidebar-thumbnails.c',
   'ev-zoom-action.c',
-  'main.c',
 )
 
 evince_sources += gnome.compile_resources(
@@ -91,7 +90,7 @@ endif
 
 evince = executable(
   'evince',
-  sources: evince_sources,
+  sources: evince_sources + files('main.c'),
   include_directories: top_inc,
   dependencies: evince_deps,
   c_args: evince_cflags,
