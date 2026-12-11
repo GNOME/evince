@@ -612,11 +612,13 @@ test_vf_long_char_huge (void)
 
 #define GF_CHAR 65
 
-/* A GF font with one blank 1x1 character, whose glyph holds a special of
- * `length' bytes, of which only `data' is in the file */
+/* A GF font with one blank character. Its bounding box is `box' (min_m,
+ * max_m, min_n, max_n), or 1x1 if NULL. If `data' is not NULL, the glyph
+ * holds a special of `length' bytes, of which only `data' is in the file */
 static GByteArray *
-build_gf (guint32      length,
-	  const gchar *data)
+build_gf (const gint32 *box,
+	  guint32       length,
+	  const gchar  *data)
 {
 	GByteArray *a = g_byte_array_new ();
 	guint32 boc, post;
@@ -627,15 +629,25 @@ build_gf (guint32      length,
 	put (a, 0, 1);			/* no comment */
 
 	boc = a->len;
-	put (a, 68, 1);			/* boc1 */
-	put (a, GF_CHAR, 1);
-	put (a, 0, 1);			/* max_m - min_m */
-	put (a, 0, 1);			/* max_m */
-	put (a, 0, 1);			/* max_n - min_n */
-	put (a, 0, 1);			/* max_n */
-	put (a, 242, 1);		/* xxx4 */
-	put (a, length, 4);
-	g_byte_array_append (a, (const guint8 *) data, strlen (data));
+	if (box != NULL) {
+		put (a, 67, 1);		/* boc */
+		put (a, GF_CHAR, 4);
+		put (a, 0xffffffff, 4);	/* no previous character */
+		for (i = 0; i < 4; i++)
+			put (a, box[i], 4);
+	} else {
+		put (a, 68, 1);		/* boc1 */
+		put (a, GF_CHAR, 1);
+		put (a, 0, 1);		/* max_m - min_m */
+		put (a, 0, 1);		/* max_m */
+		put (a, 0, 1);		/* max_n - min_n */
+		put (a, 0, 1);		/* max_n */
+	}
+	if (data != NULL) {
+		put (a, 242, 1);	/* xxx4 */
+		put (a, length, 4);
+		g_byte_array_append (a, (const guint8 *) data, strlen (data));
+	}
 	put (a, 69, 1);			/* eoc */
 
 	post = a->len;
@@ -688,7 +700,7 @@ load_gf_glyph (GByteArray *a)
 static void
 test_gf_special (void)
 {
-	GByteArray *a = build_gf (5, "hello");
+	GByteArray *a = build_gf (NULL, 5, "hello");
 
 	g_assert_cmpint (load_gf_glyph (a), ==, 0);
 	g_byte_array_unref (a);
@@ -697,11 +709,78 @@ test_gf_special (void)
 static void
 test_gf_special_huge (void)
 {
-	GByteArray *a = build_gf (0x7ffffffe, "hello");
+	GByteArray *a = build_gf (NULL, 0x7ffffffe, "hello");
 
 	limit_address_space (512 * 1024 * 1024);
 	g_assert_cmpint (load_gf_glyph (a), ==, -1);
 	g_byte_array_unref (a);
+}
+
+static void
+test_gf_box (void)
+{
+	static const gint32 boxes[][4] = {
+		{ -1, 2, -3, 4 },
+		{ 1, 0, 1, 0 },		/* empty */
+		{ 0, 16382, 0, 0 },
+		{ 0, 0, -16382, 0 },
+		{ G_MAXINT16, G_MAXINT16, -G_MAXINT16, -G_MAXINT16 },
+		{ -G_MAXINT16, -G_MAXINT16, G_MAXINT16, G_MAXINT16 },
+	};
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (boxes); i++) {
+		GByteArray *a = build_gf (boxes[i], 0, NULL);
+
+		g_assert_cmpint (load_gf_glyph (a), ==, 0);
+		g_byte_array_unref (a);
+	}
+}
+
+/* The size of a glyph comes from its bounding box, whatever the size of
+ * the file; a huge one made mdvi-lib abort */
+static void
+test_gf_box_huge (void)
+{
+	static const gint32 boxes[][4] = {
+		{ 0, 0, 0, 0x7ffffffe },
+		{ 0, 0x7fff, 0, 0x7fff },
+		{ 0, 16383, 0, 0 },
+		{ 0, 0, -16383, 0 },
+		{ 0, 0, 1, -1 },
+		{ G_MININT32, G_MAXINT32, 0, 0 },
+		{ 0, 0, -2, G_MAXINT32 },
+	};
+	guint i;
+
+	limit_address_space (512 * 1024 * 1024);
+	for (i = 0; i < G_N_ELEMENTS (boxes); i++) {
+		GByteArray *a = build_gf (boxes[i], 0, NULL);
+
+		g_assert_cmpint (load_gf_glyph (a), ==, -1);
+		g_byte_array_unref (a);
+	}
+}
+
+/* A small box far from the reference point; negating its min_m
+ * overflowed int */
+static void
+test_gf_box_offset (void)
+{
+	static const gint32 boxes[][4] = {
+		{ G_MININT32, G_MININT32, 0, 0 },
+		{ 0, 0, G_MAXINT32, G_MAXINT32 },
+		{ G_MININT16, G_MININT16, 0, 0 },
+		{ 0, 0, G_MAXINT16 + 1, G_MAXINT16 + 1 },
+	};
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (boxes); i++) {
+		GByteArray *a = build_gf (boxes[i], 0, NULL);
+
+		g_assert_cmpint (load_gf_glyph (a), ==, -1);
+		g_byte_array_unref (a);
+	}
 }
 
 static void
@@ -717,27 +796,197 @@ test_pk_truncated_preamble (void)
 	g_byte_array_unref (a);
 }
 
+#define PK_CHAR 65
+
+/* Appends a packed number n with dyn_f 13 */
+static void
+put_pk_packed_num (GByteArray *a,
+		   guint64     n)
+{
+	guint8 nybbles[2 * 16];
+	guint64 value = n + 2;
+	int digits = 0, count = 0, i;
+
+	if (n <= 13) {
+		put (a, n << 4, 1);
+		return;
+	}
+
+	/* digits - 1 zeros, then value in digits nybbles */
+	for (i = 0; (value >> (4 * i)) != 0; i++)
+		digits++;
+	for (i = 1; i < digits; i++)
+		nybbles[count++] = 0;
+	for (i = digits - 1; i >= 0; i--)
+		nybbles[count++] = (value >> (4 * i)) & 0xf;
+	for (i = 0; i < count; i += 2)
+		put (a, (nybbles[i] << 4) | (i + 1 < count ? nybbles[i + 1] : 0), 1);
+}
+
+/* Appends a w x h character in the long form, whose packed raster is a
+ * single black run of w * h pixels */
+static void
+put_pk_long_char (GByteArray *a,
+		  guint32     code,
+		  guint32     w,
+		  guint32     h)
+{
+	GByteArray *raster = g_byte_array_new ();
+
+	put_pk_packed_num (raster, (guint64) w * h);
+	put (a, (13 << 4) | 8 | 7, 1);	/* dyn_f 13, black, long form */
+	put (a, 7 * 4 + raster->len, 4);	/* packet length */
+	put (a, code, 4);
+	put (a, 0x100000, 4);		/* TFM width */
+	put (a, w << 16, 4);		/* dx */
+	put (a, 0, 4);			/* dy */
+	put (a, w, 4);
+	put (a, h, 4);
+	put (a, 0, 4);			/* x offset */
+	put (a, h, 4);			/* y offset */
+	g_byte_array_append (a, raster->data, raster->len);
+	g_byte_array_unref (raster);
+}
+
+/* A PK font with three characters in the long form: PK_CHAR is w x h,
+ * the ones around it are 2 x 2 */
+static GByteArray *
+build_pk_long (guint32 w,
+	       guint32 h)
+{
+	GByteArray *a = g_byte_array_new ();
+
+	put (a, 247, 1);		/* pre */
+	put (a, 89, 1);			/* PK id */
+	put (a, 0, 1);			/* no comment */
+	put (a, 10 << 20, 4);		/* design size */
+	put (a, 0, 4);			/* checksum */
+	put (a, 0x10000, 4);		/* hppp */
+	put (a, 0x10000, 4);		/* vppp */
+
+	put_pk_long_char (a, PK_CHAR - 1, 2, 2);
+	put_pk_long_char (a, PK_CHAR, w, h);
+	put_pk_long_char (a, PK_CHAR + 1, 2, 2);
+
+	put (a, 245, 1);		/* post */
+
+	return a;
+}
+
+static void
+load_pk_long (GByteArray *a,
+	      DviParams  *params,
+	      DviFont    *font)
+{
+	open_font (a, params, font);
+	g_assert_cmpint (pk_font_info.load (params, font), ==, 0);
+	g_assert_cmpint (font->loc, ==, PK_CHAR - 1);
+	g_assert_cmpint (font->hic, ==, PK_CHAR + 1);
+}
+
+static void
+free_pk_long (DviFont *font)
+{
+	int i;
+
+	for (i = 0; i < FONT_GLYPH_COUNT (font); i++) {
+		if (font->chars[i].glyph.data)
+			bitmap_destroy (font->chars[i].glyph.data);
+	}
+	mdvi_free (font->chars);
+	fclose (font->in);
+}
+
+static void
+test_pk_long_char (void)
+{
+	static const guint32 sizes[][2] = {
+		{ 2, 2 },
+		{ 16383, 1 },
+		{ 1, 16383 },
+	};
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (sizes); i++) {
+		GByteArray *a = build_pk_long (sizes[i][0], sizes[i][1]);
+		DviParams params;
+		DviFont font;
+		DviFont *f = &font;
+		int code;
+
+		load_pk_long (a, &params, &font);
+		for (code = PK_CHAR - 1; code <= PK_CHAR + 1; code++)
+			g_assert_cmpint (pk_font_info.getglyph (&params, &font, code), ==, 0);
+		g_assert_cmpint (FONTCHAR (f, PK_CHAR)->width, ==, sizes[i][0]);
+		g_assert_cmpint (FONTCHAR (f, PK_CHAR)->height, ==, sizes[i][1]);
+		free_pk_long (&font);
+		g_byte_array_unref (a);
+	}
+}
+
+/* The size of a glyph comes from its header, whatever the size of the
+ * file; a huge one made mdvi-lib abort. Such a character is left out
+ * and the others still load */
+static void
+test_pk_long_char_huge (void)
+{
+	static const guint32 sizes[][2] = {
+		{ 1, 0xffffffff },
+		{ 0x8000, 1 },
+		{ 0x10001, 1 },
+		{ 16384, 1 },
+		{ 1, 16384 },
+	};
+	guint i;
+
+	limit_address_space (512 * 1024 * 1024);
+	for (i = 0; i < G_N_ELEMENTS (sizes); i++) {
+		GByteArray *a = build_pk_long (sizes[i][0], sizes[i][1]);
+		DviParams params;
+		DviFont font;
+		DviFont *f = &font;
+
+		load_pk_long (a, &params, &font);
+		g_assert_false (glyph_present (FONTCHAR (f, PK_CHAR)));
+		g_assert_cmpint (FONTCHAR (f, PK_CHAR)->width, ==, 0);
+		g_assert_cmpint (FONTCHAR (f, PK_CHAR)->height, ==, 0);
+		g_assert_cmpint (pk_font_info.getglyph (&params, &font, PK_CHAR), ==, -1);
+		g_assert_cmpint (pk_font_info.getglyph (&params, &font, PK_CHAR - 1), ==, 0);
+		g_assert_cmpint (pk_font_info.getglyph (&params, &font, PK_CHAR + 1), ==, 0);
+		free_pk_long (&font);
+		g_byte_array_unref (a);
+	}
+}
+
+typedef struct {
+	const gchar *path;
+	GTestFunc    func;
+	const gchar *stderr_pattern;
+} TestCase;
+
 static void
 run_in_subprocess (gconstpointer data)
 {
-	const GTestFunc *func = data;
+	const TestCase *test = data;
 
 	if (g_test_subprocess ()) {
-		(*func) ();
+		test->func ();
 		return;
 	}
 
 	g_test_trap_subprocess (NULL, 0, 0);
 	g_test_trap_assert_passed ();
+	if (test->stderr_pattern != NULL)
+		g_test_trap_assert_stderr (test->stderr_pattern);
 }
+
+#define TOO_LARGE(size) \
+	"character 65 is " size " pixels, larger than the limit of 16383 (MDVI_GLYPH_MAX_SIZE)"
 
 int
 main (int argc, char **argv)
 {
-	static const struct {
-		const gchar *path;
-		GTestFunc    func;
-	} tests[] = {
+	static const TestCase tests[] = {
 		{ "/mdvi/tfm/valid", test_tfm_valid },
 		{ "/mdvi/tfm/truncated", test_tfm_truncated },
 		{ "/mdvi/tfm/tables-past-end", test_tfm_tables_past_end },
@@ -758,7 +1007,16 @@ main (int argc, char **argv)
 		{ "/mdvi/vf/long-char-huge", test_vf_long_char_huge },
 		{ "/mdvi/gf/special", test_gf_special },
 		{ "/mdvi/gf/special-huge", test_gf_special_huge },
+		{ "/mdvi/gf/box", test_gf_box },
+		{ "/mdvi/gf/box-huge", test_gf_box_huge,
+		  "*" TOO_LARGE ("32768x32768") "*" TOO_LARGE ("16384x1") "*"
+		  TOO_LARGE ("1x16384") "*" },
+		{ "/mdvi/gf/box-offset", test_gf_box_offset },
 		{ "/mdvi/pk/truncated-preamble", test_pk_truncated_preamble },
+		{ "/mdvi/pk/long-char", test_pk_long_char },
+		{ "/mdvi/pk/long-char-huge", test_pk_long_char_huge,
+		  "*" TOO_LARGE ("1x4294967295") "*" TOO_LARGE ("32768x1") "*"
+		  TOO_LARGE ("16384x1") "*" TOO_LARGE ("1x16384") "*" },
 	};
 	guint i;
 	int result;
@@ -769,7 +1027,7 @@ main (int argc, char **argv)
 	g_assert_nonnull (tmp_dir);
 
 	for (i = 0; i < G_N_ELEMENTS (tests); i++)
-		g_test_add_data_func (tests[i].path, &tests[i].func, run_in_subprocess);
+		g_test_add_data_func (tests[i].path, &tests[i], run_in_subprocess);
 
 	result = g_test_run ();
 
