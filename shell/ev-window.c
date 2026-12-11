@@ -325,7 +325,7 @@ static void	bookmark_activated_cb 		        (EvSidebarBookmarks *sidebar_bookmar
 							 EvWindow         *window);
 static void	scroll_history_cb                       (EvView           *view,
 							 GtkScrollType     scroll,
-							 gboolean          horizontal,
+							 GtkOrientation    orientation,
 							 EvWindow         *window);
 static void	scroll_child_history_cb                 (GtkScrolledWindow *scrolled_window,
 							 GtkScrollType      scroll,
@@ -890,10 +890,10 @@ bookmark_activated_cb (EvSidebarBookmarks *sidebar_bookmarks,
 }
 
 static void
-scroll_history_cb (EvView        *view,
-		   GtkScrollType  scroll,
-		   gboolean       horizontal,
-		   EvWindow      *window)
+scroll_history_cb (EvView         *view,
+		   GtkScrollType   scroll,
+		   GtkOrientation  orientation,
+		   EvWindow       *window)
 {
 	EvWindowPrivate *priv = ev_window_get_instance_private (window);
 	gint old_page = -1;
