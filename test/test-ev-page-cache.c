@@ -23,6 +23,12 @@
 #define TIMEOUT_SECONDS 5
 #define N_LINKS 9
 
+typedef struct {
+	gint page;
+	gint n_finished;
+	gint n_finished_when_cached;
+} FinishedCount;
+
 static void
 page_cached_cb (EvPageCache *cache,
 		gint         page,
@@ -59,6 +65,54 @@ count_cancelled_hook (GSignalInvocationHint *hint,
 		(*(gint *) data)++;
 
 	return TRUE;
+}
+
+static gboolean
+count_finished_hook (GSignalInvocationHint *hint,
+		     guint                  n_params,
+		     const GValue          *params,
+		     gpointer               data)
+{
+	FinishedCount *count = data;
+	GObject *job = g_value_get_object (&params[0]);
+
+	if (EV_IS_JOB_PAGE_DATA (job) && EV_JOB_PAGE_DATA (job)->page == count->page)
+		count->n_finished++;
+
+	return TRUE;
+}
+
+static void
+page_cached_count_cb (EvPageCache   *cache,
+		      gint           page,
+		      FinishedCount *count)
+{
+	if (page == count->page)
+		count->n_finished_when_cached = count->n_finished;
+}
+
+/* Mark a page dirty while its job runs, out of the range. The page must
+ * be cached with the results of a second job, without a range update */
+static void
+check_dirty_page_fetched_again (EvPageCache *cache,
+				gint         page)
+{
+	FinishedCount count = { page, 0, 0 };
+	guint signal_id;
+	gulong hook, id;
+
+	signal_id = g_signal_lookup ("finished", EV_TYPE_JOB);
+	hook = g_signal_add_emission_hook (signal_id, 0, count_finished_hook, &count, NULL);
+	id = g_signal_connect (cache, "page-cached", G_CALLBACK (page_cached_count_cb), &count);
+
+	ev_page_cache_mark_dirty (cache, page, EV_PAGE_DATA_INCLUDE_LINKS);
+
+	g_assert_true (wait_for_page_cached (cache, page));
+	g_assert_cmpint (count.n_finished_when_cached, ==, 2);
+	g_assert_true (ev_page_cache_is_page_cached (cache, page));
+
+	g_signal_handler_disconnect (cache, id);
+	g_signal_remove_emission_hook (signal_id, hook);
 }
 
 /* A range update does not restart the job of a dirty page, but marking
@@ -100,6 +154,38 @@ test_dirty_page (void)
 	g_object_unref (document);
 }
 
+/* A page that leaves the range while its job runs */
+static void
+test_dirty_page_out_of_range (void)
+{
+	EvDocument *document = ev_test_load_document_or_fail ("test-more.pdf");
+	EvPageCache *cache = ev_page_cache_new (document);
+
+	ev_page_cache_set_page_range (cache, 0, 0);
+	ev_page_cache_set_page_range (cache, 1, 1);
+	check_dirty_page_fetched_again (cache, 0);
+	g_assert_cmpuint (ev_mapping_list_length (ev_page_cache_get_link_mapping (cache, 0)), ==, N_LINKS);
+
+	g_object_unref (cache);
+	g_object_unref (document);
+}
+
+/* A page loaded out of the range with ev_page_cache_ensure_page(), as
+ * the accessibility code does */
+static void
+test_dirty_page_ensured (void)
+{
+	EvDocument *document = ev_test_load_document_or_fail ("4-page.pdf");
+	EvPageCache *cache = ev_page_cache_new (document);
+
+	ev_page_cache_set_page_range (cache, 0, 0);
+	ev_page_cache_ensure_page (cache, 3);
+	check_dirty_page_fetched_again (cache, 3);
+
+	g_object_unref (cache);
+	g_object_unref (document);
+}
+
 int
 main (int argc,
       char *argv[])
@@ -112,6 +198,10 @@ main (int argc,
 		g_error ("No document backends found");
 
 	g_test_add_func ("/libview/page-cache/dirty-page", test_dirty_page);
+	g_test_add_func ("/libview/page-cache/dirty-page-out-of-range",
+			 test_dirty_page_out_of_range);
+	g_test_add_func ("/libview/page-cache/dirty-page-ensured",
+			 test_dirty_page_ensured);
 
 	result = g_test_run ();
 
