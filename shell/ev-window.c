@@ -2356,6 +2356,9 @@ ev_window_open_uri (EvWindow       *ev_window,
 	ev_window_clear_load_job (ev_window);
 	ev_window_clear_local_uri (ev_window);
 
+	if (priv->recent_view)
+		ev_recent_view_cancel_pending (priv->recent_view);
+
 	priv->window_mode = mode;
 
 	source_file = g_file_new_for_uri (uri);

@@ -43,6 +43,7 @@ typedef struct {
 	GListStore       *model;
 	GtkRecentManager *recent_manager;
 	gulong            recent_manager_changed_handler_id;
+	GList            *pending;
 
 #ifdef HAVE_LIBGNOME_DESKTOP
 	GnomeDesktopThumbnailFactory *thumbnail_factory;
@@ -77,8 +78,12 @@ typedef struct {
 static void
 get_document_info_async_data_free (GetDocumentInfoAsyncData *data)
 {
+        EvRecentViewPrivate *priv = GET_PRIVATE (data->ev_recent_view);
+
+        priv->pending = g_list_remove (priv->pending, data);
+
         if (data->job) {
-                g_signal_handlers_disconnect_by_data (data->job, data->ev_recent_view);
+                g_signal_handlers_disconnect_by_data (data->job, data);
                 ev_job_cancel (data->job);
                 g_object_unref (data->job);
         }
@@ -92,11 +97,54 @@ get_document_info_async_data_free (GetDocumentInfoAsyncData *data)
         g_slice_free (GetDocumentInfoAsyncData, data);
 }
 
+/* A cancelled job does not emit "finished" */
+static void
+job_cancelled_callback (EvJob                    *job,
+                        GetDocumentInfoAsyncData *data)
+{
+        get_document_info_async_data_free (data);
+}
+
+static void
+push_job (GetDocumentInfoAsyncData *data,
+          GCallback                 finished_callback)
+{
+        g_signal_connect (data->job, "finished", finished_callback, data);
+        g_signal_connect (data->job, "cancelled",
+                          G_CALLBACK (job_cancelled_callback), data);
+        ev_job_scheduler_push_job (data->job, EV_JOB_PRIORITY_HIGH);
+}
+
+/**
+ * ev_recent_view_cancel_pending:
+ * @ev_recent_view: an #EvRecentView
+ *
+ * Cancels the loading of the metadata and thumbnails of the items, which
+ * would otherwise delay the loading of a document.
+ */
+void
+ev_recent_view_cancel_pending (EvRecentView *ev_recent_view)
+{
+        EvRecentViewPrivate *priv = GET_PRIVATE (ev_recent_view);
+        GList               *l, *next;
+
+        for (l = priv->pending; l != NULL; l = next) {
+                GetDocumentInfoAsyncData *data = l->data;
+
+                /* Cancelling the job frees data and its link */
+                next = l->next;
+                g_cancellable_cancel (data->cancellable);
+                if (data->job != NULL)
+                        ev_job_cancel (data->job);
+        }
+}
+
 static void
 ev_recent_view_clear_model (EvRecentView *ev_recent_view)
 {
         EvRecentViewPrivate *priv = GET_PRIVATE (ev_recent_view);
 
+        ev_recent_view_cancel_pending (ev_recent_view);
         g_list_store_remove_all (priv->model);
 }
 
@@ -120,6 +168,14 @@ ev_recent_view_dispose (GObject *obj)
 
 
         G_OBJECT_CLASS (ev_recent_view_parent_class)->dispose (obj);
+}
+
+static void
+ev_recent_view_unroot (GtkWidget *widget)
+{
+        ev_recent_view_cancel_pending (EV_RECENT_VIEW (widget));
+
+        GTK_WIDGET_CLASS (ev_recent_view_parent_class)->unroot (widget);
 }
 
 static gint
@@ -166,6 +222,7 @@ grid_view_item_activated_cb (GtkGridView  *gridview,
 	if (!uri)
 		return;
 
+        ev_recent_view_cancel_pending (ev_recent_view);
         g_signal_emit (ev_recent_view, signals[ITEM_ACTIVATED], 0, uri);
         g_free (uri);
 	g_object_unref (recent_item);
@@ -310,10 +367,7 @@ document_load_job_completed_callback (EvJobLoad                *job_load,
 									 target_width,
 									 target_height);
 
-                g_signal_connect (data->job, "finished",
-                                  G_CALLBACK (thumbnail_job_completed_callback),
-                                  data);
-                ev_job_scheduler_push_job (data->job, EV_JOB_PRIORITY_HIGH);
+                push_job (data, G_CALLBACK (thumbnail_job_completed_callback));
         }
 
         if (data->needs_metadata) {
@@ -348,10 +402,7 @@ static void
 load_document_and_get_document_info (GetDocumentInfoAsyncData *data)
 {
         data->job = EV_JOB (ev_job_load_new (data->uri));
-        g_signal_connect (data->job, "finished",
-                          G_CALLBACK (document_load_job_completed_callback),
-                          data);
-        ev_job_scheduler_push_job (data->job, EV_JOB_PRIORITY_HIGH);
+        push_job (data, G_CALLBACK (document_load_job_completed_callback));
 }
 
 #ifdef HAVE_LIBGNOME_DESKTOP
@@ -553,13 +604,14 @@ document_query_info_cb (GFile                    *file,
         get_document_info (data);
 }
 
-static GetDocumentInfoAsyncData *
+static void
 ev_recent_view_get_document_info (EvRecentView  *ev_recent_view,
                                   const gchar   *uri,
                                   EvThumbnailItem  *item)
 {
         GFile                    *file;
         GetDocumentInfoAsyncData *data;
+        EvRecentViewPrivate      *priv = GET_PRIVATE (ev_recent_view);
 
         data = g_slice_new0 (GetDocumentInfoAsyncData);
         data->ev_recent_view = g_object_ref (ev_recent_view);
@@ -569,6 +621,7 @@ ev_recent_view_get_document_info (EvRecentView  *ev_recent_view,
         data->needs_metadata = TRUE;
         data->needs_thumbnail = TRUE;
 	data->scale = gtk_widget_get_scale_factor (GTK_WIDGET (ev_recent_view));
+        priv->pending = g_list_prepend (priv->pending, data);
 
         file = g_file_new_for_uri (uri);
         g_file_query_info_async (file, "metadata::*", G_FILE_QUERY_INFO_NONE,
@@ -576,8 +629,6 @@ ev_recent_view_get_document_info (EvRecentView  *ev_recent_view,
                                  (GAsyncReadyCallback)document_query_info_cb,
                                  data);
         g_object_unref (file);
-
-        return data;
 }
 
 static void
@@ -591,7 +642,7 @@ ev_recent_view_refresh (EvRecentView *ev_recent_view)
         items = gtk_recent_manager_get_items (priv->recent_manager);
         items = g_list_sort (items, (GCompareFunc) compare_recent_items);
 
-	g_list_store_remove_all (priv->model);
+        ev_recent_view_clear_model (ev_recent_view);
 
         for (l = items; l && l->data; l = g_list_next (l)) {
                 GtkRecentInfo            *info;
@@ -681,6 +732,7 @@ ev_recent_view_class_init (EvRecentViewClass *klass)
 
         g_object_class->constructed = ev_recent_view_constructed;
         g_object_class->dispose = ev_recent_view_dispose;
+        widget_class->unroot = ev_recent_view_unroot;
 
 	g_type_ensure (EV_TYPE_THUMBNAIL_ITEM);
         gtk_widget_class_set_template_from_resource (widget_class, "/org/gnome/evince/ui/recent-view.ui");

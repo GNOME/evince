@@ -33,6 +33,7 @@ struct _EvRecentView
         AdwBin parent;
 };
 
-GtkWidget *ev_recent_view_new      (void);
+GtkWidget *ev_recent_view_new            (void);
+void       ev_recent_view_cancel_pending (EvRecentView *ev_recent_view);
 
 G_END_DECLS
