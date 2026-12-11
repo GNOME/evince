@@ -2790,17 +2790,6 @@ assert_zoom_anchor (GtkAdjustment *adjustment,
 	g_assert_cmpfloat_with_epsilon (gtk_adjustment_get_value (adjustment) + pointer,
 					expected, 2.0);
 }
-
-/* The view skips its allocation while the current page is rendered, and
- * nothing allocates it again when the page is ready */
-static void
-wait_for_zoom_settled (GtkWidget     *view,
-		       GtkAdjustment *adjustment)
-{
-	wait_for_adjustment_settled (adjustment);
-	gtk_widget_queue_resize (view);
-	wait_for_adjustment_settled (adjustment);
-}
 #endif
 
 /* Ctrl+wheel zooms around the pointer, which was read from uninitialized
@@ -2832,7 +2821,7 @@ test_view_ctrl_wheel_zoom_anchor (void)
 	/* Zoomed in enough to scroll in both directions */
 	ev_document_model_set_sizing_mode (f.model, EV_SIZING_FREE);
 	ev_document_model_set_scale (f.model, 6.0);
-	wait_for_zoom_settled (f.view, vadjustment);
+	wait_for_adjustment_settled (vadjustment);
 	gtk_adjustment_set_value (hadjustment, 100);
 	gtk_adjustment_set_value (vadjustment, 200);
 	process_events ();
@@ -2846,7 +2835,7 @@ test_view_ctrl_wheel_zoom_anchor (void)
 
 	xtest_ctrl_wheel (f.view, 100, 150, 4);
 	g_assert_true (wait_for_scale_change (f.model, 6.0));
-	wait_for_zoom_settled (f.view, vadjustment);
+	wait_for_adjustment_settled (vadjustment);
 	assert_zoom_anchor (hadjustment, hvalue, hupper, 100);
 	assert_zoom_anchor (vadjustment, vvalue, vupper, 150);
 
@@ -2938,7 +2927,7 @@ test_view_link_preview_hover (void)
 	vadjustment = gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (f.view));
 	ev_document_model_set_sizing_mode (f.model, EV_SIZING_FREE);
 	ev_document_model_set_scale (f.model, 2.0);
-	wait_for_zoom_settled (f.view, vadjustment);
+	wait_for_adjustment_settled (vadjustment);
 
 	/* The FitH link, to page 2 */
 	xtest_warp_to_page_point (f.view, 140, 90);
@@ -3067,6 +3056,31 @@ test_view_scroll_keys_keep_focus (void)
 						GTK_ORIENTATION_VERTICAL));
 
 	g_assert_true (gtk_window_get_focus (GTK_WINDOW (f.window)) == f.view);
+
+	view_fixture_clear (&f);
+}
+
+static void
+test_view_zoom_while_loading (void)
+{
+	ViewFixture f;
+	GtkAdjustment *vadjustment;
+	gdouble old_upper;
+
+	if (!view_fixture_init (&f, "shapes.pdf"))
+		return;
+
+	vadjustment = gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (f.view));
+	old_upper = gtk_adjustment_get_upper (vadjustment);
+
+	/* Clear rendered textures so the view enters loading before the resize */
+	ev_view_reload (EV_VIEW (f.view));
+	ev_document_model_set_sizing_mode (f.model, EV_SIZING_FREE);
+	ev_document_model_set_scale (f.model, 6.0);
+	wait_for_adjustment_settled (vadjustment);
+
+	g_assert_cmpfloat (gtk_adjustment_get_upper (vadjustment), >, old_upper * 2.0);
+	g_assert_false (ev_view_is_loading (EV_VIEW (f.view)));
 
 	view_fixture_clear (&f);
 }
@@ -3478,6 +3492,8 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/view/ctrl-wheel-zoom", test_view_ctrl_wheel_zoom);
 	g_test_add_func ("/libview/view/ctrl-wheel-zoom-anchor",
 			 test_view_ctrl_wheel_zoom_anchor);
+	g_test_add_func ("/libview/view/zoom-while-loading",
+			 test_view_zoom_while_loading);
 	g_test_add_func ("/libview/view/can-zoom-after-set-model",
 			 test_view_can_zoom_after_set_model);
 	g_test_add_func ("/libview/view/sizing", test_view_sizing);
