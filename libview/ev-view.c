@@ -2032,6 +2032,18 @@ ev_view_link_to_current_view (EvView *view, EvLink **backlink)
 	gint x_offset;
 	gint y_offset;
 
+	/* No page is visible until the view is laid out: there is no
+	 * position to keep, only the page */
+	if (backlink_page < 0) {
+		backlink_dest = ev_link_dest_new_page (ev_document_model_get_page (priv->model));
+		backlink_action = ev_link_action_new_dest (backlink_dest);
+		g_object_unref (backlink_dest);
+
+		*backlink = ev_link_new ("Backlink", backlink_action);
+		g_object_unref (backlink_action);
+		return;
+	}
+
 	ev_view_get_page_extents (view, backlink_page, &backlink_page_area, &border);
 	x_offset = backlink_page_area.x;
 	y_offset = backlink_page_area.y;
