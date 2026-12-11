@@ -8073,8 +8073,8 @@ ev_view_class_init (EvViewClass *class)
 		         G_SIGNAL_RUN_LAST | G_SIGNAL_ACTION,
 		         G_STRUCT_OFFSET (EvViewClass, scroll),
 		         NULL, NULL,
-		         ev_view_marshal_BOOLEAN__ENUM_ENUM,
-		         G_TYPE_BOOLEAN, 2,
+		         ev_view_marshal_VOID__ENUM_ENUM,
+		         G_TYPE_NONE, 2,
 		         GTK_TYPE_SCROLL_TYPE,
 		         GTK_TYPE_ORIENTATION);
 	signals[SIGNAL_HANDLE_LINK] = g_signal_new ("handle-link",
