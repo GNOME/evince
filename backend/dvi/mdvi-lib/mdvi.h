@@ -454,6 +454,13 @@ typedef void (*DviSpecialHandler)
 #define MDVI_GLYPH_UNSET(x)	((x) == NULL)
 /* do we have only a bounding box for this glyph? */
 #define MDVI_GLYPH_ISEMPTY(x)	((x) == MDVI_GLYPH_EMPTY)
+/*
+ * The largest width or height of a glyph, in pixels. Glyphs in real fonts
+ * are under 2000 px per side, and a full page picture at 1200 dpi is about
+ * 10200 px; 16383 bounds one glyph to about 32 MiB at 1 bpp. Raise it if a
+ * real document needs more (up to 0x7fff, as DviFontChar keeps it in Int16).
+ */
+#define MDVI_GLYPH_MAX_SIZE	16383
 
 #define MDVI_ENABLED(d,x)	((d)->params.flags & (x))
 #define MDVI_DISABLED(d,x)	!MDVI_ENABLED((d), (x))
