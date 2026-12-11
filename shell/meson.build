@@ -102,8 +102,9 @@ endif
 test_env = environment()
 test_env.set('EV_BACKENDS_DIR', meson.project_build_root() / 'backend')
 
-foreach name: ['test-ev-sidebar-annotations', 'test-ev-sidebar-layers',
-              'test-ev-sidebar-thumbnails', 'test-ev-zoom-action']
+foreach name: ['test-ev-properties-fonts', 'test-ev-sidebar-annotations',
+              'test-ev-sidebar-layers', 'test-ev-sidebar-thumbnails',
+              'test-ev-zoom-action']
   exe = executable(
     name,
     sources: evince_sources + files(name + '.c'),
