@@ -3027,6 +3027,7 @@ test_view_scroll_keys_keep_focus (void)
 		process_events ();
 		for (i = 0; i < (gint) G_N_ELEMENTS (keys); i++) {
 			KeyCode code = XKeysymToKeycode (xdisplay, keys[i]);
+			gdouble value = gtk_adjustment_get_value (vadjustment);
 
 			XTestFakeKeyEvent (xdisplay, code, True, CurrentTime);
 			XTestFakeKeyEvent (xdisplay, code, False, CurrentTime);
@@ -3034,7 +3035,9 @@ test_view_scroll_keys_keep_focus (void)
 			run_main_loop_for (100);
 			g_assert_true (gtk_window_get_focus (GTK_WINDOW (f.window)) == f.view);
 			if (keys[i] == XK_Down)
-				g_assert_cmpfloat (gtk_adjustment_get_value (vadjustment), >, 0);
+				g_assert_cmpfloat (gtk_adjustment_get_value (vadjustment), >, value);
+			else if (value > 0)
+				g_assert_cmpfloat (gtk_adjustment_get_value (vadjustment), <, value);
 		}
 	}
 #endif
@@ -3050,6 +3053,7 @@ test_view_scroll_keys_keep_focus (void)
 							GTK_ORIENTATION_VERTICAL));
 		process_events ();
 	}
+	g_assert_cmpfloat (gtk_adjustment_get_value (vadjustment), ==, 0);
 	g_assert_true (activate_scroll_binding (f.view, GTK_SCROLL_PAGE_FORWARD,
 						GTK_ORIENTATION_VERTICAL));
 	g_assert_true (activate_scroll_binding (f.view, GTK_SCROLL_PAGE_BACKWARD,
