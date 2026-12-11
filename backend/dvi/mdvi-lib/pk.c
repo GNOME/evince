@@ -544,6 +544,10 @@ static int pk_load_font(DviParams *unused, DviFont *font)
 			goto error;
 		}
 	}
+	if(hic < 0) {
+		mdvi_error(_("(pk) %s: no characters\n"), font->fontname);
+		goto error;
+	}
 
 	/* resize font char data */
 	if(loc > 0 || hic < maxch-1) {

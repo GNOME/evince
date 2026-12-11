@@ -348,6 +348,10 @@ static int gf_load_font(DviParams *unused, DviFont *font)
 
 	if(op != GF_POST_POST)
 		goto badgf;
+	if(hic < 0) {
+		mdvi_error(_("(gf) %s: no characters\n"), font->fontname);
+		goto error;
+	}
 
 	if(loc > 0 || hic < 255) {
 		/* shrink to optimal size */
