@@ -5626,6 +5626,10 @@ link_preview_job_finished_cb (EvJobThumbnail *job,
 	if (ev_job_is_failed (EV_JOB (job))) {
 		gtk_widget_destroy (popover);
 		view->link_preview.popover = NULL;
+		if (view->link_preview.delay_timeout_id) {
+			g_source_remove (view->link_preview.delay_timeout_id);
+			view->link_preview.delay_timeout_id = 0;
+		}
 		g_object_unref (job);
 		view->link_preview.job = NULL;
 
