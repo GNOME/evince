@@ -511,6 +511,57 @@ test_vf_no_chars (void)
 	g_byte_array_unref (a);
 }
 
+static void
+test_gf_no_chars (void)
+{
+	GByteArray *a = g_byte_array_new ();
+	DviFont font;
+	int i;
+
+	put (a, 247, 1);		/* pre */
+	put (a, 131, 1);
+	put (a, 0, 1);
+	put (a, 248, 1);		/* post, at offset 3 */
+	put (a, 0, 4);			/* no eoc */
+	put (a, 10 << 20, 4);
+	put (a, 0, 4);
+	put (a, 0x10000, 4);
+	put (a, 0x10000, 4);
+	for (i = 0; i < 4; i++)
+		put (a, 0, 4);
+	put (a, 249, 1);		/* post_post */
+	put (a, 3, 4);
+	put (a, 131, 1);
+	for (i = 0; i < 4; i++)
+		put (a, 223, 1);
+
+	/* this used to move memory with a negative size */
+	g_assert_cmpint (load_font (&gf_font_info, a, &font), ==, -1);
+	g_assert_null (font.chars);
+	g_byte_array_unref (a);
+}
+
+static void
+test_pk_no_chars (void)
+{
+	GByteArray *a = g_byte_array_new ();
+	DviFont font;
+
+	put (a, 247, 1);		/* pre */
+	put (a, 89, 1);
+	put (a, 0, 1);
+	put (a, 10 << 20, 4);
+	put (a, 0, 4);
+	put (a, 0x10000, 4);
+	put (a, 0x10000, 4);
+	put (a, 245, 1);		/* post */
+
+	/* this used to move memory with a negative size */
+	g_assert_cmpint (load_font (&pk_font_info, a, &font), ==, -1);
+	g_assert_null (font.chars);
+	g_byte_array_unref (a);
+}
+
 /* A VF font whose only character declares `length' bytes of DVI, of
  * which the file holds two */
 static GByteArray *
@@ -701,6 +752,8 @@ main (int argc, char **argv)
 		{ "/mdvi/ofm/bad-sizes", test_ofm_bad_sizes },
 		{ "/mdvi/vf/valid", test_vf_valid },
 		{ "/mdvi/vf/no-chars", test_vf_no_chars },
+		{ "/mdvi/gf/no-chars", test_gf_no_chars },
+		{ "/mdvi/pk/no-chars", test_pk_no_chars },
 		{ "/mdvi/vf/long-char", test_vf_long_char },
 		{ "/mdvi/vf/long-char-huge", test_vf_long_char_huge },
 		{ "/mdvi/gf/special", test_gf_special },
