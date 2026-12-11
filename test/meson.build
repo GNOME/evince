@@ -161,22 +161,24 @@ test(
 )
 
 if enable_viewer and enable_pdf
-  test_ev_window_close = executable(
-    'test-ev-window-close',
-    sources: evince_sources + files('test-ev-window-close.c'),
-    include_directories: [top_inc, include_directories('../shell')],
-    dependencies: [libevtest_dep, evince_deps],
-    c_args: evince_cflags,
-  )
+  foreach name: ['test-ev-window-close', 'test-ev-recent-view']
+    exe = executable(
+      name,
+      sources: evince_sources + files(name + '.c'),
+      include_directories: [top_inc, include_directories('../shell')],
+      dependencies: [libevtest_dep, evince_deps],
+      c_args: evince_cflags,
+    )
 
-  test(
-    'test-ev-window-close',
-    test_ev_window_close,
-    env: test_env,
-    protocol: 'tap',
-    args: ['--tap'],
-    suite: 'shell',
-  )
+    test(
+      name,
+      exe,
+      env: test_env,
+      protocol: 'tap',
+      args: ['--tap'],
+      suite: 'shell',
+    )
+  endforeach
 endif
 
 if enable_thumbnailer
