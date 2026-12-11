@@ -848,11 +848,8 @@ put_pk_long_char (GByteArray *a,
 	g_byte_array_unref (raster);
 }
 
-/* A PK font with three characters in the long form: PK_CHAR is w x h,
- * the ones around it are 2 x 2 */
 static GByteArray *
-build_pk_long (guint32 w,
-	       guint32 h)
+build_pk_preamble (void)
 {
 	GByteArray *a = g_byte_array_new ();
 
@@ -863,6 +860,17 @@ build_pk_long (guint32 w,
 	put (a, 0, 4);			/* checksum */
 	put (a, 0x10000, 4);		/* hppp */
 	put (a, 0x10000, 4);		/* vppp */
+
+	return a;
+}
+
+/* A PK font with three characters in the long form: PK_CHAR is w x h,
+ * the ones around it are 2 x 2 */
+static GByteArray *
+build_pk_long (guint32 w,
+	       guint32 h)
+{
+	GByteArray *a = build_pk_preamble ();
 
 	put_pk_long_char (a, PK_CHAR - 1, 2, 2);
 	put_pk_long_char (a, PK_CHAR, w, h);
@@ -890,7 +898,7 @@ free_pk_long (DviFont *font)
 	int i;
 
 	for (i = 0; i < FONT_GLYPH_COUNT (font); i++) {
-		if (font->chars[i].glyph.data)
+		if (glyph_present (&font->chars[i]) && font->chars[i].glyph.data)
 			bitmap_destroy (font->chars[i].glyph.data);
 	}
 	mdvi_free (font->chars);
@@ -958,6 +966,42 @@ test_pk_long_char_huge (void)
 	}
 }
 
+/* The array of characters grows with codes past its end; a code equal
+ * to its size was written one character past it */
+static void
+test_pk_char_codes (void)
+{
+	static const guint32 codes[][2] = {
+		{ 255, 256 },
+		{ 300, 316 },
+	};
+	guint i, j;
+
+	for (i = 0; i < G_N_ELEMENTS (codes); i++) {
+		GByteArray *a = build_pk_preamble ();
+		DviParams params;
+		DviFont font;
+		DviFont *f = &font;
+
+		for (j = 0; j < 2; j++)
+			put_pk_long_char (a, codes[i][j], 2, 2);
+		put (a, 245, 1);	/* post */
+
+		open_font (a, &params, &font);
+		g_assert_cmpint (pk_font_info.load (&params, &font), ==, 0);
+		g_assert_cmpint (font.hic, ==, codes[i][1]);
+		for (j = 0; j < 2; j++) {
+			DviFontChar *ch = FONTCHAR (f, codes[i][j]);
+
+			g_assert_cmpint (ch->code, ==, codes[i][j]);
+			g_assert_cmpint (ch->width, ==, 2);
+			g_assert_cmpint (pk_font_info.getglyph (&params, &font, codes[i][j]), ==, 0);
+		}
+		free_pk_long (&font);
+		g_byte_array_unref (a);
+	}
+}
+
 typedef struct {
 	const gchar *path;
 	GTestFunc    func;
@@ -1017,6 +1061,7 @@ main (int argc, char **argv)
 		{ "/mdvi/pk/long-char-huge", test_pk_long_char_huge,
 		  "*" TOO_LARGE ("1x4294967295") "*" TOO_LARGE ("32768x1") "*"
 		  TOO_LARGE ("16384x1") "*" TOO_LARGE ("1x16384") "*" },
+		{ "/mdvi/pk/char-codes", test_pk_char_codes },
 	};
 	guint i;
 	int result;
