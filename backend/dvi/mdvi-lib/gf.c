@@ -20,6 +20,7 @@
 /* functions to read GF fonts */
 
 #include <config.h>
+#include <limits.h>
 #include <string.h>
 #include "common.h"
 #include "mdvi.h"
@@ -77,9 +78,20 @@ DviFontInfo gf_font_info = {
 	NULL
 };
 
+/* Returns max - min + 1, or -1 if it is negative or does not fit int */
+static int gf_extent(int min, int max)
+{
+	if(min > max)
+		return min - 1 == max ? 0 : -1;
+	if((Uint32)max - (Uint32)min >= INT_MAX)
+		return -1;
+	return max - min + 1;
+}
+
 static int gf_read_bitmap(FILE *p, DviFontChar *ch)
 {
 	int	op;
+	int	width, height;
 	int	min_n, max_n;
 	int	min_m, max_m;
 	int	paint_switch;
@@ -115,10 +127,26 @@ static int gf_read_bitmap(FILE *p, DviFontChar *ch)
 		return -1;
 	}
 
+	width = gf_extent(min_m, max_m);
+	height = gf_extent(min_n, max_n);
+	/* DviFontChar keeps the offsets in Int16 */
+	if(width < 0 || height < 0 ||
+	   min_m < -SHRT_MAX || min_m > SHRT_MAX ||
+	   max_n < -SHRT_MAX || max_n > SHRT_MAX) {
+		mdvi_error(_("(gf) character %d has an incorrect bounding box\n"),
+			   ch->code);
+		return -1;
+	}
+	if(width > MDVI_GLYPH_MAX_SIZE || height > MDVI_GLYPH_MAX_SIZE) {
+		mdvi_warning(_("(gf) character %d is %dx%d pixels, larger than the limit of %d (MDVI_GLYPH_MAX_SIZE)\n"),
+			     ch->code, width, height, MDVI_GLYPH_MAX_SIZE);
+		return -1;
+	}
+
 	ch->x = -min_m;
 	ch->y = max_n;
-	ch->width = max_m - min_m + 1;
-	ch->height = max_n - min_n + 1;
+	ch->width = width;
+	ch->height = height;
 	map = bitmap_alloc(ch->width, ch->height);
 
 	ch->glyph.data = map;

@@ -503,6 +503,14 @@ static int pk_load_font(DviParams *unused, DviFont *font)
 					    font->fontname,cc);
 				goto error;
 			}
+			if(w < 0 || w > MDVI_GLYPH_MAX_SIZE ||
+			   h < 0 || h > MDVI_GLYPH_MAX_SIZE) {
+				mdvi_warning(_("%s: character %d is %ux%u pixels, larger than the limit of %d (MDVI_GLYPH_MAX_SIZE)\n"),
+					     font->fontname, cc, (unsigned)w,
+					     (unsigned)h, MDVI_GLYPH_MAX_SIZE);
+				fseek(p, (long)offset, SEEK_SET);
+				continue;
+			}
 			if(cc < loc)
 				loc = cc;
 			if(cc > hic)
