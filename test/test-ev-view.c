@@ -1342,6 +1342,102 @@ test_view_rotation_before_document (void)
 }
 
 static void
+backlink_cb (EvView  *view,
+	     EvLink  *link,
+	     EvLink  *backlink,
+	     EvLink **out)
+{
+	g_set_object (out, backlink);
+}
+
+/* Handles a link to `page' and returns the page of its backlink */
+static gint
+handle_page_link (GtkWidget *view,
+		  gint       page)
+{
+	EvLinkDest *dest = ev_link_dest_new_page (page);
+	EvLinkAction *action = ev_link_action_new_dest (dest);
+	EvLink *link = ev_link_new (NULL, action);
+	EvLink *backlink = NULL;
+	gulong id;
+	gint backlink_page;
+
+	id = g_signal_connect (view, "handle-link", G_CALLBACK (backlink_cb), &backlink);
+	ev_view_handle_link (EV_VIEW (view), link);
+	g_signal_handler_disconnect (view, id);
+
+	g_assert_nonnull (backlink);
+	backlink_page = ev_link_dest_get_page (ev_link_action_get_dest (ev_link_get_action (backlink)));
+
+	g_object_unref (backlink);
+	g_object_unref (link);
+	g_object_unref (action);
+	g_object_unref (dest);
+
+	return backlink_page;
+}
+
+/* A link handled before the view is laid out, as the shell does at load
+ * for --page-index and --page-label: no page is visible yet, so the
+ * backlink must not be built from the visible range */
+static void
+test_view_link_before_layout (void)
+{
+	EvDocument *document;
+	EvDocumentModel *model;
+	GtkWidget *view;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	document = load_shapes_or_skip ();
+	if (!document)
+		return;
+
+	model = ev_document_model_new_with_document (document);
+	view = GTK_WIDGET (g_object_ref_sink (ev_view_new ()));
+	ev_view_set_model (EV_VIEW (view), model);
+
+	g_assert_cmpint (handle_page_link (view, 1), ==, 0);
+	g_assert_cmpint (ev_document_model_get_page (model), ==, 1);
+
+	g_object_unref (view);
+
+	ev_job_scheduler_wait ();
+	while (g_main_context_iteration (NULL, FALSE));
+	g_object_unref (model);
+	g_object_unref (document);
+}
+
+/* The visible range is from the previous document until the view is laid
+ * out again, as on reload, which handles a link right after setting the
+ * document */
+static void
+test_view_link_after_document_changed (void)
+{
+	ViewFixture f;
+	EvDocument *document;
+
+	if (!view_fixture_init (&f, "4-page.pdf"))
+		return;
+
+	ev_document_model_set_continuous (f.model, FALSE);
+	ev_document_model_set_page (f.model, 3);
+	process_events ();
+
+	document = ev_test_load_document_or_fail ("shapes.pdf");
+	ev_document_model_set_document (f.model, document);
+
+	g_assert_cmpint (handle_page_link (f.view, 0), ==, 1);
+	g_assert_cmpint (ev_document_model_get_page (f.model), ==, 0);
+
+	view_fixture_clear (&f);
+	g_object_unref (document);
+}
+
+static void
 test_print_operation (void)
 {
 	EvDocument *document;
@@ -2627,6 +2723,10 @@ main (int argc, char *argv[])
 			 test_view_add_annotation_outside_page);
 	g_test_add_func ("/libview/view/rotation-before-document",
 			 test_view_rotation_before_document);
+	g_test_add_func ("/libview/view/link-before-layout",
+			 test_view_link_before_layout);
+	g_test_add_func ("/libview/view/link-after-document-changed",
+			 test_view_link_after_document_changed);
 	g_test_add_func ("/libview/print-operation/properties", test_print_operation);
 	g_test_add_data_func ("/libview/print-operation/export-range-past-end/ps",
 			      "shapes.ps", test_print_export_range_past_end);
