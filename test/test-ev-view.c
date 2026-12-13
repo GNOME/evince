@@ -1976,6 +1976,157 @@ test_view_form_field_text_case (void)
 	g_log_set_always_fatal (fatal_mask);
 }
 
+/* The view keeps the form fields of the document in its page cache. To
+ * see them, the document is of a subclass of the PDF document that keeps
+ * the buttons it hands out for the first page */
+static EvDocumentFormsInterface *recording_parent_forms_iface;
+static GPtrArray *recording_buttons;
+
+static EvMappingList *
+recording_get_form_fields (EvDocumentForms *forms,
+			   EvPage          *page)
+{
+	EvMappingList *fields;
+	GList         *l;
+
+	fields = recording_parent_forms_iface->get_form_fields (forms, page);
+	if (page->index != 0)
+		return fields;
+
+	g_ptr_array_set_size (recording_buttons, 0);
+	for (l = ev_mapping_list_get_list (fields); l != NULL; l = l->next) {
+		EvFormField *field = ((EvMapping *) l->data)->data;
+
+		if (EV_IS_FORM_FIELD_BUTTON (field))
+			g_ptr_array_add (recording_buttons, g_object_ref (field));
+	}
+
+	return fields;
+}
+
+static void
+recording_forms_iface_init (EvDocumentFormsInterface *iface)
+{
+	recording_parent_forms_iface = g_type_interface_peek_parent (iface);
+	iface->get_form_fields = recording_get_form_fields;
+}
+
+static EvDocument *
+load_recording_document (const gchar *filename)
+{
+	static GType type = 0;
+	EvDocument  *document;
+	GError      *error = NULL;
+	gchar       *uri;
+
+	if (type == 0) {
+		const GInterfaceInfo forms_info = {
+			(GInterfaceInitFunc) recording_forms_iface_init, NULL, NULL
+		};
+		GTypeQuery query;
+		GTypeInfo  info = { 0 };
+
+		/* Loads the PDF backend */
+		document = ev_test_load_document_or_fail (filename);
+		g_type_query (G_OBJECT_TYPE (document), &query);
+		info.class_size = query.class_size;
+		info.instance_size = query.instance_size;
+		type = g_type_register_static (G_OBJECT_TYPE (document),
+					       "TestRecordingDocument", &info, 0);
+		g_type_add_interface_static (type, EV_TYPE_DOCUMENT_FORMS, &forms_info);
+		g_object_unref (document);
+	}
+
+	document = g_object_new (type, NULL);
+	uri = ev_test_get_uri (filename);
+	ev_document_load (document, uri, &error);
+	g_assert_no_error (error);
+	g_free (uri);
+
+	return document;
+}
+
+/* Checks that the view agrees with the document, and returns the button
+ * that is checked */
+static guint
+get_checked_radio (EvDocument *document)
+{
+	guint checked = G_MAXUINT;
+	guint i;
+
+	g_assert_cmpuint (recording_buttons->len, ==, 3);
+	for (i = 0; i < recording_buttons->len; i++) {
+		EvFormField *button = g_ptr_array_index (recording_buttons, i);
+		gboolean     state;
+
+		state = ev_document_forms_form_field_button_get_state (EV_DOCUMENT_FORMS (document),
+								       button);
+		g_assert_cmpint (EV_FORM_FIELD_BUTTON (button)->state, ==, state);
+		if (state) {
+			g_assert_cmpuint (checked, ==, G_MAXUINT);
+			checked = i;
+		}
+	}
+	g_assert_cmpuint (checked, !=, G_MAXUINT);
+
+	return checked;
+}
+
+/* Like pressing Space on the focused button */
+static void
+activate_focused_radio (GtkWidget *view)
+{
+	g_assert_true (activate_key_bindings (view, GDK_KEY_space, 0));
+	process_events ();
+}
+
+/* Issue #1509: choosing a radio button left the others of its group
+ * checked in the view */
+static void
+test_view_form_field_radio_checked (void)
+{
+	EvDocument      *document;
+	EvDocumentModel *model;
+	GtkWidget       *view;
+	guint            chosen;
+	guint            checked;
+	guint            i;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+#if !EV_TEST_HAVE_PDF
+	g_test_skip ("PDF backend not built");
+	return;
+#else
+	recording_buttons = g_ptr_array_new_with_free_func (g_object_unref);
+	document = load_recording_document ("test-a11y.pdf");
+	view = create_form_field_view (document, &model);
+
+	/* Choose each button of the group in turn, then the last one again.
+	 * The window may have given the focus to the first one, which is
+	 * checked */
+	checked = get_checked_radio (document);
+	chosen = 1 << checked;
+	for (i = 0; i < 3 && chosen != 0x7; i++) {
+		g_assert_true (focus_next_form_field (view));
+		activate_focused_radio (view);
+		checked = get_checked_radio (document);
+		chosen |= 1 << checked;
+	}
+	g_assert_cmpuint (chosen, ==, 0x7);
+	activate_focused_radio (view);
+	g_assert_cmpuint (get_checked_radio (document), ==, checked);
+
+	gtk_window_destroy (GTK_WINDOW (gtk_widget_get_root (view)));
+	g_object_unref (model);
+	g_object_unref (document);
+	g_clear_pointer (&recording_buttons, g_ptr_array_unref);
+#endif
+}
+
 /* GTK 4 cannot synthesize events: emit the signal of the controller */
 static void
 motion_at (GtkWidget *view,
@@ -3712,6 +3863,8 @@ main (int argc, char *argv[])
 			 test_view_form_field_text_unchanged);
 	g_test_add_func ("/libview/view/form-field-text-case",
 			 test_view_form_field_text_case);
+	g_test_add_func ("/libview/view/form-field-radio-checked",
+			 test_view_form_field_radio_checked);
 	g_test_add_func ("/libview/view/link-preview-invalid-dest",
 			 test_view_link_preview_invalid_dest);
 	g_test_add_func ("/libview/view/link-preview-destroyed",
