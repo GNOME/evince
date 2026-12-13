@@ -1333,6 +1333,9 @@ test_view_caret_find (void)
 	ev_view_find_next (EV_VIEW (f.view));
 	process_events ();
 
+	/* Which the shell saves */
+	g_assert_cmpint (caret.moved, ==, 1);
+
 	/* "Page two, line one\nThe needle" */
 	caret_probe (&caret, f.view);
 	g_assert_cmpint (caret.page, ==, 1);
