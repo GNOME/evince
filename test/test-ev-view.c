@@ -1407,6 +1407,67 @@ test_view_caret_goto_page (void)
 	view_fixture_clear (&f);
 }
 
+/* The selection belongs to the pages of the previous document */
+static void
+test_view_selection_document_changed (void)
+{
+	ViewFixture f;
+	EvDocument *other;
+	gchar      *text;
+
+	if (!view_fixture_init (&f, "test-page-labels.pdf"))
+		return;
+
+	ev_view_select_all (EV_VIEW (f.view));
+	g_assert_true (ev_view_has_selection (EV_VIEW (f.view)));
+
+	other = ev_test_load_document_or_fail ("shapes.pdf");
+	ev_document_model_set_document (f.model, other);
+	process_events ();
+
+	g_assert_false (ev_view_has_selection (EV_VIEW (f.view)));
+	text = ev_view_get_selected_text (EV_VIEW (f.view));
+	g_assert_cmpstr (text, ==, "");
+	g_free (text);
+
+	view_fixture_clear (&f);
+	g_object_unref (other);
+}
+
+/* Moving the caret forward drops the selection and puts the caret after
+ * its end: after the last character of the page, the caret offset was
+ * looked for past the end of the text layout (seen with ASan) */
+static void
+test_view_caret_after_selection (void)
+{
+	ViewFixture f;
+	Caret       caret;
+	gboolean    handled;
+
+	if (!view_fixture_init (&f, "test-a11y.pdf"))
+		return;
+
+	/* At this scale, the end of the selection is right of the last
+	 * character */
+	ev_document_model_set_sizing_mode (f.model, EV_SIZING_FREE);
+	ev_document_model_set_scale (f.model, 1.0);
+	process_events ();
+
+	caret_connect (&caret, f.view);
+	ev_view_set_caret_navigation_enabled (EV_VIEW (f.view), TRUE);
+	ev_view_select_all (EV_VIEW (f.view));
+	process_events ();
+	g_assert_true (ev_view_has_selection (EV_VIEW (f.view)));
+
+	g_signal_emit_by_name (f.view, "move-cursor",
+			       GTK_MOVEMENT_VISUAL_POSITIONS, 1, FALSE, &handled);
+	process_events ();
+	g_assert_false (ev_view_has_selection (EV_VIEW (f.view)));
+	g_assert_cmpint (caret.page, ==, ev_document_get_n_pages (f.document) - 1);
+
+	view_fixture_clear (&f);
+}
+
 static void
 test_view_misc (void)
 {
@@ -4061,6 +4122,10 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/view/caret-find", test_view_caret_find);
 	g_test_add_func ("/libview/view/caret-goto-page", test_view_caret_goto_page);
 	g_test_add_func ("/libview/view/caret-page-keys", test_view_caret_page_keys);
+	g_test_add_func ("/libview/view/caret-after-selection",
+			 test_view_caret_after_selection);
+	g_test_add_func ("/libview/view/selection-document-changed",
+			 test_view_selection_document_changed);
 	g_test_add_func ("/libview/view/scroll-after-key-binding",
 			 test_view_scroll_after_key_binding);
 	g_test_add_func ("/libview/view/misc", test_view_misc);
