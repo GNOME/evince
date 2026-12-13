@@ -76,6 +76,9 @@ struct _EvSidebarThumbnailsPrivate {
 					 * for dual mode with !odd_left preference. Issue #30 */
 	/* Visible pages */
 	gint start_page, end_page;
+
+	guint refresh_idle_id;
+	guint check_reset_idle_id;
 };
 
 enum {
@@ -261,6 +264,9 @@ static void
 ev_sidebar_thumbnails_dispose (GObject *object)
 {
 	EvSidebarThumbnails *sidebar_thumbnails = EV_SIDEBAR_THUMBNAILS (object);
+
+	g_clear_handle_id (&sidebar_thumbnails->priv->refresh_idle_id, g_source_remove);
+	g_clear_handle_id (&sidebar_thumbnails->priv->check_reset_idle_id, g_source_remove);
 
 	g_clear_pointer (&sidebar_thumbnails->priv->loading_icons,
 			 g_hash_table_destroy);
@@ -795,6 +801,13 @@ page_changed_cb (EvSidebarThumbnails *sidebar,
 }
 
 static void
+refresh (EvSidebarThumbnails *sidebar_thumbnails)
+{
+	sidebar_thumbnails->priv->refresh_idle_id = 0;
+	adjustment_changed_cb (sidebar_thumbnails);
+}
+
+static void
 ev_sidebar_thumbnails_reload (EvSidebarThumbnails *sidebar_thumbnails)
 {
 	EvDocumentModel *model;
@@ -816,7 +829,9 @@ ev_sidebar_thumbnails_reload (EvSidebarThumbnails *sidebar_thumbnails)
 	sidebar_thumbnails->priv->end_page = -1;
 	ev_sidebar_thumbnails_set_current_page (sidebar_thumbnails,
 						ev_document_model_get_page (model));
-	g_idle_add_once ((GSourceOnceFunc)adjustment_changed_cb, sidebar_thumbnails);
+	if (sidebar_thumbnails->priv->refresh_idle_id == 0)
+		sidebar_thumbnails->priv->refresh_idle_id =
+			g_idle_add_once ((GSourceOnceFunc)refresh, sidebar_thumbnails);
 }
 
 static void
@@ -1125,6 +1140,13 @@ ev_sidebar_thumbnails_get_sidebar_width (EvSidebarThumbnails *sidebar,
 }
 
 static void
+check_reset_current_page (EvSidebarThumbnails *sidebar_thumbnails)
+{
+	sidebar_thumbnails->priv->check_reset_idle_id = 0;
+	ev_sidebar_check_reset_current_page (sidebar_thumbnails);
+}
+
+static void
 ev_sidebar_thumbnails_set_sidebar_width (EvSidebarThumbnails *sidebar,
 					 gint sidebar_width)
 {
@@ -1139,7 +1161,9 @@ ev_sidebar_thumbnails_set_sidebar_width (EvSidebarThumbnails *sidebar,
 		priv = sidebar->priv;
 		priv->width = sidebar_width;
 		ev_window_set_divider_position (ev_window, sidebar_width);
-		g_idle_add_once ((GSourceOnceFunc)ev_sidebar_check_reset_current_page, sidebar);
+		if (priv->check_reset_idle_id == 0)
+			priv->check_reset_idle_id =
+				g_idle_add_once ((GSourceOnceFunc)check_reset_current_page, sidebar);
 	}
 }
 
