@@ -161,7 +161,8 @@ test(
 )
 
 if enable_viewer and enable_pdf
-  foreach name: ['test-ev-window-close', 'test-ev-recent-view']
+  foreach name: ['test-ev-window-close', 'test-ev-recent-view',
+                'test-ev-properties-fonts']
     exe = executable(
       name,
       sources: evince_sources + files(name + '.c'),
