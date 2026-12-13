@@ -1347,6 +1347,67 @@ test_view_caret_find (void)
 }
 
 static void
+handle_link_to_dest (GtkWidget  *view,
+		     EvLinkDest *dest)
+{
+	EvLinkAction *action = ev_link_action_new_dest (dest);
+	EvLink       *link = ev_link_new (NULL, action);
+
+	ev_view_handle_link (EV_VIEW (view), link);
+	process_events ();
+	g_object_unref (link);
+	g_object_unref (action);
+	g_object_unref (dest);
+}
+
+/* Issue #453: after going to another page, the caret stayed on the page it
+ * was, and moving it brought the view back there */
+static void
+test_view_caret_goto_page (void)
+{
+	ViewFixture f;
+	Caret       caret;
+
+	if (!view_fixture_init (&f, "test-a11y.pdf"))
+		return;
+
+	/* Focusing the first form field when the window is shown scrolled
+	 * the view to the last page */
+	ev_document_model_set_page (f.model, 0);
+	process_events ();
+	g_assert_cmpint (ev_document_model_get_page (f.model), ==, 0);
+
+	caret_connect (&caret, f.view);
+	ev_view_set_caret_navigation_enabled (EV_VIEW (f.view), TRUE);
+	ev_view_set_caret_cursor_position (EV_VIEW (f.view), 0, 5);
+	process_events ();
+	g_assert_cmpint (caret.page, ==, 0);
+	caret.moved = 0;
+
+	/* As the thumbnails do */
+	ev_document_model_set_page (f.model, 2);
+	process_events ();
+	g_assert_cmpint (caret.moved, ==, 1);
+	g_assert_cmpint (caret.page, ==, 2);
+	g_assert_cmpint (caret.offset, ==, 0);
+	caret_probe (&caret, f.view);
+	g_assert_cmpint (caret.page, ==, 2);
+	g_assert_cmpint (caret.offset, ==, 0);
+
+	/* As "Go to page" does */
+	handle_link_to_dest (f.view, ev_link_dest_new_page_label ("2"));
+	caret_probe (&caret, f.view);
+	g_assert_cmpint (caret.page, ==, 1);
+
+	/* And a link to a position on a page */
+	handle_link_to_dest (f.view, ev_link_dest_new_xyz (0, 10, 280, 1, TRUE, TRUE, FALSE));
+	caret_probe (&caret, f.view);
+	g_assert_cmpint (caret.page, ==, 0);
+
+	view_fixture_clear (&f);
+}
+
+static void
 test_view_misc (void)
 {
 	ViewFixture f;
@@ -3915,6 +3976,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/view/find", test_view_find);
 	g_test_add_func ("/libview/view/caret", test_view_caret);
 	g_test_add_func ("/libview/view/caret-find", test_view_caret_find);
+	g_test_add_func ("/libview/view/caret-goto-page", test_view_caret_goto_page);
 	g_test_add_func ("/libview/view/scroll-after-key-binding",
 			 test_view_scroll_after_key_binding);
 	g_test_add_func ("/libview/view/misc", test_view_misc);
