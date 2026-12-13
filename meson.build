@@ -1,6 +1,6 @@
 project(
   'evince', ['c'],
-  version: '49.alpha.2',
+  version: '49.alpha.3',
   license: 'GPL-2.0-or-later',
   meson_version: '>= 0.59.0',
   default_options: [

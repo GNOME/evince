@@ -57,6 +57,36 @@
   <translation type="gettext">evince</translation>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="49~alpha.3" type="development" date="2026-12-14">
+      <description>
+        <p>This release fixes security issues, restores zooming with Ctrl and the mouse wheel and fixes many bugs:</p>
+        <ul>
+          <li>Comic book archives that declare a wrong size no longer crash the viewer or the thumbnailer</li>
+          <li>DVI documents whose fonts have no characters no longer crash the viewer</li>
+          <li>Ctrl and the mouse wheel zoom again, around the pointer</li>
+          <li>The arrow and scroll keys scroll the document again, and keep the focus in the view</li>
+          <li>The lowercase D-Bus names work again, alongside the capitalized ones</li>
+          <li>Reloading a document after following a link no longer crashes the viewer</li>
+          <li>XPS documents open again</li>
+          <li>Password-protected PDF documents report their security settings</li>
+          <li>DVI colors given as hue, saturation and brightness are shown correctly</li>
+          <li>The print preview follows the theme and opens files whose names contain %</li>
+          <li>Fixes for many crashes and memory leaks</li>
+        </ul>
+      </description>
+      <issues>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2038">#2038</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2116">#2116</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2124">#2124</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2128">#2128</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2131">#2131</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2133">#2133</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2162">#2162</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2166">#2166</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2176">#2176</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2177">#2177</issue>
+      </issues>
+    </release>
     <release version="49~alpha.2" type="development" date="2026-12-04">
       <issues>
         <issue url="https://gitlab.gnome.org/GNOME/evince/issues/546">#546</issue>

@@ -1,4 +1,90 @@
 =================
+Evince 49.alpha.3
+=================
+
+backends:
+  * Do not trust the size of comics archive entries (#2176, Germán Poo-Caamaño)
+  * Reject DVI PK and GF fonts without characters (#2177, Germán Poo-Caamaño)
+  * Leave out DVI glyphs larger than 16383 pixels instead of aborting (Germán Poo-Caamaño)
+  * Do not allocate DVI specials and font lengths larger than the file (Germán Poo-Caamaño)
+  * Fix crash on comic books that libarchive cannot open (Germán Poo-Caamaño)
+  * Read the DVI hsb colors and clamp color components (Germán Poo-Caamaño)
+  * Release the DjVu page after rendering it (Germán Poo-Caamaño)
+  * Do not read a freed page when removing a PDF annotation (Germán Poo-Caamaño)
+  * Let the XPS backend be loaded again (Germán Poo-Caamaño)
+  * Report document security for password-protected PDFs (Germán Poo-Caamaño)
+  * Resolve relative DjVu links on the first page (Germán Poo-Caamaño)
+  * Do not unref a NULL action for XPS links (Germán Poo-Caamaño)
+  * Set has_popup on PDF markup annotations without popups (Germán Poo-Caamaño)
+  * Fix undefined behaviour reading DVI files, DVI colours and TIFF pixels (Germán Poo-Caamaño)
+  * Fix memory leaks in the PDF and DjVu backends (Germán Poo-Caamaño)
+
+cut-n-paste:
+  * Free the SyncTeX scanner when there is no .synctex file (Germán Poo-Caamaño)
+
+help:
+  * Normalize the line endings of the Kazakh translation (Andrea C. G. Mennucci)
+
+libdocument:
+  * Check that the file size is known before reading it (#2038, Germán Poo-Caamaño)
+  * Return encrypted documents from the fd, gfile and stream factories (Germán Poo-Caamaño)
+  * Check the range of the page index when getting page labels and sizes (Germán Poo-Caamaño)
+  * Remove the temporary directory of opened attachments (Germán Poo-Caamaño)
+  * Check the exit status of the compression command (Germán Poo-Caamaño)
+  * Do not ref NULL dates when copying the document information (Germán Poo-Caamaño)
+  * Fix other small bugs and memory leaks (Germán Poo-Caamaño)
+
+libmisc:
+  * Add one completion idle at a time in the page widget (Germán Poo-Caamaño)
+
+libview:
+  * Restore Ctrl+wheel zoom, around the pointer (#2131, John Pye, Darafei Praliaskouski)
+  * Keep the focus in the view with the scroll keys (#2133, Germán Poo-Caamaño)
+  * Clear stale focus before replacing caches (#2128, Darafei Praliaskouski)
+  * Fix a race between cancelling and destroying thread jobs (#2166, Germán Poo-Caamaño)
+  * Release jobs before ev_job_scheduler_wait() returns (#2116, Germán Poo-Caamaño)
+  * Do not change the link preview during motion events (Germán Poo-Caamaño)
+  * Skip the link preview of links without a valid page (Germán Poo-Caamaño)
+  * Remove the link preview delay when its thumbnail fails (Germán Poo-Caamaño)
+  * Link back to the page before the view is laid out (Germán Poo-Caamaño)
+  * Show open notes whose data loads after the page is drawn (Germán Poo-Caamaño)
+  * Close the note windows when the document changes (Germán Poo-Caamaño)
+  * Keep the view alive in form field idle callbacks (Germán Poo-Caamaño)
+  * Remove the draw page idle of a finalized print operation (Germán Poo-Caamaño)
+  * Do not use a removed empty annotation (Germán Poo-Caamaño)
+  * Do not leave the save job hanging for .xz documents (Germán Poo-Caamaño)
+  * Save form field edits that only change the case (Germán Poo-Caamaño)
+  * Free the results of page data jobs, do not restart them, and fetch
+    them again when the page changed during the job (Germán Poo-Caamaño)
+  * Fix other small bugs and memory leaks (Germán Poo-Caamaño)
+
+previewer:
+  * Style the view by its CSS name (Germán Poo-Caamaño)
+
+properties:
+  * Use the first paper size that matches the page (Germán Poo-Caamaño)
+
+shell:
+  * Restore the lowercase D-Bus names, keep the capitalized ones (#2162, Germán Poo-Caamaño)
+  * Do not use a closed window in its file callbacks (Germán Poo-Caamaño)
+  * Keep % in the arguments of evince --preview (Germán Poo-Caamaño)
+  * Cancel the jobs of the recent view when opening a document (Germán Poo-Caamaño)
+  * Drop the annotations of the sidebar when one is removed (Germán Poo-Caamaño)
+  * Track the attachments job of the attachments sidebar (Germán Poo-Caamaño)
+  * Remove the pending find idle source when disposing the window (Germán Poo-Caamaño)
+  * Update the zoom actions when the view can zoom in or out (Germán Poo-Caamaño)
+  * Remove pending idle sources of the thumbnails sidebar on dispose (Darafei Praliaskouski)
+  * Do not leak the textures of the thumbnails (Germán Poo-Caamaño)
+  * Cancel the fonts job of the properties when the document changes (Germán Poo-Caamaño)
+  * Fix other small bugs and memory leaks (Germán Poo-Caamaño)
+
+test:
+  * Add a test suite, run on X11 and Wayland in CI (Germán Poo-Caamaño)
+
+Developers:
+  * Andrea C. G. Mennucci, Darafei Praliaskouski, Germán Poo-Caamaño, John Pye
+
+=================
 Evince 49.alpha.2
 =================
 
