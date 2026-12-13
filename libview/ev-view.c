@@ -9401,8 +9401,11 @@ jump_to_find_result (EvView *view)
 		}
 		_ev_view_transform_doc_rect_to_view_rect (view, page, rect, &view_rect);
 		_ev_view_ensure_rectangle_is_visible (view, &view_rect);
+		/* Poppler may find the text a little higher than the top of
+		 * its characters, so look at the middle of its height */
 		if (priv->caret_enabled && priv->rotation == 0)
-			position_caret_cursor_at_doc_point (view, page, find_rect->x1, find_rect->y1);
+			position_caret_cursor_at_doc_point (view, page, find_rect->x1,
+							    (find_rect->y1 + find_rect->y2) / 2);
 
 		priv->jump_to_find_result = FALSE;
 	}
