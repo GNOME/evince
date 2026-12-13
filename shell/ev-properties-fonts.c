@@ -46,24 +46,26 @@ struct _EvPropertiesFontsClass {
 	GtkBoxClass base_class;
 };
 
-static void
-job_fonts_finished_cb (EvJob *job, EvPropertiesFonts *properties);
-
 G_DEFINE_TYPE (EvPropertiesFonts, ev_properties_fonts, GTK_TYPE_BOX)
+
+static void
+cancel_fonts_job (EvPropertiesFonts *properties)
+{
+	if (properties->fonts_job != NULL) {
+		g_signal_handlers_disconnect_by_data (properties->fonts_job,
+						      properties);
+		ev_job_cancel (properties->fonts_job);
+
+		g_clear_object (&properties->fonts_job);
+	}
+}
 
 static void
 ev_properties_fonts_dispose (GObject *object)
 {
 	EvPropertiesFonts *properties = EV_PROPERTIES_FONTS (object);
 
-	if (properties->fonts_job) {
-		g_signal_handlers_disconnect_by_func (properties->fonts_job,
-						      job_fonts_finished_cb,
-						      properties);
-		ev_job_cancel (properties->fonts_job);
-
-		g_clear_object (&properties->fonts_job);
-	}
+	cancel_fonts_job (properties);
 
 	G_OBJECT_CLASS (ev_properties_fonts_parent_class)->dispose (object);
 }
@@ -157,9 +159,12 @@ ev_properties_fonts_set_document (EvPropertiesFonts *properties,
 
 	properties->document = document;
 
+	cancel_fonts_job (properties);
+
 	list_store = gtk_list_store_new (EV_DOCUMENT_FONTS_COLUMN_NUM_COLUMNS,
 					 G_TYPE_STRING, G_TYPE_STRING);
 	gtk_tree_view_set_model (tree_view, GTK_TREE_MODEL (list_store));
+	g_object_unref (list_store);
 
 	properties->fonts_job = ev_job_fonts_new (properties->document);
 	g_signal_connect (properties->fonts_job, "finished",
