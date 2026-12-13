@@ -2652,6 +2652,89 @@ test_view_scroll_after_key_binding (void)
 	g_log_set_always_fatal (fatal_mask);
 }
 
+static void
+go_to_first_page (ViewFixture *f)
+{
+	ev_document_model_set_page (f->model, 0);
+	wait_for_adjustment_settled (gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (f->view)));
+	g_assert_cmpint (ev_document_model_get_page (f->model), ==, 0);
+}
+
+static gboolean
+page_is_in_view (ViewFixture *f,
+		 gint         page)
+{
+	GtkAdjustment *vadjustment;
+	GdkRectangle   area;
+	GtkBorder      border;
+	gdouble        value;
+
+	vadjustment = gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (f->view));
+	value = gtk_adjustment_get_value (vadjustment);
+	g_assert_true (ev_view_get_page_extents (EV_VIEW (f->view), page, &area, &border));
+
+	return area.y < value + gtk_adjustment_get_page_size (vadjustment) &&
+		area.y + area.height > value;
+}
+
+static void
+assert_page_keys_move_caret (ViewFixture *f)
+{
+	Caret caret;
+	gint  page;
+
+	go_to_first_page (f);
+	caret_connect (&caret, f->view);
+	ev_view_set_caret_cursor_position (EV_VIEW (f->view), 0, 1);
+	ev_view_set_caret_cursor_position (EV_VIEW (f->view), 0, 0);
+	process_events ();
+	g_assert_cmpint (caret.page, ==, 0);
+
+	page = 0;
+	while (page < 2) {
+		caret.moved = 0;
+		page_scroll (f, GTK_SCROLL_PAGE_FORWARD);
+		g_assert_cmpint (caret.moved, >, 0);
+		g_assert_cmpint (caret.page, >=, page);
+		page = caret.page;
+		g_assert_true (page_is_in_view (f, page));
+	}
+
+	while (page > 0) {
+		caret.moved = 0;
+		page_scroll (f, GTK_SCROLL_PAGE_BACKWARD);
+		g_assert_cmpint (caret.moved, >, 0);
+		g_assert_cmpint (caret.page, <=, page);
+		page = caret.page;
+		g_assert_true (page_is_in_view (f, page));
+	}
+
+	g_signal_handlers_disconnect_by_func (f->view, caret_moved_cb, &caret);
+}
+
+/* Issue #365: Page Up and Page Down left the caret where it was */
+static void
+test_view_caret_page_keys (void)
+{
+	ViewFixture f;
+
+	if (!view_fixture_init (&f, "test-a11y.pdf"))
+		return;
+
+	ev_view_set_caret_navigation_enabled (EV_VIEW (f.view), TRUE);
+
+	/* When the page fits in the view, the keys change the page */
+	ev_document_model_set_sizing_mode (f.model, EV_SIZING_FIT_PAGE);
+	assert_page_keys_move_caret (&f);
+
+	/* Otherwise, they scroll */
+	ev_document_model_set_sizing_mode (f.model, EV_SIZING_FREE);
+	ev_document_model_set_scale (f.model, 3.0);
+	assert_page_keys_move_caret (&f);
+
+	view_fixture_clear (&f);
+}
+
 static gboolean
 move_to_line_end (GtkWidget *view,
 		  gint       count)
@@ -3977,6 +4060,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/view/caret", test_view_caret);
 	g_test_add_func ("/libview/view/caret-find", test_view_caret_find);
 	g_test_add_func ("/libview/view/caret-goto-page", test_view_caret_goto_page);
+	g_test_add_func ("/libview/view/caret-page-keys", test_view_caret_page_keys);
 	g_test_add_func ("/libview/view/scroll-after-key-binding",
 			 test_view_scroll_after_key_binding);
 	g_test_add_func ("/libview/view/misc", test_view_misc);
