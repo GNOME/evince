@@ -646,9 +646,9 @@ ev_sidebar_thumbnails_fill_model (EvSidebarThumbnails *sidebar_thumbnails)
 				    COLUMN_SURFACE, texture,
 				    COLUMN_THUMBNAIL_SET, FALSE,
 				    -1);
+		g_object_unref (texture);
 		g_free (page_label);
 		g_free (page_string);
-		cairo_surface_destroy (loading_icon);
 	}
 }
 
@@ -874,6 +874,7 @@ thumbnail_job_completed_callback (EvJobThumbnailCairo *job,
 			    COLUMN_THUMBNAIL_SET, TRUE,
 			    COLUMN_JOB, NULL,
 			    -1);
+	g_object_unref (texture);
         cairo_surface_destroy (surface);
 
 	gtk_widget_queue_draw (priv->icon_view);
