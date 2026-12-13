@@ -8783,6 +8783,8 @@ ev_view_document_changed_cb (EvDocumentModel *model,
 		gint current_page;
 
 		ev_view_remove_all (view);
+		if (priv->selection_info.selections != NULL)
+			clear_selection (view);
 		clear_caches (view);
 
 		/* Closing the windows saves their contents, which do not belong
