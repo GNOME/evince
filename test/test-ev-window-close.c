@@ -23,6 +23,8 @@
 #include "ev-application.h"
 #include "ev-init.h"
 #include "ev-test-utils.h"
+#include "ev-sidebar-page.h"
+#include "ev-sidebar-thumbnails.h"
 #include "ev-window.h"
 
 static gboolean
@@ -100,6 +102,36 @@ test_window_close_destroys_help_overlay (void)
 	g_assert_null (content);
 }
 
+/* Loading a document and rotating it reload the thumbnails, which
+ * refreshes them from an idle source. It ran on the sidebar freed
+ * before that */
+static void
+test_thumbnails_destroy_with_pending_idle (void)
+{
+	EvDocument      *document;
+	EvDocumentModel *model;
+	GtkWidget       *sidebar;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	document = ev_test_load_document_or_fail ("shapes.pdf");
+	model = ev_document_model_new ();
+
+	sidebar = g_object_ref_sink (ev_sidebar_thumbnails_new ());
+	ev_sidebar_page_set_model (EV_SIDEBAR_PAGE (sidebar), model);
+	ev_document_model_set_document (model, document);
+	ev_document_model_set_rotation (model, 90);
+
+	g_object_unref (sidebar);
+	g_object_unref (model);
+	g_object_unref (document);
+
+	run_main_loop (100);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -130,6 +162,9 @@ main (int argc, char *argv[])
 			      test_window_close_while_loading);
 	g_test_add_func ("/shell/window/close-destroys-help-overlay",
 			 test_window_close_destroys_help_overlay);
+
+	g_test_add_func ("/shell/sidebar-thumbnails/destroy-with-pending-idle",
+			 test_thumbnails_destroy_with_pending_idle);
 
 	result = g_test_run ();
 
