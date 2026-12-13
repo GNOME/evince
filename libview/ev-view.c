@@ -997,7 +997,7 @@ ev_view_scroll (EvView        *view,
 	gboolean first_page = FALSE, last_page = FALSE;
 	EvViewPrivate *priv = GET_PRIVATE (view);
 
-	if (priv->key_binding_handled || priv->caret_enabled)
+	if (priv->caret_enabled)
 		return;
 
 	priv->jump_to_find_result = FALSE;
@@ -6935,7 +6935,6 @@ ev_view_move_cursor (EvView         *view,
 	if (!priv->caret_enabled || priv->rotation != 0)
 		return FALSE;
 
-	priv->key_binding_handled = TRUE;
 	priv->cursor_blink_time = 0;
 
 	prev_offset = priv->cursor_offset;
@@ -7174,13 +7173,13 @@ ev_view_activate (EvView *view)
 
 	if (EV_IS_DOCUMENT_FORMS (priv->document) &&
 	    EV_IS_FORM_FIELD (priv->focused_element->data)) {
-		priv->key_binding_handled = ev_view_activate_form_field (view, EV_FORM_FIELD (priv->focused_element->data));
+		ev_view_activate_form_field (view, EV_FORM_FIELD (priv->focused_element->data));
 		return;
 	}
 
 	if (EV_IS_DOCUMENT_LINKS (priv->document) &&
 	    EV_IS_LINK (priv->focused_element->data)) {
-		priv->key_binding_handled = ev_view_activate_link (view, EV_LINK (priv->focused_element->data));
+		ev_view_activate_link (view, EV_LINK (priv->focused_element->data));
 		return;
 	}
 }

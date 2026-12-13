@@ -204,9 +204,6 @@ typedef struct _EvViewPrivate {
 	/* Common for button press handling */
 	int pressed_button;
 
-	/* Key bindings propagation */
-	gboolean key_binding_handled;
-
 	/* Information for middle clicking and dragging around. */
 	DragInfo drag_info;
 
