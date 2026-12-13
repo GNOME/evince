@@ -1261,6 +1261,88 @@ test_view_caret (void)
 	view_fixture_clear (&f);
 }
 
+/* main has no accessibles, nor a getter of the caret: follow it with
+ * "cursor-moved" */
+typedef struct {
+	gint page;
+	gint offset;
+	gint moved;
+} Caret;
+
+static void
+caret_moved_cb (EvView *view,
+		gint    page,
+		gint    offset,
+		Caret  *caret)
+{
+	caret->page = page;
+	caret->offset = offset;
+	caret->moved++;
+}
+
+static void
+caret_connect (Caret     *caret,
+	       GtkWidget *view)
+{
+	caret->page = -1;
+	caret->offset = -1;
+	caret->moved = 0;
+	g_signal_connect (view, "cursor-moved", G_CALLBACK (caret_moved_cb), caret);
+}
+
+/* Where the caret is, if it is not at the end of the document: moving it
+ * forth and back tells */
+static void
+caret_probe (Caret     *caret,
+	     GtkWidget *view)
+{
+	gboolean handled;
+	gint     moved = caret->moved;
+
+	g_signal_emit_by_name (view, "move-cursor",
+			       GTK_MOVEMENT_VISUAL_POSITIONS, 1, FALSE, &handled);
+	g_signal_emit_by_name (view, "move-cursor",
+			       GTK_MOVEMENT_VISUAL_POSITIONS, -1, FALSE, &handled);
+	g_assert_cmpint (caret->moved, ==, moved + 2);
+	caret->moved = moved;
+	process_events ();
+}
+
+/* Issue #1679: the caret stayed where it was after a search found a word
+ * on another page */
+static void
+test_view_caret_find (void)
+{
+	ViewFixture f;
+	EvJob      *job;
+	Caret       caret;
+
+	if (!view_fixture_init (&f, "test-a11y.pdf"))
+		return;
+
+	ev_view_set_caret_navigation_enabled (EV_VIEW (f.view), TRUE);
+	process_events ();
+	caret_connect (&caret, f.view);
+
+	job = ev_job_find_new (f.document, 0, 3, "needle", FALSE);
+	ev_view_find_search_changed (EV_VIEW (f.view));
+	ev_view_find_started (EV_VIEW (f.view), EV_JOB_FIND (job));
+	while (ev_job_run (job))
+		;
+	process_events ();
+	ev_view_find_next (EV_VIEW (f.view));
+	process_events ();
+
+	/* "Page two, line one\nThe needle" */
+	caret_probe (&caret, f.view);
+	g_assert_cmpint (caret.page, ==, 1);
+	g_assert_cmpint (caret.offset, ==, 23);
+
+	ev_view_find_cancel (EV_VIEW (f.view));
+	g_object_unref (job);
+	view_fixture_clear (&f);
+}
+
 static void
 test_view_misc (void)
 {
@@ -3829,6 +3911,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/view/layers-link", test_view_layers_link);
 	g_test_add_func ("/libview/view/find", test_view_find);
 	g_test_add_func ("/libview/view/caret", test_view_caret);
+	g_test_add_func ("/libview/view/caret-find", test_view_caret_find);
 	g_test_add_func ("/libview/view/scroll-after-key-binding",
 			 test_view_scroll_after_key_binding);
 	g_test_add_func ("/libview/view/misc", test_view_misc);
