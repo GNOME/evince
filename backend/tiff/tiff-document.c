@@ -22,6 +22,7 @@
 #include "config.h"
 
 #include <config.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <unistd.h>
@@ -165,6 +166,60 @@ tiff_document_load_fd (EvDocument          *document,
 	return TRUE;
 }
 
+/* Closing with a cancelled cancellable keeps GIO from replacing the
+ * target with a partial copy, which disposing of the stream would do.
+ */
+static void
+discard_stream (GFileOutputStream *stream)
+{
+	g_autoptr(GCancellable) cancellable = g_cancellable_new ();
+
+	g_cancellable_cancel (cancellable);
+	g_output_stream_close (G_OUTPUT_STREAM (stream), cancellable, NULL);
+}
+
+/* Reads with pread() to leave the file offset of libtiff alone */
+static gboolean
+save_fd (int          fd,
+	 const char  *uri,
+	 GError     **error)
+{
+	g_autoptr(GFile) file = g_file_new_for_uri (uri);
+	g_autoptr(GFileOutputStream) stream = NULL;
+	gchar buffer[16384];
+	off_t offset = 0;
+	gssize n;
+
+	stream = g_file_replace (file, NULL, FALSE, G_FILE_CREATE_NONE, NULL, error);
+	if (stream == NULL)
+		return FALSE;
+
+	while ((n = pread (fd, buffer, sizeof (buffer), offset)) != 0) {
+		if (n == -1) {
+			int errsv = errno;
+
+			if (errsv == EINTR)
+				continue;
+
+			g_set_error_literal (error, G_IO_ERROR,
+					     g_io_error_from_errno (errsv),
+					     g_strerror (errsv));
+			discard_stream (stream);
+			return FALSE;
+		}
+
+		if (!g_output_stream_write_all (G_OUTPUT_STREAM (stream), buffer, n,
+						NULL, NULL, error)) {
+			discard_stream (stream);
+			return FALSE;
+		}
+
+		offset += n;
+	}
+
+	return g_output_stream_close (G_OUTPUT_STREAM (stream), NULL, error);
+}
+
 static gboolean
 tiff_document_save (EvDocument  *document,
 		    const char  *uri,
@@ -172,12 +227,9 @@ tiff_document_save (EvDocument  *document,
 {
 	TiffDocument *tiff_document = TIFF_DOCUMENT (document);
 
-	/* FIXME: create an output stream for the uri, then splice the source fd to it */
-	if (tiff_document->uri == NULL) {
-		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
-				     "Cannot save document from FD");
-		return FALSE;
-	}
+	/* Loaded from a descriptor */
+	if (tiff_document->uri == NULL)
+		return save_fd (TIFFFileno (tiff_document->tiff), uri, error);
 
 	return ev_xfer_uri_simple (tiff_document->uri, uri, error);
 }
