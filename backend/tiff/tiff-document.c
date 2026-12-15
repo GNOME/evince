@@ -24,6 +24,7 @@
 #include <config.h>
 #include <stdio.h>
 #include <stdint.h>
+#include <unistd.h>
 #include <glib.h>
 #include <glib/gi18n-lib.h>
 
@@ -148,7 +149,9 @@ tiff_document_load_fd (EvDocument          *document,
 	tiff = TIFFFdOpen (fd, "document.tiff" /* fake filename */, "r");
 	pop_handlers ();
 
+	/* TIFFClose() closes @fd, but a failed TIFFFdOpen() does not */
 	if (!tiff) {
+		close (fd);
 		g_set_error_literal (error,
 				     EV_DOCUMENT_ERROR,
 				     EV_DOCUMENT_ERROR_INVALID,
