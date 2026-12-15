@@ -18,6 +18,8 @@ Security fixes
     * Escape field codes in the arguments passed to ev_spawn, which
       the fix for CVE-2026-46529 missed (#2153). CVE-2026-151237.
       (Germán Poo-Caamaño)
+    * Fix out-of-bounds writes parsing TFM, GF, VF and PK fonts in
+      the DVI backend. CVE-2026-151718. (Germán Poo-Caamaño)
 
 * Evince 48.2
 
