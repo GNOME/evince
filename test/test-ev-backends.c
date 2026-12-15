@@ -19,9 +19,11 @@
 
 #include "ev-test-utils.h"
 
-#if defined (__GLIBC__) && __GLIBC_PREREQ (2, 33)
+#if defined (__GLIBC__)
+#if __GLIBC_PREREQ (2, 33)
 #include <malloc.h>
 #define HAVE_MALLINFO2 1
+#endif
 #endif
 
 #define RED   0xff0000
