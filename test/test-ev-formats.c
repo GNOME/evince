@@ -18,6 +18,8 @@
 
 /* Behaviour specific to each backend, see data/README for the documents */
 
+#include <errno.h>
+#include <fcntl.h>
 #include <string.h>
 #include <unistd.h>
 #include <glib/gstdio.h>
@@ -67,6 +69,19 @@ tmp_filename (const gchar *template)
 	close (fd);
 
 	return filename;
+}
+
+static int
+open_test_file (const gchar *filename)
+{
+	g_autofree gchar *path = g_test_build_filename (G_TEST_DIST, "data",
+							filename, NULL);
+	int fd;
+
+	fd = g_open (path, O_RDONLY | O_CLOEXEC, 0);
+	g_assert_cmpint (fd, !=, -1);
+
+	return fd;
 }
 
 static void
@@ -308,6 +323,142 @@ test_tiff_export (void)
 		return;
 
 	assert_exports_to_ps ("shapes.tiff", 2);
+}
+
+static void
+test_tiff_load_fd (void)
+{
+	g_autoptr(GError) error = NULL;
+	EvDocument *document;
+	cairo_surface_t *surface;
+	gdouble width, height;
+	int fd;
+
+	if (!skip_unless (EV_TEST_HAVE_TIFF, "TIFF"))
+		return;
+
+	fd = open_test_file ("shapes.tiff");
+	document = ev_document_factory_get_document_for_fd (fd, "image/tiff",
+							    EV_DOCUMENT_LOAD_FLAG_NONE,
+							    NULL, &error);
+	g_assert_no_error (error);
+	g_assert_nonnull (document);
+	g_assert_cmpint (ev_document_get_n_pages (document), ==, 2);
+	ev_document_get_page_size (document, 1, &width, &height);
+	g_assert_cmpfloat (width, ==, 200);
+	g_assert_cmpfloat (height, ==, 300);
+
+	surface = ev_test_render_page (document, 0, 0, 1.0);
+	ev_test_assert_pixel (surface, 50, 50, RED);
+	cairo_surface_destroy (surface);
+
+	/* The document owns the descriptor */
+	g_object_unref (document);
+	g_assert_cmpint (fcntl (fd, F_GETFD), ==, -1);
+	g_assert_cmpint (errno, ==, EBADF);
+}
+
+/* Also when loading fails */
+static void
+test_tiff_load_fd_invalid (void)
+{
+	g_autoptr(GError) error = NULL;
+	EvDocument *document;
+	int fd;
+
+	if (!skip_unless (EV_TEST_HAVE_TIFF, "TIFF"))
+		return;
+
+	fd = open_test_file ("shapes.pdf");
+	document = ev_document_factory_get_document_for_fd (fd, "image/tiff",
+							    EV_DOCUMENT_LOAD_FLAG_NONE,
+							    NULL, &error);
+	g_assert_null (document);
+	g_assert_error (error, EV_DOCUMENT_ERROR, EV_DOCUMENT_ERROR_INVALID);
+	g_assert_cmpint (fcntl (fd, F_GETFD), ==, -1);
+	g_assert_cmpint (errno, ==, EBADF);
+}
+
+/* Saving copies the file the descriptor refers to */
+static void
+test_tiff_save_fd (void)
+{
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *source = NULL;
+	g_autofree gchar *output = NULL;
+	g_autofree gchar *uri = NULL;
+	g_autofree gchar *expected = NULL;
+	g_autofree gchar *saved = NULL;
+	gsize expected_len, saved_len;
+	EvDocument *document;
+	cairo_surface_t *surface;
+
+	if (!skip_unless (EV_TEST_HAVE_TIFF, "TIFF"))
+		return;
+
+	document = ev_document_factory_get_document_for_fd (open_test_file ("shapes.tiff"),
+							    "image/tiff",
+							    EV_DOCUMENT_LOAD_FLAG_NONE,
+							    NULL, &error);
+	g_assert_no_error (error);
+
+	output = tmp_filename ("test-ev-formats-XXXXXX.tiff");
+	uri = g_filename_to_uri (output, NULL, NULL);
+	g_assert_true (ev_document_save (document, uri, &error));
+	g_assert_no_error (error);
+
+	source = g_test_build_filename (G_TEST_DIST, "data", "shapes.tiff", NULL);
+	g_assert_true (g_file_get_contents (source, &expected, &expected_len, NULL));
+	g_assert_true (g_file_get_contents (output, &saved, &saved_len, NULL));
+	g_assert_cmpmem (saved, saved_len, expected, expected_len);
+
+	/* Saving does not disturb reading the document */
+	surface = ev_test_render_page (document, 0, 0, 1.0);
+	ev_test_assert_pixel (surface, 50, 50, RED);
+	cairo_surface_destroy (surface);
+
+	g_object_unref (document);
+	g_unlink (output);
+}
+
+/* A save that fails does not touch the file it would replace */
+static void
+test_tiff_save_fd_error (void)
+{
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *output = NULL;
+	g_autofree gchar *uri = NULL;
+	g_autofree gchar *contents = NULL;
+	EvDocument *document;
+	int fd, dir_fd;
+
+	if (!skip_unless (EV_TEST_HAVE_TIFF, "TIFF"))
+		return;
+
+	fd = open_test_file ("shapes.tiff");
+	document = ev_document_factory_get_document_for_fd (fd, "image/tiff",
+							    EV_DOCUMENT_LOAD_FLAG_NONE,
+							    NULL, &error);
+	g_assert_no_error (error);
+
+	output = tmp_filename ("test-ev-formats-XXXXXX.tiff");
+	uri = g_filename_to_uri (output, NULL, NULL);
+	g_assert_true (g_file_set_contents (output, "previous", -1, NULL));
+
+	/* Reading from a directory fails */
+	dir_fd = g_open (g_get_tmp_dir (), O_RDONLY, 0);
+	g_assert_cmpint (dir_fd, !=, -1);
+	g_assert_cmpint (dup2 (dir_fd, fd), ==, fd);
+	close (dir_fd);
+
+	g_assert_false (ev_document_save (document, uri, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_IS_DIRECTORY);
+
+	g_assert_true (g_file_get_contents (output, &contents, NULL, NULL));
+	g_assert_cmpstr (contents, ==, "previous");
+
+	g_object_unref (document);
+	g_unlink (output);
 }
 
 /* DjVu */
@@ -728,6 +879,10 @@ main (int argc, char *argv[])
 	g_test_add_func ("/backends/tiff/resolution", test_tiff_resolution);
 	g_test_add_func ("/backends/tiff/thumbnail", test_tiff_thumbnail);
 	g_test_add_func ("/backends/tiff/export", test_tiff_export);
+	g_test_add_func ("/backends/tiff/load-fd", test_tiff_load_fd);
+	g_test_add_func ("/backends/tiff/load-fd-invalid", test_tiff_load_fd_invalid);
+	g_test_add_func ("/backends/tiff/save-fd", test_tiff_save_fd);
+	g_test_add_func ("/backends/tiff/save-fd-error", test_tiff_save_fd_error);
 	g_test_add_func ("/backends/djvu/find", test_djvu_find);
 	g_test_add_func ("/backends/djvu/text", test_djvu_text);
 	g_test_add_func ("/backends/djvu/outline", test_djvu_outline);
