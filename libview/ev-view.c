@@ -5219,6 +5219,37 @@ ev_view_do_popup_menu (EvView *view,
 	return TRUE;
 }
 
+/* Shift+F10 and the Menu key show the menu of the focused element, or at
+ * the caret, or else at the middle of the view */
+static void
+ev_view_popup_menu_action (GtkWidget  *widget,
+			   const char *action_name,
+			   GVariant   *parameter)
+{
+	EvView *view = EV_VIEW (widget);
+	EvViewPrivate *priv = GET_PRIVATE (view);
+	GdkRectangle area;
+	gdouble x, y;
+
+	if (!priv->document || ev_document_get_n_pages (priv->document) <= 0)
+		return;
+
+	x = gtk_widget_get_width (widget) / 2.0;
+	y = gtk_widget_get_height (widget) / 2.0;
+	if (ev_view_get_focused_area (view, &area) ||
+	    get_caret_cursor_area (view, priv->cursor_page, priv->cursor_offset, &area)) {
+		gdouble area_x = area.x + area.width / 2.0;
+		gdouble area_y = area.y + area.height / 2.0;
+
+		if (gtk_widget_contains (widget, area_x, area_y)) {
+			x = area_x;
+			y = area_y;
+		}
+	}
+
+	ev_view_do_popup_menu (view, x, y);
+}
+
 static void
 get_link_area (EvView       *view,
 	       gint          x,
@@ -8481,6 +8512,13 @@ ev_view_class_init (EvViewClass *class)
 
 
 	gtk_widget_class_set_activate_signal (widget_class, signals[SIGNAL_ACTIVATE]);
+
+	gtk_widget_class_install_action (widget_class, "menu.popup", NULL,
+					 ev_view_popup_menu_action);
+	gtk_widget_class_add_binding_action (widget_class, GDK_KEY_F10, GDK_SHIFT_MASK,
+					     "menu.popup", NULL);
+	gtk_widget_class_add_binding_action (widget_class, GDK_KEY_Menu, 0,
+					     "menu.popup", NULL);
 
 	add_move_binding_keypad (widget_class, GDK_KEY_Left,  0, GTK_MOVEMENT_VISUAL_POSITIONS, -1);
 	add_move_binding_keypad (widget_class, GDK_KEY_Right, 0, GTK_MOVEMENT_VISUAL_POSITIONS, 1);
