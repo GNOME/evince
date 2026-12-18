@@ -840,6 +840,21 @@ def make_a11y_pdf():
     w.write(out('test-a11y.pdf'), catalog)
 
 
+def make_many_pages_pdf():
+    w = PDFWriter()
+    catalog = w.reserve()
+    pages = w.reserve()
+    content = w.stream('', '')
+    kids = []
+    for _ in range(40):
+        kids.append(w.add('<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %d %d] '
+                          '/Contents %d 0 R >>' % (pages, WIDTH, HEIGHT, content)))
+    w.set(pages, '<< /Type /Pages /Kids [%s] /Count %d >>'
+                 % (' '.join('%d 0 R' % kid for kid in kids), len(kids)))
+    w.set(catalog, '<< /Type /Catalog /Pages %d 0 R >>' % pages)
+    w.write(out('test-many-pages.pdf'), catalog)
+
+
 def main():
     make_pdf()
     make_password_pdf()
@@ -852,6 +867,7 @@ def main():
     make_combo_pdf()
     make_dual_sizes_pdf()
     make_a11y_pdf()
+    make_many_pages_pdf()
     make_ps()
     make_tiff()
     make_cbz()
