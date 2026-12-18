@@ -4840,19 +4840,20 @@ static void
 draw_caret_cursor (EvView	*view,
 		   GtkSnapshot	*snapshot)
 {
+	/* Like the pages, black, or white with inverted colours. The theme
+	 * cannot set it: GTK 4 has no way to read caret-color */
+	static const GdkRGBA black = { 0., 0., 0., 1. };
+	static const GdkRGBA white = { 1., 1., 1., 1. };
 	GdkRectangle view_rect;
-	GdkRGBA      cursor_color;
-	GtkStyleContext *context = gtk_widget_get_style_context (GTK_WIDGET (view));
 	EvViewPrivate *priv = GET_PRIVATE (view);
 
 	if (!get_caret_cursor_area (view, priv->cursor_page, priv->cursor_offset, &view_rect))
 		return;
 
-	gtk_style_context_get_color (context, &cursor_color);
-
 	gtk_snapshot_save (snapshot);
 
-	gtk_snapshot_append_color (snapshot, &cursor_color,
+	gtk_snapshot_append_color (snapshot,
+				   ev_document_model_get_inverted_colors (priv->model) ? &white : &black,
 			&GRAPHENE_RECT_INIT (
 				view_rect.x,
 				view_rect.y,
