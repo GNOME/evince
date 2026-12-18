@@ -5432,6 +5432,73 @@ test_view_context_menu_key (void)
 	view_fixture_clear (&f);
 }
 
+static gboolean
+view_snapshot_has_color (GtkWidget     *view,
+			 const GdkRGBA *color)
+{
+	GtkSnapshot *snapshot = gtk_snapshot_new ();
+	GskRenderNode *node;
+	gboolean found;
+
+	GTK_WIDGET_GET_CLASS (view)->snapshot (view, snapshot);
+	node = gtk_snapshot_free_to_node (snapshot);
+	g_assert_nonnull (node);
+	found = node_has_color (node, color);
+	gsk_render_node_unref (node);
+
+	return found;
+}
+
+/* Issue #2093: the caret took the colour of the view, which the dark
+ * theme makes light, as the pages stay white. Like the pages, the caret
+ * is black, or white with inverted colours */
+static void
+test_view_caret_color (void)
+{
+	const GdkRGBA black = { 0., 0., 0., 1. };
+	const GdkRGBA white = { 1., 1., 1., 1. };
+	const GdkRGBA red = { 1., 0., 0., 1. };
+	GtkCssProvider *provider;
+	ViewFixture f;
+	gint i;
+
+	if (!view_fixture_init (&f, "4-page.pdf"))
+		return;
+
+	/* A view colour that is neither, and no white or black backgrounds */
+	provider = gtk_css_provider_new ();
+	gtk_css_provider_load_from_string (provider,
+					   "evview, evview.document-page {"
+					   " color: red; background-color: blue; }");
+	gtk_style_context_add_provider (gtk_widget_get_style_context (f.view),
+					GTK_STYLE_PROVIDER (provider),
+					GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+	g_object_set (gtk_widget_get_settings (f.view), "gtk-cursor-blink", FALSE, NULL);
+
+	ev_view_set_caret_navigation_enabled (EV_VIEW (f.view), TRUE);
+	g_assert_true (gtk_widget_grab_focus (f.view));
+	process_events ();
+	for (i = 0; i < 20 && !gtk_widget_has_focus (f.view); i++)
+		run_main_loop_for (100);
+	if (!gtk_widget_has_focus (f.view)) {
+		g_test_skip ("The window did not get the focus");
+		view_fixture_clear (&f);
+		g_object_unref (provider);
+		return;
+	}
+
+	g_assert_true (view_snapshot_has_color (f.view, &black));
+	g_assert_false (view_snapshot_has_color (f.view, &red));
+
+	ev_document_model_set_inverted_colors (f.model, TRUE);
+	process_events ();
+	g_assert_true (view_snapshot_has_color (f.view, &white));
+	g_assert_false (view_snapshot_has_color (f.view, &red));
+
+	view_fixture_clear (&f);
+	g_object_unref (provider);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -5594,6 +5661,7 @@ main (int argc, char *argv[])
 			 test_view_fractional_scale_change);
 	g_test_add_func ("/libview/view/link-preview-fractional-scale",
 			 test_view_link_preview_fractional_scale);
+	g_test_add_func ("/libview/view/caret-color", test_view_caret_color);
 
 	result = g_test_run ();
 
