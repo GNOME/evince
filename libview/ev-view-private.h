@@ -223,6 +223,9 @@ typedef struct _EvViewPrivate {
 	/* Copy link address selection */
 	EvLinkAction *link_selected;
 
+	/* What the primary selection gives when it is read */
+	GdkContentProvider *primary_content;
+
 	/* Image DND */
 	ImageDNDInfo image_dnd_info;
 
