@@ -309,6 +309,8 @@ static void       extend_selection                           (EvView            
 static void       clear_selection                            (EvView             *view);
 static void       selection_free                             (EvViewSelection    *selection);
 static char*      get_selected_text                          (EvView             *ev_view);
+static void       ev_view_update_primary_selection           (EvView             *view);
+static void       ev_view_release_primary_selection          (EvView             *view);
 
 /*** Caret navigation ***/
 static void       ev_view_check_cursor_blink                 (EvView             *ev_view);
@@ -6673,6 +6675,7 @@ ev_view_button_release_event(GtkGestureClick		*self,
 
 	if (priv->selection_info.selections) {
 		g_clear_object (&priv->link_selected);
+		ev_view_update_primary_selection (view);
 
 		position_caret_cursor_for_event (view, x, y, FALSE);
 
@@ -7880,6 +7883,7 @@ ev_view_dispose (GObject *object)
 
 	/* Before the document goes, so the text fields are saved */
 	ev_view_remove_all (view);
+	ev_view_release_primary_selection (view);
 
 	if (priv->model) {
 		g_signal_handlers_disconnect_by_data (priv->model, view);
@@ -10235,6 +10239,112 @@ get_selected_text (EvView *view)
 	return normalized_text;
 }
 
+/* The primary selection reads the selected text, or the copied link
+ * address, when it is pasted */
+#define EV_TYPE_VIEW_PRIMARY_CONTENT (ev_view_primary_content_get_type ())
+G_DECLARE_FINAL_TYPE (EvViewPrimaryContent, ev_view_primary_content,
+		      EV, VIEW_PRIMARY_CONTENT, GdkContentProvider)
+
+struct _EvViewPrimaryContent {
+	GdkContentProvider parent_instance;
+
+	EvView *view;
+};
+
+G_DEFINE_TYPE (EvViewPrimaryContent, ev_view_primary_content, GDK_TYPE_CONTENT_PROVIDER)
+
+static GdkContentFormats *
+ev_view_primary_content_ref_formats (GdkContentProvider *provider)
+{
+	return gdk_content_formats_new_for_gtype (G_TYPE_STRING);
+}
+
+static gboolean
+ev_view_primary_content_get_value (GdkContentProvider  *provider,
+				   GValue              *value,
+				   GError             **error)
+{
+	EvView *view = EV_VIEW_PRIMARY_CONTENT (provider)->view;
+
+	if (view != NULL && G_VALUE_HOLDS (value, G_TYPE_STRING)) {
+		EvViewPrivate *priv = GET_PRIVATE (view);
+
+		if (priv->link_selected) {
+			g_value_set_string (value, ev_link_action_get_uri (priv->link_selected));
+			return TRUE;
+		}
+
+		if (EV_IS_SELECTION (priv->document) && priv->selection_info.selections) {
+			g_value_take_string (value, get_selected_text (view));
+			return TRUE;
+		}
+	}
+
+	return GDK_CONTENT_PROVIDER_CLASS (ev_view_primary_content_parent_class)->get_value (provider, value, error);
+}
+
+/* Another selection replaced ours */
+static void
+ev_view_primary_content_detach_clipboard (GdkContentProvider *provider,
+					  GdkClipboard       *clipboard)
+{
+	EvView *view = EV_VIEW_PRIMARY_CONTENT (provider)->view;
+	EvViewPrivate *priv;
+
+	if (view == NULL)
+		return;
+
+	priv = GET_PRIVATE (view);
+	clear_selection (view);
+	g_clear_object (&priv->link_selected);
+}
+
+static void
+ev_view_primary_content_class_init (EvViewPrimaryContentClass *klass)
+{
+	GdkContentProviderClass *provider_class = GDK_CONTENT_PROVIDER_CLASS (klass);
+
+	provider_class->ref_formats = ev_view_primary_content_ref_formats;
+	provider_class->get_value = ev_view_primary_content_get_value;
+	provider_class->detach_clipboard = ev_view_primary_content_detach_clipboard;
+}
+
+static void
+ev_view_primary_content_init (EvViewPrimaryContent *content)
+{
+}
+
+static void
+ev_view_update_primary_selection (EvView *view)
+{
+	EvViewPrivate *priv = GET_PRIVATE (view);
+
+	if (!priv->primary_content) {
+		priv->primary_content = g_object_new (EV_TYPE_VIEW_PRIMARY_CONTENT, NULL);
+		EV_VIEW_PRIMARY_CONTENT (priv->primary_content)->view = view;
+	}
+
+	gdk_content_provider_content_changed (priv->primary_content);
+	gdk_clipboard_set_content (gtk_widget_get_primary_clipboard (GTK_WIDGET (view)),
+				   priv->primary_content);
+}
+
+static void
+ev_view_release_primary_selection (EvView *view)
+{
+	EvViewPrivate *priv = GET_PRIVATE (view);
+	GdkClipboard *clipboard;
+
+	if (!priv->primary_content)
+		return;
+
+	EV_VIEW_PRIMARY_CONTENT (priv->primary_content)->view = NULL;
+	clipboard = gtk_widget_get_primary_clipboard (GTK_WIDGET (view));
+	if (gdk_clipboard_get_content (clipboard) == priv->primary_content)
+		gdk_clipboard_set_content (clipboard, NULL);
+	g_clear_object (&priv->primary_content);
+}
+
 static void
 ev_view_clipboard_copy (EvView      *view,
 			const gchar *text)
@@ -10270,6 +10380,7 @@ ev_view_copy_link_address (EvView       *view,
 	ev_view_clipboard_copy (view, ev_link_action_get_uri (action));
 
 	priv->link_selected = g_object_ref (action);
+	ev_view_update_primary_selection (view);
 }
 
 /*** Cursor operations ***/
