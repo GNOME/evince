@@ -116,6 +116,31 @@ if enable_pdf
   endforeach
 endif
 
+# The transitions of the presentation are not exported either
+test_ev_view_transition = executable(
+  'test-ev-view-transition',
+  'test-ev-view-transition.c',
+  objects: libevview.extract_all_objects(recursive: false),
+  include_directories: [top_inc, libview_inc],
+  dependencies: [
+    libevtest_dep,
+    libevview_dep.partial_dependency(includes: true, sources: true),
+    gtk_unix_print_dep,
+    gthread_dep,
+    m_dep,
+  ],
+  c_args: ['-DEVINCE_COMPILATION'],
+)
+
+test(
+  'test-ev-view-transition',
+  test_ev_view_transition,
+  env: test_env,
+  protocol: 'tap',
+  args: ['--tap'],
+  suite: 'libview',
+)
+
 # The view tests synthesize input on X11 with XTEST
 test_xtest_deps = [
   dependency('gtk4-x11', required: false),
