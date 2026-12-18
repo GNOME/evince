@@ -118,6 +118,7 @@ typedef struct {
 #define LINK_PREVIEW_DELAY_MS 300             /* Delay before showing preview in milliseconds */
 
 #define SCROLL_SENSITIVITY_THRESHOLD 5
+#define SCROLL_SURFACE_UNITS_PER_STEP 10.0 /* touchpad pixels per wheel step, as GTK 3 on Wayland */
 
 /*** Geometry computations ***/
 static void       compute_border                             (EvView             *view,
@@ -4727,19 +4728,19 @@ ev_view_scroll_event (GtkEventControllerScroll *self, gdouble dx, gdouble dy, Gt
 {
 	EvView *view = EV_VIEW (widget);
 	EvViewPrivate *priv = GET_PRIVATE (view);
-	GdkEvent *event;
 	guint state;
-	GdkScrollDirection direction;
+	gboolean fit_width, fit_height;
 	gint x, y;
 
 	ev_view_link_preview_popover_cleanup (view);
 
-	event = gtk_event_controller_get_current_event (GTK_EVENT_CONTROLLER (self));
 	state = gtk_event_controller_get_current_event_state (GTK_EVENT_CONTROLLER (self))
 			 & gtk_accelerator_get_default_mod_mask ();
-	direction = gdk_scroll_event_get_direction (event);
 
 	if (state == GDK_CONTROL_MASK) {
+		GdkEvent *event = gtk_event_controller_get_current_event (GTK_EVENT_CONTROLLER (self));
+		GdkScrollDirection direction = gdk_scroll_event_get_direction (event);
+
 		ev_document_model_set_sizing_mode (priv->model, EV_SIZING_FREE);
 		ev_document_misc_get_pointer_position (widget, &x, &y);
 		priv->zoom_center_x = x;
@@ -4771,97 +4772,47 @@ ev_view_scroll_event (GtkEventControllerScroll *self, gdouble dx, gdouble dy, Gt
 
 	priv->jump_to_find_result = FALSE;
 
-#if 0
-	/* TODO: implement this in GTK4 */
-	/* Shift+Wheel scrolls the in the perpendicular direction */
+	/* Shift+Wheel scrolls in the perpendicular direction. The scrolled
+	 * window swaps the deltas itself, so only the page turn needs it */
 	if (state & GDK_SHIFT_MASK) {
-		if (event->direction == GDK_SCROLL_UP)
-			event->direction = GDK_SCROLL_LEFT;
-		else if (event->direction == GDK_SCROLL_LEFT)
-			event->direction = GDK_SCROLL_UP;
-		else if (event->direction == GDK_SCROLL_DOWN)
-			event->direction = GDK_SCROLL_RIGHT;
-		else if (event->direction == GDK_SCROLL_RIGHT)
-			event->direction = GDK_SCROLL_DOWN;
-		else if (event->direction == GDK_SCROLL_SMOOTH) {
-			/* Swap the deltas for perpendicular direction */
-			gdouble tmp_delta = event->delta_x;
+		gdouble tmp_delta = dx;
 
-			event->delta_x = event->delta_y;
-			event->delta_y = tmp_delta;
-		}
-
-		event->state &= ~GDK_SHIFT_MASK;
+		dx = dy;
+		dy = tmp_delta;
 		state &= ~GDK_SHIFT_MASK;
 	}
 
 	fit_width = ev_view_page_fits (view, GTK_ORIENTATION_HORIZONTAL);
 	fit_height = ev_view_page_fits (view, GTK_ORIENTATION_VERTICAL);
-	if (state == 0 && !priv->continuous && (fit_width || fit_height)) {
-		switch (event->direction) {
-		case GDK_SCROLL_DOWN:
-			if (fit_height) {
-				ev_view_next_page (view);
-				return TRUE;
-			}
-			break;
-		case GDK_SCROLL_RIGHT:
-			if (fit_width) {
-				ev_view_next_page (view);
-				return TRUE;
-			}
-			break;
-		case GDK_SCROLL_UP:
-			if (fit_height) {
-				ev_view_previous_page (view);
-				return TRUE;
-			}
-			break;
-		case GDK_SCROLL_LEFT:
-			if (fit_width) {
-				ev_view_previous_page (view);
-				return TRUE;
-			}
-			break;
-		case GDK_SCROLL_SMOOTH: {
-			gdouble decrement;
-			if ((fit_width && fit_height) ||
-			    ((fit_height && event->delta_x == 0.0) ||
-			     (fit_width && event->delta_y == 0.0))) {
-				/* Emulate normal scrolling by summing the deltas */
-				priv->total_delta += event->delta_x + event->delta_y;
+	if (state == 0 && !priv->continuous &&
+	    ((fit_width && fit_height) ||
+	     (fit_height && dx == 0.0) ||
+	     (fit_width && dy == 0.0))) {
+		gdouble decrement;
 
-				decrement = priv->total_delta < 0 ? -1.0 : 1.0;
-				for (; fabs (priv->total_delta) >= 1.0; priv->total_delta -= decrement) {
-					if (decrement < 0)
-						ev_view_previous_page (view);
-					else
-						ev_view_next_page (view);
-				}
-
-				return TRUE;
-			}
-		}
-			break;
+		if (gtk_event_controller_scroll_get_unit (self) == GDK_SCROLL_UNIT_SURFACE) {
+			dx /= SCROLL_SURFACE_UNITS_PER_STEP;
+			dy /= SCROLL_SURFACE_UNITS_PER_STEP;
 		}
 
-		return FALSE;
+		/* Emulate normal scrolling by summing the deltas */
+		priv->total_delta += dx + dy;
+
+		decrement = priv->total_delta < 0 ? -1.0 : 1.0;
+		for (; fabs (priv->total_delta) >= 1.0; priv->total_delta -= decrement) {
+			if (decrement < 0)
+				ev_view_previous_page (view);
+			else
+				ev_view_next_page (view);
+		}
+
+		return TRUE;
 	}
 
-	/* Do scroll only on one axis at a time. Issue #866 */
-	if (event->direction == GDK_SCROLL_SMOOTH &&
-	    event->delta_x != 0.0 && event->delta_y != 0.0) {
-		gdouble abs_x, abs_y;
-		abs_x = fabs (event->delta_x);
-		abs_y = fabs (event->delta_y);
-
-		if (abs_y > abs_x)
-			event->delta_x = 0.0;
-		else if (abs_x > abs_y)
-			event->delta_y = 0.0;
-	}
-#endif
-
+	/* GTK 3 also kept smooth scrolling to one axis (#866) by changing
+	 * the event for the scrolled window. GTK 4 events cannot be changed,
+	 * and once a touchpad gesture scrolls, the scrolled window takes its
+	 * events before the view */
 	return FALSE;
 }
 
