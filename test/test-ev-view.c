@@ -5346,6 +5346,92 @@ test_view_primary_selection (void)
 	view_fixture_clear (&f);
 }
 
+typedef struct {
+	gint    count;
+	gdouble x;
+	gdouble y;
+} Popup;
+
+static void
+popup_cb (EvView  *view,
+	  GList   *items,
+	  gdouble  x,
+	  gdouble  y,
+	  Popup   *popup)
+{
+	popup->count++;
+	popup->x = x;
+	popup->y = y;
+}
+
+#ifdef EV_TEST_HAVE_XTEST
+static void
+xtest_key (GtkWidget *widget,
+	   KeySym     modifier,
+	   KeySym     keysym)
+{
+	Display *xdisplay = gdk_x11_display_get_xdisplay (gtk_widget_get_display (widget));
+	KeyCode mod = modifier != NoSymbol ? XKeysymToKeycode (xdisplay, modifier) : 0;
+	KeyCode key = XKeysymToKeycode (xdisplay, keysym);
+
+	if (mod != 0)
+		XTestFakeKeyEvent (xdisplay, mod, True, CurrentTime);
+	XTestFakeKeyEvent (xdisplay, key, True, CurrentTime);
+	XTestFakeKeyEvent (xdisplay, key, False, CurrentTime);
+	if (mod != 0)
+		XTestFakeKeyEvent (xdisplay, mod, False, CurrentTime);
+	XSync (xdisplay, False);
+	run_main_loop_for (100);
+}
+#endif
+
+/* Shift+F10 and the Menu key show the context menu without a pointer:
+ * at the caret, or else at the middle of the view */
+static void
+test_view_context_menu_key (void)
+{
+	ViewFixture f;
+	Popup popup = { 0 };
+	gdouble width, height;
+
+	if (!view_fixture_init (&f, "4-page.pdf"))
+		return;
+
+	g_signal_connect (f.view, "popup", G_CALLBACK (popup_cb), &popup);
+	width = gtk_widget_get_width (f.view);
+	height = gtk_widget_get_height (f.view);
+
+	g_assert_true (gtk_widget_activate_action (f.view, "menu.popup", NULL));
+	g_assert_cmpint (popup.count, ==, 1);
+	g_assert_cmpfloat (popup.x, ==, width / 2);
+	g_assert_cmpfloat (popup.y, ==, height / 2);
+
+	/* The caret is at the start of the text of the first page */
+	ev_view_set_caret_navigation_enabled (EV_VIEW (f.view), TRUE);
+	process_events ();
+	g_assert_true (gtk_widget_activate_action (f.view, "menu.popup", NULL));
+	g_assert_cmpint (popup.count, ==, 2);
+	g_assert_true (popup.x != width / 2 || popup.y != height / 2);
+	g_assert_true (gtk_widget_contains (f.view, popup.x, popup.y));
+	ev_view_set_caret_navigation_enabled (EV_VIEW (f.view), FALSE);
+
+#ifdef EV_TEST_HAVE_XTEST
+	/* Real key presses on X11 */
+	if (xtest_available (f.view)) {
+		g_assert_true (gtk_widget_grab_focus (f.view));
+		xtest_warp (f.view, 5, 5);
+		process_events ();
+		xtest_key (f.view, XK_Shift_L, XK_F10);
+		g_assert_cmpint (popup.count, ==, 3);
+		xtest_key (f.view, NoSymbol, XK_Menu);
+		g_assert_cmpint (popup.count, ==, 4);
+		g_assert_cmpfloat (popup.x, ==, width / 2);
+	}
+#endif
+
+	view_fixture_clear (&f);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -5490,6 +5576,7 @@ main (int argc, char *argv[])
 			      GINT_TO_POINTER (TRUE),
 			      test_view_link_preview_remove_all);
 	g_test_add_func ("/libview/view/primary-selection", test_view_primary_selection);
+	g_test_add_func ("/libview/view/context-menu-key", test_view_context_menu_key);
 	g_test_add_func ("/libview/view/link-preview-hover",
 			 test_view_link_preview_hover);
 	g_test_add_func ("/libview/view/annotation-popup-visible",
