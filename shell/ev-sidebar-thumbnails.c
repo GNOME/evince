@@ -38,11 +38,12 @@
 #include "ev-job-scheduler.h"
 #include "ev-sidebar.h"
 #include "ev-sidebar-page.h"
+#include "ev-sidebar-thumbnails-private.h"
 #include "ev-sidebar-thumbnails.h"
 #include "ev-utils.h"
 #include "ev-window.h"
 
-#define THUMBNAIL_WIDTH 100
+#define THUMBNAIL_WIDTH EV_SIDEBAR_THUMBNAIL_WIDTH
 
 typedef struct _EvThumbsSize
 {
@@ -374,15 +375,12 @@ ev_sidebar_thumbnails_get_loading_icon (EvSidebarThumbnails *sidebar_thumbnails,
 	icon = g_hash_table_lookup (priv->loading_icons, key);
 	if (!icon) {
 		gboolean inverted_colors;
-                gint device_scale = 1;
-
-                device_scale = gtk_widget_get_scale_factor (GTK_WIDGET (sidebar_thumbnails));
 
 		inverted_colors = ev_document_model_get_inverted_colors (priv->model);
-                icon = ev_document_misc_render_loading_thumbnail_surface (GTK_WIDGET (sidebar_thumbnails),
-                                                                          width * device_scale,
-                                                                          height * device_scale,
-                                                                          inverted_colors);
+		icon = ev_document_misc_render_loading_thumbnail_surface (GTK_WIDGET (sidebar_thumbnails),
+									  width,
+									  height,
+									  inverted_colors);
 		g_hash_table_insert (priv->loading_icons, key, icon);
 	} else {
 		g_free (key);
@@ -442,20 +440,16 @@ get_size_for_page (EvSidebarThumbnails *sidebar_thumbnails,
                    gint                *height_return)
 {
 	EvSidebarThumbnailsPrivate *priv = sidebar_thumbnails->priv;
-        gdouble width, height;
-        gint thumbnail_height, device_scale;
+	gdouble page_width, page_height;
+	gint logical_width = 0;
+	gint logical_height = 0;
 
-        device_scale = gtk_widget_get_scale_factor (GTK_WIDGET (sidebar_thumbnails));
-        ev_document_get_page_size (priv->document, page, &width, &height);
-        thumbnail_height = (int)(THUMBNAIL_WIDTH * height / width + 0.5);
+	ev_document_get_page_size (priv->document, page, &page_width, &page_height);
+	ev_sidebar_thumbnails_get_target_size (page_width, page_height, priv->rotation,
+					       &logical_width, &logical_height);
 
-        if (priv->rotation == 90 || priv->rotation == 270) {
-                *width_return = thumbnail_height * device_scale;
-                *height_return = THUMBNAIL_WIDTH * device_scale;
-        } else {
-                *width_return = THUMBNAIL_WIDTH * device_scale;
-                *height_return = thumbnail_height * device_scale;
-        }
+	*width_return = logical_width;
+	*height_return = logical_height;
 }
 
 static void
@@ -487,7 +481,8 @@ add_range (EvSidebarThumbnails *sidebar_thumbnails,
 				    -1);
 
 		if (job == NULL && !thumbnail_set) {
-			gint thumbnail_width, thumbnail_height;
+			gint thumbnail_width = 0;
+			gint thumbnail_height = 0;
 			get_size_for_page (sidebar_thumbnails, page, &thumbnail_width, &thumbnail_height);
 
 			job = ev_job_thumbnail_cairo_new_with_target_size (priv->document,
@@ -587,33 +582,6 @@ adjustment_changed_cb (EvSidebarThumbnails *sidebar_thumbnails)
 	gtk_tree_path_free (path2);
 }
 
-static GdkTexture *
-gdk_texture_new_for_surface (cairo_surface_t *surface)
-{
-  GdkTexture *texture;
-  GBytes *bytes;
-
-  g_return_val_if_fail (cairo_surface_get_type (surface) == CAIRO_SURFACE_TYPE_IMAGE, NULL);
-  g_return_val_if_fail (cairo_image_surface_get_width (surface) > 0, NULL);
-  g_return_val_if_fail (cairo_image_surface_get_height (surface) > 0, NULL);
-
-  bytes = g_bytes_new_with_free_func (cairo_image_surface_get_data (surface),
-                                      cairo_image_surface_get_height (surface)
-                                      * cairo_image_surface_get_stride (surface),
-                                      (GDestroyNotify) cairo_surface_destroy,
-                                      cairo_surface_reference (surface));
-
-  texture = gdk_memory_texture_new (cairo_image_surface_get_width (surface),
-                                    cairo_image_surface_get_height (surface),
-                                    GDK_MEMORY_DEFAULT,
-                                    bytes,
-                                    cairo_image_surface_get_stride (surface));
-
-  g_bytes_unref (bytes);
-
-  return texture;
-}
-
 static void
 ev_sidebar_thumbnails_fill_model (EvSidebarThumbnails *sidebar_thumbnails)
 {
@@ -627,7 +595,7 @@ ev_sidebar_thumbnails_fill_model (EvSidebarThumbnails *sidebar_thumbnails)
 		gchar     *page_label;
 		gchar     *page_string;
 		cairo_surface_t *loading_icon = NULL;
-		GdkTexture *texture;
+		GdkPixbuf *pixbuf;
 		gint       width, height;
 
 		page_label = ev_document_get_page_label (priv->document, i);
@@ -635,7 +603,7 @@ ev_sidebar_thumbnails_fill_model (EvSidebarThumbnails *sidebar_thumbnails)
 		ev_thumbnails_size_cache_get_size (sidebar_thumbnails->priv->size_cache, i,
 						  sidebar_thumbnails->priv->rotation,
 						  &width, &height);
-		if (!loading_icon || (width != prev_width && height != prev_height)) {
+		if (!loading_icon || width != prev_width || height != prev_height) {
 			loading_icon =
 				ev_sidebar_thumbnails_get_loading_icon (sidebar_thumbnails,
 									width, height);
@@ -644,15 +612,15 @@ ev_sidebar_thumbnails_fill_model (EvSidebarThumbnails *sidebar_thumbnails)
 		prev_width = width;
 		prev_height = height;
 
-		texture = gdk_texture_new_for_surface (loading_icon);
+		pixbuf = ev_sidebar_thumbnails_pixbuf_new_for_surface (loading_icon);
 
 		gtk_list_store_append (priv->list_store, &iter);
 		gtk_list_store_set (priv->list_store, &iter,
 				    COLUMN_PAGE_STRING, page_string,
-				    COLUMN_SURFACE, texture,
+				    COLUMN_SURFACE, pixbuf,
 				    COLUMN_THUMBNAIL_SET, FALSE,
 				    -1);
-		g_object_unref (texture);
+		g_object_unref (pixbuf);
 		g_free (page_label);
 		g_free (page_string);
 	}
@@ -863,34 +831,30 @@ thumbnail_job_completed_callback (EvJobThumbnailCairo *job,
         GtkWidget                  *widget = GTK_WIDGET (sidebar_thumbnails);
 	EvSidebarThumbnailsPrivate *priv = sidebar_thumbnails->priv;
 	GtkTreeIter                *iter;
-        cairo_surface_t            *surface;
-	GdkTexture                 *texture;
-        gint                        device_scale;
+	cairo_surface_t            *surface;
+	GdkPixbuf                  *pixbuf;
 
-        if (ev_job_is_failed (EV_JOB (job)))
-          return;
+	if (ev_job_is_failed (EV_JOB (job)))
+		return;
 
-        device_scale = gtk_widget_get_scale_factor (widget);
-        cairo_surface_set_device_scale (job->thumbnail_surface, device_scale, device_scale);
-
-        surface = ev_document_misc_render_thumbnail_surface_with_frame (widget,
-                                                                        job->thumbnail_surface,
-                                                                        -1, -1);
+	surface = ev_document_misc_render_thumbnail_surface_with_frame (widget,
+									job->thumbnail_surface,
+									-1, -1);
 
 	iter = (GtkTreeIter *) g_object_get_data (G_OBJECT (job), "tree_iter");
 	if (priv->inverted_colors)
 		ev_document_misc_invert_surface (surface);
 
-	texture = gdk_texture_new_for_surface (surface);
+	pixbuf = ev_sidebar_thumbnails_pixbuf_new_for_surface (surface);
 
 	gtk_list_store_set (priv->list_store,
 			    iter,
-			    COLUMN_SURFACE, texture,
+			    COLUMN_SURFACE, pixbuf,
 			    COLUMN_THUMBNAIL_SET, TRUE,
 			    COLUMN_JOB, NULL,
 			    -1);
-	g_object_unref (texture);
-        cairo_surface_destroy (surface);
+	g_object_unref (pixbuf);
+	cairo_surface_destroy (surface);
 
 	gtk_widget_queue_draw (priv->icon_view);
 }
@@ -1010,12 +974,13 @@ static gboolean
 iter_is_blank_thumbnail (GtkTreeModel *tree_model,
 			 GtkTreeIter  *iter)
 {
-	GdkTexture *texture = NULL;
+	GdkPixbuf *pixbuf = NULL;
 	EvJob *job = NULL;
 	gboolean thumbnail_set = FALSE;
+	gboolean is_blank_thumbnail;
 
 	gtk_tree_model_get (tree_model, iter,
-			    COLUMN_SURFACE, &texture,
+			    COLUMN_SURFACE, &pixbuf,
 			    COLUMN_THUMBNAIL_SET, &thumbnail_set,
 			    COLUMN_JOB, &job, -1);
 
@@ -1023,7 +988,11 @@ iter_is_blank_thumbnail (GtkTreeModel *tree_model,
 	 * other items in the GtkIconView as it's the only one which
 	 * has the COLUMN_SURFACE as NULL while COLUMN_THUMBNAIL_SET
 	 * is set to TRUE. */
-	return texture == NULL && job == NULL && thumbnail_set;
+	is_blank_thumbnail = pixbuf == NULL && job == NULL && thumbnail_set;
+	g_clear_object (&pixbuf);
+	g_clear_object (&job);
+
+	return is_blank_thumbnail;
 }
 
 /* Returns the total horizontal(left+right) width of thumbnail frames.
