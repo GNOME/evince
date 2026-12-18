@@ -279,8 +279,10 @@ animation_tick_cb (GtkWidget     *widget,
 	effect = ev_document_transition_get_effect (
 			EV_DOCUMENT_TRANSITION (pview->document),
 			pview->current_page);
-	g_object_get (effect, "duration-real", &duration, NULL);
-	g_object_unref (effect);
+	if (effect != NULL) {
+		g_object_get (effect, "duration-real", &duration, NULL);
+		g_object_unref (effect);
+	}
 
 	if (pview->transition_time >= duration) {
 		ev_view_presentation_transition_start (pview);
@@ -940,24 +942,27 @@ ev_view_presentation_animation_snapshot (EvViewPresentation *pview,
 					 GtkSnapshot *snapshot,
 					 graphene_rect_t *area)
 {
-	GtkNative *native = gtk_widget_get_native (GTK_WIDGET (pview));
-	GskRenderer *renderer = gtk_native_get_renderer (native);
-	double duration;
-
 	g_autoptr(EvTransitionEffect) effect = ev_document_transition_get_effect (
 					EV_DOCUMENT_TRANSITION (pview->document),
 					pview->current_page);
-	g_object_get (effect, "duration-real", &duration, NULL);
+	EvTransitionEffectType type;
+	double duration;
 
-	gdouble progress = pview->transition_time / duration;
+	if (effect == NULL)
+		return FALSE;
 
-	if (progress >= 1.)
+	g_object_get (effect, "duration-real", &duration, "type", &type, NULL);
+
+	if (type == EV_TRANSITION_EFFECT_REPLACE || pview->transition_time >= duration)
 		return FALSE;
 
 	// TODO: handle different page size
-	return ev_view_transition_snapshot (snapshot, renderer, effect,
-					    pview->previous_texture, pview->current_texture,
-					    area, progress, pview->inverted_colors);
+	ev_view_transition_snapshot (snapshot, effect,
+				     pview->previous_texture, pview->current_texture,
+				     area, pview->transition_time / duration,
+				     pview->inverted_colors);
+
+	return TRUE;
 }
 
 static void ev_view_presentation_snapshot(GtkWidget *widget, GtkSnapshot *snapshot)

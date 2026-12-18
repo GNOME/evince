@@ -104,7 +104,7 @@ render (Fixture            *f,
 	GdkTexture *texture;
 	guint32 *pixels = g_new0 (guint32, VIEWPORT * VIEWPORT);
 
-	ev_view_transition_snapshot (snapshot, f->renderer, effect,
+	ev_view_transition_snapshot (snapshot, effect,
 				     with_previous ? f->previous : NULL,
 				     f->current, &area, progress,
 				     f->inverted_colors);

@@ -30,13 +30,11 @@
 /* Appends to @snapshot the transition of @effect between the pages
  * @previous (may be NULL) and @current, drawn in @area, with their
  * colours inverted if @inverted_colors. @progress goes from 0 (the
- * previous page) to 1 (the current one). Returns FALSE, without drawing
- * anything, if the transition cannot be drawn. */
-gboolean ev_view_transition_snapshot (GtkSnapshot           *snapshot,
-				      GskRenderer           *renderer,
-				      EvTransitionEffect    *effect,
-				      GdkTexture            *previous,
-				      GdkTexture            *current,
-				      const graphene_rect_t *area,
-				      gdouble                progress,
-				      gboolean               inverted_colors);
+ * previous page) to 1 (the current one). */
+void ev_view_transition_snapshot (GtkSnapshot           *snapshot,
+				  EvTransitionEffect    *effect,
+				  GdkTexture            *previous,
+				  GdkTexture            *current,
+				  const graphene_rect_t *area,
+				  gdouble                progress,
+				  gboolean               inverted_colors);
