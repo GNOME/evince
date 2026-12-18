@@ -35,6 +35,7 @@ sources = files(
   #'ev-view-accessible.c',
   'ev-view-cursor.c',
   'ev-view-presentation.c',
+  'ev-view-transition.c',
 )
 
 marshal = 'ev-view-marshal'

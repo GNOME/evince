@@ -26,6 +26,7 @@
 #include <gdk/gdk.h>
 
 #include "ev-view-presentation.h"
+#include "ev-view-transition.h"
 #include "ev-jobs.h"
 #include "ev-job-scheduler.h"
 #include "ev-view-cursor.h"
@@ -932,89 +933,6 @@ ev_view_presentation_snapshot_end_page (EvViewPresentation *pview, GtkSnapshot *
 	g_object_unref (layout);
 }
 
-static GskGLShader *
-ev_view_presentation_load_shader (EvTransitionEffectType type)
-{
-	static const char *shader_resources[] = {
-		[EV_TRANSITION_EFFECT_REPLACE] = NULL,
-		[EV_TRANSITION_EFFECT_SPLIT] = "/org/gnome/evince/shader/split.glsl",
-		[EV_TRANSITION_EFFECT_WIPE] = "/org/gnome/evince/shader/wipe.glsl",
-		[EV_TRANSITION_EFFECT_COVER] = "/org/gnome/evince/shader/cover.glsl",
-		[EV_TRANSITION_EFFECT_UNCOVER] = "/org/gnome/evince/shader/uncover.glsl",
-		[EV_TRANSITION_EFFECT_DISSOLVE] = "/org/gnome/evince/shader/dissolve.glsl",
-		[EV_TRANSITION_EFFECT_PUSH] = "/org/gnome/evince/shader/push.glsl",
-		[EV_TRANSITION_EFFECT_BOX] = "/org/gnome/evince/shader/box.glsl",
-		[EV_TRANSITION_EFFECT_BLINDS] = "/org/gnome/evince/shader/blinds.glsl",
-		[EV_TRANSITION_EFFECT_FLY] = "/org/gnome/evince/shader/fly.glsl",
-		[EV_TRANSITION_EFFECT_GLITTER] = "/org/gnome/evince/shader/glitter.glsl",
-		[EV_TRANSITION_EFFECT_FADE] = "/org/gnome/evince/shader/fade.glsl",
-	};
-
-	static GskGLShader *shaders[G_N_ELEMENTS (shader_resources)] = {};
-
-	if (type >= G_N_ELEMENTS (shader_resources) || !shader_resources[type])
-		return NULL;
-
-	if (!shaders[type]) {
-		shaders[type] = gsk_gl_shader_new_from_resource (shader_resources[type]);
-		g_assert (shaders[type] != NULL);
-	}
-
-	return shaders[type];
-}
-
-static GBytes *
-ev_view_presentation_build_shader_args (GskGLShader *shader,
-					EvTransitionEffect *effect,
-					gdouble progress)
-{
-	GskShaderArgsBuilder *builder = gsk_shader_args_builder_new (shader, NULL);
-	EvTransitionEffectType type;
-	EvTransitionEffectAlignment alignment;
-	EvTransitionEffectDirection direction;
-	gint angle;
-	gdouble scale;
-
-	g_object_get (effect, "type", &type, NULL);
-
-	switch (type) {
-	case EV_TRANSITION_EFFECT_SPLIT:
-		g_object_get (effect, "direction", &direction,
-				"alignment", &alignment, NULL);
-		gsk_shader_args_builder_set_int (builder, 1, direction);
-		gsk_shader_args_builder_set_int (builder, 2, alignment);
-		break;
-	case EV_TRANSITION_EFFECT_WIPE:
-	case EV_TRANSITION_EFFECT_PUSH:
-	case EV_TRANSITION_EFFECT_COVER:
-	case EV_TRANSITION_EFFECT_UNCOVER:
-	case EV_TRANSITION_EFFECT_GLITTER:
-		g_object_get (effect, "angle", &angle, NULL);
-		gsk_shader_args_builder_set_int (builder, 1, angle);
-		break;
-	case EV_TRANSITION_EFFECT_BOX:
-		g_object_get (effect, "direction", &direction, NULL);
-		gsk_shader_args_builder_set_int (builder, 1, direction);
-		break;
-	case EV_TRANSITION_EFFECT_BLINDS:
-		g_object_get (effect, "alignment", &alignment, NULL);
-		gsk_shader_args_builder_set_int (builder, 1, alignment);
-		break;
-	case EV_TRANSITION_EFFECT_FLY:
-		g_object_get (effect, "angle", &angle,
-				"scale", &scale, NULL);
-		gsk_shader_args_builder_set_int (builder, 1, angle);
-		gsk_shader_args_builder_set_float (builder, 2, scale);
-		break;
-	default:
-		g_assert_not_reached ();
-	}
-
-	gsk_shader_args_builder_set_float (builder, 0, progress);
-
-	return gsk_shader_args_builder_free_to_args (builder);
-}
-
 /* Draws the transition to the current page, and returns FALSE if there
  * is none to draw */
 static gboolean
@@ -1024,62 +942,22 @@ ev_view_presentation_animation_snapshot (EvViewPresentation *pview,
 {
 	GtkNative *native = gtk_widget_get_native (GTK_WIDGET (pview));
 	GskRenderer *renderer = gtk_native_get_renderer (native);
-	GskGLShader *shader;
 	double duration;
-	EvTransitionEffectType type;
-	GError *error = NULL;
-
-	int width = gtk_widget_get_width (GTK_WIDGET (pview));
-	int height = gtk_widget_get_height (GTK_WIDGET (pview));
 
 	g_autoptr(EvTransitionEffect) effect = ev_document_transition_get_effect (
 					EV_DOCUMENT_TRANSITION (pview->document),
 					pview->current_page);
-	g_object_get (effect, "duration-real", &duration, "type", &type, NULL);
-
-	shader = ev_view_presentation_load_shader (type);
+	g_object_get (effect, "duration-real", &duration, NULL);
 
 	gdouble progress = pview->transition_time / duration;
 
 	if (progress >= 1.)
 		return FALSE;
 
-	if (shader && gsk_gl_shader_compile (shader, renderer, &error)) {
-		if (pview->inverted_colors) {
-			gtk_snapshot_push_blend (snapshot, GSK_BLEND_MODE_DIFFERENCE);
-			gtk_snapshot_append_color (snapshot, &(GdkRGBA) { 1., 1., 1., 1.}, area);
-			gtk_snapshot_pop (snapshot);
-		}
-
-		gtk_snapshot_push_gl_shader (snapshot, shader, &GRAPHENE_RECT_INIT (0, 0, width, height),
-					ev_view_presentation_build_shader_args (shader, effect, progress));
-
-		// TODO: handle different page size
-		if (pview->previous_texture)
-			gtk_snapshot_append_texture (snapshot, pview->previous_texture, area);
-		else
-			gtk_snapshot_append_color (snapshot, &(GdkRGBA){0., 0., 0., 1.}, area);
-
-		gtk_snapshot_gl_shader_pop_texture (snapshot); /* current child */
-
-		gtk_snapshot_append_texture (snapshot, pview->current_texture, area);
-		gtk_snapshot_gl_shader_pop_texture (snapshot); /* next child */
-		gtk_snapshot_pop(snapshot);
-
-		if (pview->inverted_colors)
-			gtk_snapshot_pop (snapshot);
-
-		return TRUE;
-	}
-
-	if (error)
-		g_warning ("failed to compile shader '%s'\n", error->message);
-	else if (type != EV_TRANSITION_EFFECT_REPLACE)
-		g_warning ("shader for type %d is not implemented\n", type);
-
-	g_clear_pointer (&error, g_error_free);
-
-	return FALSE;
+	// TODO: handle different page size
+	return ev_view_transition_snapshot (snapshot, renderer, effect,
+					    pview->previous_texture, pview->current_texture,
+					    area, progress, pview->inverted_colors);
 }
 
 static void ev_view_presentation_snapshot(GtkWidget *widget, GtkSnapshot *snapshot)
