@@ -25,19 +25,15 @@
 #include "mdvi.h"
 #include "private.h"
 
-void	mdvi_init_kpathsea(const char *program,
+void	mdvi_init_kpathsea(const char *program, const char *progname,
 	const char *mfmode, const char *font, int dpi,
 	const char *texmfcnf)
 {
-	const char *p;
-
 	/* Stop meaningless output generation. */
 	kpse_make_tex_discard_errors = FALSE;
 
-	p = strrchr(program, '/');
-	p = (p ? p + 1 : program);
-	kpse_set_program_name(program, p);
-	kpse_init_prog(p, dpi, mfmode, font);
+	kpse_set_program_name(program, progname);
+	kpse_init_prog(progname, dpi, mfmode, font);
 	kpse_set_program_enabled(kpse_any_glyph_format, 1, kpse_src_compile);
 	kpse_set_program_enabled(kpse_pk_format, 1, kpse_src_compile);
 	kpse_set_program_enabled(kpse_tfm_format, 1, kpse_src_compile);

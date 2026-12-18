@@ -40,6 +40,8 @@
 #endif
 #include <stdlib.h>
 
+#define SELF_EXE "/proc/self/exe"
+
 static GMutex dvi_context_mutex;
 
 enum {
@@ -246,12 +248,19 @@ dvi_document_class_init (DviDocumentClass *klass)
 {
 	GObjectClass    *gobject_class = G_OBJECT_CLASS (klass);
 	EvDocumentClass *ev_document_class = EV_DOCUMENT_CLASS (klass);
+	const gchar *program = "evince";
 	gchar *texmfcnf;
 
 	gobject_class->finalize = dvi_document_finalize;
 
+	/* kpathsea looks for the program in PATH to locate itself, and exits
+	 * if it is not there: programs other than Evince use this backend,
+	 * and the backend sandbox's helper runs with a minimal PATH */
+	if (g_file_test (SELF_EXE, G_FILE_TEST_EXISTS))
+		program = SELF_EXE;
+
 	texmfcnf = get_texmfcnf();
-	mdvi_init_kpathsea ("evince", MDVI_MFMODE, MDVI_FALLBACK_FONT, MDVI_DPI, texmfcnf);
+	mdvi_init_kpathsea (program, "evince", MDVI_MFMODE, MDVI_FALLBACK_FONT, MDVI_DPI, texmfcnf);
 	g_free(texmfcnf);
 
 	mdvi_register_special ("Color", "color", NULL, dvi_document_do_color_special, 1);
