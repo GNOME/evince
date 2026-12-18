@@ -6124,8 +6124,12 @@ ev_view_remove_all_form_fields (EvView *view)
 static void
 ev_view_remove_all (EvView *view)
 {
-	GtkWidget *child = gtk_widget_get_first_child (GTK_WIDGET (view));
+	GtkWidget *child;
 
+	/* The link preview is one of the children */
+	ev_view_link_preview_popover_cleanup (view);
+
+	child = gtk_widget_get_first_child (GTK_WIDGET (view));
 	while (child != NULL) {
 		GtkWidget *next = gtk_widget_get_next_sibling (child);
 
@@ -7872,7 +7876,6 @@ ev_view_dispose (GObject *object)
 	EvViewPrivate *priv = GET_PRIVATE (view);
 
 	/* Before the document goes, so the text fields are saved */
-	ev_view_link_preview_popover_cleanup (view);
 	ev_view_remove_all (view);
 
 	if (priv->model) {
