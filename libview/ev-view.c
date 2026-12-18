@@ -7127,61 +7127,44 @@ ev_view_activate_form_field (EvView      *view,
 	return handled;
 }
 
-#if 0
+/* Space does not follow links, as on the web */
 static gboolean
-current_event_is_space_key_press (void)
+ev_view_activate_focused_element (EvView   *view,
+				  gboolean  follow_links)
 {
-	GdkEvent *current_event;
-	guint     keyval;
-	gboolean  is_space_key_press;
+	EvViewPrivate *priv = GET_PRIVATE (view);
 
-	current_event = gtk_get_current_event ();
-	if (!current_event)
+	if (!priv->focused_element || !priv->focused_element->data)
 		return FALSE;
 
-	is_space_key_press = current_event->type == GDK_KEY_PRESS &&
-		gdk_event_get_keyval (current_event, &keyval) &&
-		(keyval == GDK_KEY_space || keyval == GDK_KEY_KP_Space);
-	gdk_event_free (current_event);
+	if (EV_IS_DOCUMENT_FORMS (priv->document) &&
+	    EV_IS_FORM_FIELD (priv->focused_element->data))
+		return ev_view_activate_form_field (view, EV_FORM_FIELD (priv->focused_element->data));
 
-	return is_space_key_press;
-}
-#endif
+	if (follow_links &&
+	    EV_IS_DOCUMENT_LINKS (priv->document) &&
+	    EV_IS_LINK (priv->focused_element->data)) {
+		ev_view_handle_link (view, EV_LINK (priv->focused_element->data));
+		return TRUE;
+	}
 
-static gboolean
-ev_view_activate_link (EvView *view,
-		       EvLink *link)
-{
-#if 0
-	/* Most of the GtkWidgets emit activate on both Space and Return key press,
-	 * but we don't want to activate links on Space for consistency with the Web.
-	 */
-	if (current_event_is_space_key_press ())
-		return FALSE;
-#endif
-	ev_view_handle_link (view, link);
-
-	return TRUE;
+	return FALSE;
 }
 
 static void
 ev_view_activate (EvView *view)
 {
-	EvViewPrivate *priv = GET_PRIVATE (view);
-	if (!priv->focused_element || !priv->focused_element->data)
-		return;
+	ev_view_activate_focused_element (view, TRUE);
+}
 
-	if (EV_IS_DOCUMENT_FORMS (priv->document) &&
-	    EV_IS_FORM_FIELD (priv->focused_element->data)) {
-		ev_view_activate_form_field (view, EV_FORM_FIELD (priv->focused_element->data));
-		return;
-	}
-
-	if (EV_IS_DOCUMENT_LINKS (priv->document) &&
-	    EV_IS_LINK (priv->focused_element->data)) {
-		ev_view_activate_link (view, EV_LINK (priv->focused_element->data));
-		return;
-	}
+/* When the key activates nothing, GTK goes on with its scroll binding */
+static gboolean
+ev_view_activate_binding (GtkWidget *widget,
+			  GVariant  *args,
+			  gpointer   user_data)
+{
+	return ev_view_activate_focused_element (EV_VIEW (widget),
+						 g_variant_get_boolean (args));
 }
 
 static gboolean
@@ -8326,16 +8309,16 @@ ev_view_class_init (EvViewClass *class)
 	/* We can't use the bindings defined in GtkWindow for Space and Return,
 	 * because we also have those bindings for scrolling.
 	 */
-	gtk_widget_class_add_binding_signal (widget_class, GDK_KEY_space, 0,
-				      "activate", NULL);
-	gtk_widget_class_add_binding_signal (widget_class, GDK_KEY_KP_Space, 0,
-				      "activate", NULL);
-	gtk_widget_class_add_binding_signal (widget_class, GDK_KEY_Return, 0,
-				      "activate", NULL);
-	gtk_widget_class_add_binding_signal (widget_class, GDK_KEY_ISO_Enter, 0,
-				      "activate", NULL);
-	gtk_widget_class_add_binding_signal (widget_class, GDK_KEY_KP_Enter, 0,
-				      "activate", NULL);
+	gtk_widget_class_add_binding (widget_class, GDK_KEY_space, 0,
+				      ev_view_activate_binding, "b", FALSE);
+	gtk_widget_class_add_binding (widget_class, GDK_KEY_KP_Space, 0,
+				      ev_view_activate_binding, "b", FALSE);
+	gtk_widget_class_add_binding (widget_class, GDK_KEY_Return, 0,
+				      ev_view_activate_binding, "b", TRUE);
+	gtk_widget_class_add_binding (widget_class, GDK_KEY_ISO_Enter, 0,
+				      ev_view_activate_binding, "b", TRUE);
+	gtk_widget_class_add_binding (widget_class, GDK_KEY_KP_Enter, 0,
+				      ev_view_activate_binding, "b", TRUE);
 
 	gtk_widget_class_add_binding_signal (widget_class, GDK_KEY_Return, 0, "scroll",
 				      "(ii)", GTK_SCROLL_PAGE_FORWARD, GTK_ORIENTATION_VERTICAL);
