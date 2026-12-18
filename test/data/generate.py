@@ -514,6 +514,56 @@ def make_more_pdf():
     w.write(out('test-more.pdf'), catalog)
 
 
+def make_transitions_pdf():
+    w = PDFWriter()
+    catalog = w.reserve()
+    pages = w.reserve()
+    font = w.add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica '
+                 '/Encoding /WinAnsiEncoding >>')
+    transitions = [
+        '',
+        '/S /Split /Dm /H /M /I',
+        '/S /Split /Dm /V /M /O',
+        '/S /Blinds /Dm /H',
+        '/S /Box /M /O',
+        '/S /Wipe /Di 0',
+        '/S /Dissolve',
+        '/S /Glitter /Di 270',
+        '/S /Fly /Di 0 /SS 0.5',
+        '/S /Push /Di 0',
+        '/S /Cover /Di 270',
+        '/S /Uncover /Di 0',
+        '/S /Fade',
+        '/S /Wipe /Di 90',
+        '/S /Push /Di 270',
+        '/S /Cover /Di 90',
+        '/S /Uncover /Di 180',
+        '/S /Glitter /Di 315',
+        '/S /Fly /Di 90 /SS 0.5 /M /O',
+    ]
+    colours = ['1 0 0', '0 0.6 0', '0 0 1', '0.9 0.6 0', '0.6 0 0.6',
+               '0 0.6 0.6', '0.5 0.5 0.5']
+    kids = []
+    for index, transition in enumerate(transitions):
+        # A coloured page with a black bar at the top left and its number
+        content = w.stream('', '%s rg 0 0 %d %d re f\n'
+                               '0 g 10 %d 60 20 re f\n'
+                               'BT /F1 40 Tf 1 g 60 140 Td (%d) Tj ET'
+                           % (colours[index % len(colours)], WIDTH, HEIGHT,
+                              HEIGHT - 30, index + 1))
+        trans = ('/Trans << /Type /Trans /D 1 %s >> ' % transition
+                 if transition else '')
+        kids.append(w.add('<< /Type /Page /Parent %d 0 R '
+                          '/MediaBox [0 0 %d %d] '
+                          '/Resources << /Font << /F1 %d 0 R >> >> '
+                          '/Contents %d 0 R %s>>'
+                          % (pages, WIDTH, HEIGHT, font, content, trans)))
+    w.set(pages, '<< /Type /Pages /Kids [%s] /Count %d >>'
+          % (' '.join('%d 0 R' % k for k in kids), len(kids)))
+    w.set(catalog, '<< /Type /Catalog /Pages %d 0 R >>' % pages)
+    w.write(out('test-transitions.pdf'), catalog)
+
+
 DJVU_PAGE_ANT = [
     # Pages are 400x600 pixels at 144 dpi; areas are (x y width height)
     # from the bottom left
@@ -871,6 +921,7 @@ def main():
     make_password_pdf()
     make_features_pdf()
     make_more_pdf()
+    make_transitions_pdf()
     make_bad_links_pdf()
     make_bad_xmp_pdf()
     make_outline_newlines_pdf()
