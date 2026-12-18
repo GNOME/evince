@@ -108,6 +108,7 @@ static void         thumbnail_job_completed_callback       (EvJobThumbnailCairo 
 							    EvSidebarThumbnails     *sidebar_thumbnails);
 static void         ev_sidebar_thumbnails_reload           (EvSidebarThumbnails     *sidebar_thumbnails);
 static void         adjustment_changed_cb                  (EvSidebarThumbnails     *sidebar_thumbnails);
+static void         schedule_adjustment_changed_cb         (EvSidebarThumbnails     *sidebar_thumbnails);
 static void         check_toggle_blank_first_dual_mode     (EvSidebarThumbnails     *sidebar_thumbnails);
 
 G_DEFINE_TYPE_EXTENDED (EvSidebarThumbnails,
@@ -322,7 +323,7 @@ ev_sidebar_thumbnails_map (GtkWidget *widget)
 
 	GTK_WIDGET_CLASS (ev_sidebar_thumbnails_parent_class)->map (widget);
 
-	adjustment_changed_cb (sidebar);
+	schedule_adjustment_changed_cb (sidebar);
 }
 
 static void
@@ -353,6 +354,7 @@ ev_sidebar_thumbnails_size_allocate (GtkWidget	*widget,
 
                 /* Might have a new number of columns, reset current page */
                 ev_sidebar_check_reset_current_page (sidebar);
+		schedule_adjustment_changed_cb (sidebar);
         }
 }
 
@@ -518,13 +520,26 @@ update_visible_range (EvSidebarThumbnails *sidebar_thumbnails,
 	EvSidebarThumbnailsPrivate *priv = sidebar_thumbnails->priv;
 	int old_start_page, old_end_page;
 	int n_pages_in_visible_range;
+	int last_model_row;
+
+	if (priv->n_pages <= 0)
+		return;
+
+	last_model_row = priv->n_pages - 1;
+	if (priv->blank_first_dual_mode)
+		last_model_row++;
+
+	start_page = CLAMP (start_page, 0, last_model_row);
+	end_page = CLAMP (end_page, 0, last_model_row);
+	if (start_page > end_page)
+		return;
 
 	/* Preload before and after current visible scrolling range, the same amount of
 	 * thumbs in it, to help prevent thumbnail creation happening in the user's sight.
 	 * https://bugzilla.gnome.org/show_bug.cgi?id=342110#c15 */
 	n_pages_in_visible_range = (end_page - start_page) + 1;
 	start_page = MAX (0, start_page - n_pages_in_visible_range);
-	end_page = MIN (priv->n_pages - 1, end_page + n_pages_in_visible_range);
+	end_page = MIN (last_model_row, end_page + n_pages_in_visible_range);
 
 	old_start_page = priv->start_page;
 	old_end_page = priv->end_page;
@@ -554,6 +569,9 @@ adjustment_changed_cb (EvSidebarThumbnails *sidebar_thumbnails)
 	GtkTreePath *path2 = NULL;
 	gdouble page_size;
 
+	if (!priv->document || priv->n_pages <= 0)
+		return;
+
 	/* Widget is not currently visible */
 	if (!gtk_widget_get_mapped (GTK_WIDGET (sidebar_thumbnails)))
 		return;
@@ -566,8 +584,16 @@ adjustment_changed_cb (EvSidebarThumbnails *sidebar_thumbnails)
 	if (priv->icon_view) {
 		if (! gtk_widget_get_realized (priv->icon_view))
 			return;
-		if (! gtk_icon_view_get_visible_range (GTK_ICON_VIEW (priv->icon_view), &path, &path2))
+		if (! gtk_icon_view_get_visible_range (GTK_ICON_VIEW (priv->icon_view), &path, &path2)) {
+			gint page;
+
+			if (!priv->model)
+				return;
+
+			page = ev_document_model_get_page (priv->model);
+			update_visible_range (sidebar_thumbnails, page, page);
 			return;
+		}
 	} else {
 		return;
 	}
@@ -776,6 +802,16 @@ refresh (EvSidebarThumbnails *sidebar_thumbnails)
 }
 
 static void
+schedule_adjustment_changed_cb (EvSidebarThumbnails *sidebar_thumbnails)
+{
+	if (sidebar_thumbnails->priv->refresh_idle_id != 0)
+		return;
+
+	sidebar_thumbnails->priv->refresh_idle_id =
+		g_idle_add_once ((GSourceOnceFunc)refresh, sidebar_thumbnails);
+}
+
+static void
 ev_sidebar_thumbnails_reload (EvSidebarThumbnails *sidebar_thumbnails)
 {
 	EvDocumentModel *model;
@@ -797,9 +833,7 @@ ev_sidebar_thumbnails_reload (EvSidebarThumbnails *sidebar_thumbnails)
 	sidebar_thumbnails->priv->end_page = -1;
 	ev_sidebar_thumbnails_set_current_page (sidebar_thumbnails,
 						ev_document_model_get_page (model));
-	if (sidebar_thumbnails->priv->refresh_idle_id == 0)
-		sidebar_thumbnails->priv->refresh_idle_id =
-			g_idle_add_once ((GSourceOnceFunc)refresh, sidebar_thumbnails);
+	schedule_adjustment_changed_cb (sidebar_thumbnails);
 }
 
 static void
@@ -909,7 +943,7 @@ ev_sidebar_thumbnails_document_changed_cb (EvDocumentModel     *model,
 	sidebar_thumbnails->priv->end_page = -1;
 	ev_sidebar_thumbnails_set_current_page (sidebar_thumbnails,
 						ev_document_model_get_page (model));
-	adjustment_changed_cb (sidebar_thumbnails);
+	schedule_adjustment_changed_cb (sidebar_thumbnails);
 }
 
 static void
