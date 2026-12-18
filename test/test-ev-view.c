@@ -3853,6 +3853,77 @@ wait_for_link_preview (GtkWidget *view,
 	return !timed_out;
 }
 
+/* The link preview is a child of the view, which removes all its children
+ * when the document is rotated or replaced: the preview was freed but still
+ * used. Rotated while it waits to be shown, or replaced once it is shown. */
+static void
+test_view_link_preview_remove_all (gconstpointer data)
+{
+	gboolean         reload = GPOINTER_TO_INT (data);
+	EvDocument      *document;
+	EvDocument      *reloaded;
+	EvDocumentModel *model;
+	EvRectangle      area;
+	GtkWidget       *window;
+	GtkWidget       *view;
+	GdkRectangle     page_area;
+	GtkBorder        border;
+	gdouble          x, y;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+#if EV_TEST_HAVE_PDF
+	document = ev_test_load_document_or_fail ("test-links.pdf");
+#else
+	g_test_skip ("PDF backend not built");
+	return;
+#endif
+
+	area = find_goto_dest_link (document);
+
+	model = ev_document_model_new_with_document (document);
+	ev_document_model_set_sizing_mode (model, EV_SIZING_FREE);
+	ev_document_model_set_scale (model, 1.0);
+	window = create_view_window (model, &view);
+	g_assert_true (wait_for_page_data (view));
+	g_assert_true (ev_view_get_page_extents (EV_VIEW (view), 0, &page_area, &border));
+	x = page_area.x + border.left + (area.x1 + area.x2) / 2;
+	y = page_area.y + border.top + (area.y1 + area.y2) / 2;
+
+	motion_at (view, x, y);
+	ev_test_wait_until (get_link_preview (view) != NULL);
+	g_assert_nonnull (get_link_preview (view));
+	g_assert_false (gtk_widget_get_mapped (get_link_preview (view)));
+	if (reload) {
+		/* Once the delay to show it ran out. Not until it maps: on
+		 * X11 it did not always map when several runs of the test
+		 * shared the X server */
+		run_main_loop_for (500);
+		g_assert_nonnull (get_link_preview (view));
+		reloaded = ev_test_load_document_or_fail ("test-links.pdf");
+		ev_document_model_set_document (model, reloaded);
+		g_object_unref (reloaded);
+	} else {
+		ev_document_model_set_rotation (model, 90);
+	}
+	g_assert_null (get_link_preview (view));
+
+	/* Let the delay to show it run out, then leave the link */
+	run_main_loop_for (500);
+	motion_at (view, 1, 1);
+	run_main_loop_for (100);
+	g_assert_null (get_link_preview (view));
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	run_main_loop_for (100);
+
+	g_object_unref (model);
+	g_object_unref (document);
+}
+
 #ifdef EV_TEST_HAVE_XTEST
 /* Moves the pointer to a point of page 1 of test-more.pdf, in points from
  * the bottom left corner */
@@ -5237,6 +5308,12 @@ main (int argc, char *argv[])
 			 test_view_link_preview_texture_freed);
 	g_test_add_func ("/libview/view/space-return-scroll",
 			 test_view_space_return_scroll);
+	g_test_add_data_func ("/libview/view/link-preview-remove-all/rotate",
+			      GINT_TO_POINTER (FALSE),
+			      test_view_link_preview_remove_all);
+	g_test_add_data_func ("/libview/view/link-preview-remove-all/reload",
+			      GINT_TO_POINTER (TRUE),
+			      test_view_link_preview_remove_all);
 	g_test_add_func ("/libview/view/link-preview-hover",
 			 test_view_link_preview_hover);
 	g_test_add_func ("/libview/view/annotation-popup-visible",
