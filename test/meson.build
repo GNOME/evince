@@ -189,7 +189,8 @@ if enable_viewer and enable_pdf
   hidpi_env.set('GDK_SCALE', '2')
 
   shell_tests = ['test-ev-window-close', 'test-ev-recent-view',
-                 'test-ev-properties-fonts', 'test-ev-thumbnail-frames']
+                 'test-ev-properties-fonts', 'test-ev-thumbnail-frames',
+                 'test-ev-sidebar-thumbnails']
   # There are no portals without gio-unix
   if gio_unix_dep.found()
     shell_tests += 'test-ev-external-links'
@@ -211,6 +212,8 @@ if enable_viewer and enable_pdf
       protocol: 'tap',
       args: ['--tap'],
       suite: 'shell',
+      # The sidebar tests wait for frames and render thumbnails
+      timeout: name == 'test-ev-sidebar-thumbnails' ? 120 : 30,
     )
 
     # The scale of the tests above depends on the display; GDK_SCALE only
