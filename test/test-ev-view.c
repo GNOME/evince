@@ -3676,22 +3676,35 @@ xtest_click (GtkWidget *widget,
 	XSync (xdisplay, False);
 }
 
-/* Button 4 is the wheel up, 5 down */
+/* Button 4 is the wheel up, 5 down, with the modifier key held unless it
+ * is NoSymbol */
+static void
+xtest_wheel (GtkWidget *widget,
+	     gdouble    x,
+	     gdouble    y,
+	     guint      button,
+	     KeySym     modifier)
+{
+	Display *xdisplay = gdk_x11_display_get_xdisplay (gtk_widget_get_display (widget));
+	KeyCode key = modifier != NoSymbol ? XKeysymToKeycode (xdisplay, modifier) : 0;
+
+	xtest_warp (widget, x, y);
+	if (key != 0)
+		XTestFakeKeyEvent (xdisplay, key, True, CurrentTime);
+	XTestFakeButtonEvent (xdisplay, button, True, CurrentTime);
+	XTestFakeButtonEvent (xdisplay, button, False, CurrentTime);
+	if (key != 0)
+		XTestFakeKeyEvent (xdisplay, key, False, CurrentTime);
+	XSync (xdisplay, False);
+}
+
 static void
 xtest_ctrl_wheel (GtkWidget *widget,
 		  gdouble    x,
 		  gdouble    y,
 		  guint      button)
 {
-	Display *xdisplay = gdk_x11_display_get_xdisplay (gtk_widget_get_display (widget));
-	KeyCode ctrl = XKeysymToKeycode (xdisplay, XK_Control_L);
-
-	xtest_warp (widget, x, y);
-	XTestFakeKeyEvent (xdisplay, ctrl, True, CurrentTime);
-	XTestFakeButtonEvent (xdisplay, button, True, CurrentTime);
-	XTestFakeButtonEvent (xdisplay, button, False, CurrentTime);
-	XTestFakeKeyEvent (xdisplay, ctrl, False, CurrentTime);
-	XSync (xdisplay, False);
+	xtest_wheel (widget, x, y, button, XK_Control_L);
 }
 
 static gboolean
@@ -3745,6 +3758,148 @@ test_view_ctrl_wheel_zoom (void)
 #else
 	g_test_skip ("Built without XTEST");
 #endif
+}
+
+/* GTK 4 cannot synthesize events: emit the signal of the controller */
+static gboolean
+scroll_view (GtkWidget *view,
+	     gdouble    dx,
+	     gdouble    dy)
+{
+	GListModel *controllers = gtk_widget_observe_controllers (view);
+	gboolean    handled = FALSE;
+	guint       i;
+
+	for (i = 0; i < g_list_model_get_n_items (controllers); i++) {
+		g_autoptr(GtkEventController) controller = g_list_model_get_item (controllers, i);
+
+		if (GTK_IS_EVENT_CONTROLLER_SCROLL (controller)) {
+			g_signal_emit_by_name (controller, "scroll", dx, dy, &handled);
+			break;
+		}
+	}
+	g_object_unref (controllers);
+
+	return handled;
+}
+
+/* The view skips its allocation while the current page is rendered, and
+ * nothing allocates it again when the page is ready */
+static void
+wait_for_zoom_settled (GtkWidget     *view,
+		       GtkAdjustment *adjustment)
+{
+	wait_for_adjustment_settled (adjustment);
+	gtk_widget_queue_resize (view);
+	wait_for_adjustment_settled (adjustment);
+}
+
+#ifdef EV_TEST_HAVE_XTEST
+static gboolean
+wait_for_page (EvDocumentModel *model,
+	       gint             page)
+{
+	gboolean timed_out = FALSE;
+	guint timeout_id;
+
+	timeout_id = g_timeout_add_seconds (5, timeout_cb, &timed_out);
+	while (!timed_out && ev_document_model_get_page (model) != page)
+		g_main_context_iteration (NULL, TRUE);
+	if (!timed_out)
+		g_source_remove (timeout_id);
+
+	return !timed_out;
+}
+#endif
+
+/* In non-continuous mode, the wheel turns the pages in the directions
+ * in which the page fits in the view */
+static void
+test_view_wheel_page_turn (void)
+{
+	EvDocument *document;
+	EvDocumentModel *model;
+	GtkWidget *window;
+	GtkWidget *scrolled_window;
+	GtkWidget *view;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+#if EV_TEST_HAVE_PDF
+	document = ev_test_load_document_or_fail ("4-page.pdf");
+#else
+	g_test_skip ("PDF backend not built");
+	return;
+#endif
+
+	model = ev_document_model_new_with_document (document);
+	ev_document_model_set_continuous (model, FALSE);
+	ev_document_model_set_sizing_mode (model, EV_SIZING_FIT_PAGE);
+
+	/* Wider than the page, so that fitting the width does not fit the
+	 * height */
+	window = gtk_window_new ();
+	gtk_window_set_default_size (GTK_WINDOW (window), 600, 300);
+	scrolled_window = gtk_scrolled_window_new ();
+	view = GTK_WIDGET (ev_view_new ());
+	ev_view_set_model (EV_VIEW (view), model);
+	gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (scrolled_window), view);
+	gtk_window_set_child (GTK_WINDOW (window), scrolled_window);
+	gtk_window_present (GTK_WINDOW (window));
+	process_events ();
+
+	g_assert_true (scroll_view (view, 0, 1));
+	g_assert_cmpint (ev_document_model_get_page (model), ==, 1);
+	g_assert_true (scroll_view (view, 0, -1));
+	g_assert_cmpint (ev_document_model_get_page (model), ==, 0);
+	g_assert_true (scroll_view (view, 1, 0));
+	g_assert_cmpint (ev_document_model_get_page (model), ==, 1);
+
+	/* High resolution wheels send fractions of a step */
+	g_assert_true (scroll_view (view, 0, 0.5));
+	g_assert_cmpint (ev_document_model_get_page (model), ==, 1);
+	g_assert_true (scroll_view (view, 0, 0.5));
+	g_assert_cmpint (ev_document_model_get_page (model), ==, 2);
+
+	/* Only the width fits: the vertical wheel scrolls the page */
+	ev_document_model_set_sizing_mode (model, EV_SIZING_FIT_WIDTH);
+	wait_for_zoom_settled (view, gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (view)));
+	g_assert_false (scroll_view (view, 0, 1));
+	g_assert_true (scroll_view (view, -1, 0));
+	g_assert_cmpint (ev_document_model_get_page (model), ==, 1);
+
+	/* In continuous mode, the wheel always scrolls */
+	ev_document_model_set_continuous (model, TRUE);
+	ev_document_model_set_sizing_mode (model, EV_SIZING_FIT_PAGE);
+	process_events ();
+	g_assert_false (scroll_view (view, 0, 1));
+	g_assert_cmpint (ev_document_model_get_page (model), ==, 1);
+
+#ifdef EV_TEST_HAVE_XTEST
+	/* Real wheel events on X11: Shift+wheel turns the page when only
+	 * the width fits */
+	if (xtest_available (view)) {
+		ev_document_model_set_continuous (model, FALSE);
+		ev_document_model_set_sizing_mode (model, EV_SIZING_FIT_WIDTH);
+		wait_for_zoom_settled (view, gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (view)));
+
+		xtest_wheel (view, 100, 100, 5, XK_Shift_L);
+		g_assert_true (wait_for_page (model, 2));
+
+		ev_document_model_set_sizing_mode (model, EV_SIZING_FIT_PAGE);
+		process_events ();
+		xtest_wheel (view, 100, 100, 4, NoSymbol);
+		g_assert_true (wait_for_page (model, 1));
+	}
+#endif
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	process_events ();
+	g_object_unref (model);
+	g_object_unref (document);
 }
 
 #ifdef EV_TEST_HAVE_XTEST
@@ -5233,6 +5388,7 @@ main (int argc, char *argv[])
 			 test_view_autoscroll_horizontal);
 	g_test_add_func ("/libview/view/zoom-while-loading",
 			 test_view_zoom_while_loading);
+	g_test_add_func ("/libview/view/wheel-page-turn", test_view_wheel_page_turn);
 	g_test_add_func ("/libview/view/can-zoom-after-set-model",
 			 test_view_can_zoom_after_set_model);
 	g_test_add_func ("/libview/view/sizing", test_view_sizing);
