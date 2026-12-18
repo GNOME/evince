@@ -5089,6 +5089,108 @@ test_view_autoscroll_horizontal (void)
 #endif
 }
 
+typedef struct {
+	gboolean  done;
+	gchar    *text;
+} ClipboardText;
+
+static void
+read_text_cb (GObject      *clipboard,
+	      GAsyncResult *result,
+	      gpointer      user_data)
+{
+	ClipboardText *data = user_data;
+
+	data->text = gdk_clipboard_read_text_finish (GDK_CLIPBOARD (clipboard), result, NULL);
+	data->done = TRUE;
+}
+
+static gchar *
+read_clipboard_text (GdkClipboard *clipboard)
+{
+	ClipboardText data = { FALSE, NULL };
+	gboolean timed_out = FALSE;
+	guint timeout_id;
+
+	gdk_clipboard_read_text_async (clipboard, NULL, read_text_cb, &data);
+	timeout_id = g_timeout_add_seconds (5, timeout_cb, &timed_out);
+	while (!data.done && !timed_out)
+		g_main_context_iteration (NULL, TRUE);
+	g_assert_false (timed_out);
+	g_source_remove (timeout_id);
+
+	return data.text;
+}
+
+/* Issue #2172: the selected text, and a copied link address, go to the
+ * primary selection, and the view drops its selection when another one
+ * replaces it */
+static void
+test_view_primary_selection (void)
+{
+	ViewFixture f;
+	GdkClipboard *primary;
+	EvLinkAction *action;
+	gchar *text;
+
+	if (!view_fixture_init (&f, "4-page.pdf"))
+		return;
+
+	primary = gtk_widget_get_primary_clipboard (f.view);
+
+	action = ev_link_action_new_external_uri ("https://www.gnome.org/");
+	ev_view_copy_link_address (EV_VIEW (f.view), action);
+	g_object_unref (action);
+	text = read_clipboard_text (primary);
+	g_assert_cmpstr (text, ==, "https://www.gnome.org/");
+	g_free (text);
+
+	ev_view_select_all (EV_VIEW (f.view));
+	g_assert_true (ev_view_has_selection (EV_VIEW (f.view)));
+	gdk_clipboard_set_text (primary, "Elsewhere");
+	g_assert_false (ev_view_has_selection (EV_VIEW (f.view)));
+
+#ifdef EV_TEST_HAVE_XTEST
+	/* A selection made with the pointer, on X11 */
+	if (xtest_available (f.view)) {
+		Display *xdisplay = gdk_x11_display_get_xdisplay (gtk_widget_get_display (f.view));
+		GdkRectangle page_area;
+		GtkBorder border;
+		gchar *copied;
+		gint i;
+
+		g_assert_true (ev_view_get_page_extents (EV_VIEW (f.view), 0, &page_area, &border));
+		xtest_warp (f.view, page_area.x + border.left + 1, page_area.y + border.top + 1);
+		XTestFakeButtonEvent (xdisplay, 1, True, CurrentTime);
+		XSync (xdisplay, False);
+		run_main_loop_for (100);
+		xtest_warp (f.view, page_area.x + page_area.width - border.right - 1,
+			    page_area.y + page_area.height - border.bottom - 1);
+		/* The selection is updated in an idle, maybe first for the
+		 * start point alone */
+		for (i = 0; i < 50 && !ev_view_has_selection (EV_VIEW (f.view)); i++)
+			run_main_loop_for (100);
+		g_assert_true (ev_view_has_selection (EV_VIEW (f.view)));
+		run_main_loop_for (500);
+		XTestFakeButtonEvent (xdisplay, 1, False, CurrentTime);
+		XSync (xdisplay, False);
+		run_main_loop_for (500);
+		g_assert_true (ev_view_has_selection (EV_VIEW (f.view)));
+
+		ev_view_copy (EV_VIEW (f.view));
+		copied = read_clipboard_text (gtk_widget_get_clipboard (f.view));
+		g_assert_nonnull (copied);
+		g_assert_cmpstr (copied, !=, "");
+		text = read_clipboard_text (primary);
+		g_assert_cmpstr (text, ==, copied);
+		g_free (text);
+		g_free (copied);
+	}
+#endif
+
+	view_fixture_clear (&f);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -5231,6 +5333,7 @@ main (int argc, char *argv[])
 	g_test_add_data_func ("/libview/view/link-preview-remove-all/reload",
 			      GINT_TO_POINTER (TRUE),
 			      test_view_link_preview_remove_all);
+	g_test_add_func ("/libview/view/primary-selection", test_view_primary_selection);
 	g_test_add_func ("/libview/view/link-preview-hover",
 			 test_view_link_preview_hover);
 	g_test_add_func ("/libview/view/annotation-popup-visible",
