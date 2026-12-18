@@ -16,6 +16,7 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
  */
 
+#include <config.h>
 
 #include <errno.h>
 #include <glib/gstdio.h>
@@ -23,7 +24,9 @@
 #include <unistd.h>
 
 #include <string.h>
+#if GTKUNIXPRINT_ENABLED
 #include <gtk/gtkunixprint.h>
+#endif
 #include <evince-view.h>
 
 #ifdef EV_TEST_HAVE_XTEST
@@ -1484,6 +1487,7 @@ test_print_operation (void)
 	g_object_unref (document);
 }
 
+#if GTKUNIXPRINT_ENABLED
 typedef struct {
 	GtkWidget *print_dialog;
 	GtkWidget *message_dialog;
@@ -1700,6 +1704,7 @@ out:
 	g_free (output);
 	g_free (uri);
 }
+#endif /* GTKUNIXPRINT_ENABLED */
 
 static GtkWidget *
 create_view_window (EvDocumentModel *model,
@@ -3205,6 +3210,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/view/link-after-document-changed",
 			 test_view_link_after_document_changed);
 	g_test_add_func ("/libview/print-operation/properties", test_print_operation);
+#if GTKUNIXPRINT_ENABLED
 	g_test_add_data_func ("/libview/print-operation/export-range-past-end/ps",
 			      "shapes.ps", test_print_export_range_past_end);
 	g_test_add_data_func ("/libview/print-operation/export-range-past-end/tiff",
@@ -3217,6 +3223,7 @@ main (int argc, char *argv[])
 			      "shapes.pdf", test_print_export_range_past_end);
 	g_test_add_func ("/libview/print-operation/cancel-running-job-then-finalize",
 			 test_print_cancel_running_job_then_finalize);
+#endif
 	g_test_add_func ("/libview/view/focus-document-changed",
 			 test_view_focus_document_changed);
 	g_test_add_func ("/libview/view/form-field-text-unchanged",
