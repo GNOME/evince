@@ -176,7 +176,7 @@ static int vf_load_font(DviParams *params, DviFont *font)
 		if(pl < 0 || pl > INT_MAX - 256 - mlen ||
 		   !file_has_bytes(p, pl))
 			goto badvf;
-		if (cc < 0 || cc > 65536) {
+		if (cc < 0 || cc > 65535) {
 			/* TeX engines do not support char codes bigger than 65535 */
 			mdvi_error(_("(vf) %s: unexpected character %d\n"),
 				   font->fontname, cc);

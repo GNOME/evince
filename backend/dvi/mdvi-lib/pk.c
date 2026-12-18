@@ -497,8 +497,8 @@ static int pk_load_font(DviParams *unused, DviFont *font)
 
 			/* Although the PK format support bigger char codes,
                          * XeTeX and other extended TeX engines support charcodes up to
-                         * 65536, while normal TeX engine supports only charcode up to 255.*/
-			if (cc < 0 || cc > 65536) {
+                         * 65535, while normal TeX engine supports only charcode up to 255.*/
+			if (cc < 0 || cc > 65535) {
 				mdvi_error (_("%s: unexpected charcode (%d)\n"),
 					    font->fontname,cc);
 				goto error;
