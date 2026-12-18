@@ -390,6 +390,31 @@ test_dvi_color_range (void)
 		      G_N_ELEMENTS (dvi_color_range_samples));
 }
 
+/* kpathsea used to exit the process when "evince" was not in PATH, as
+ * for other programs using the library or the backend sandbox's helper */
+static void
+test_dvi_without_evince_in_path (void)
+{
+	const BackendTest *test = &backend_tests[3];
+
+	g_assert_cmpstr (test->backend, ==, "dvi");
+	if (skip_if_not_built (test))
+		return;
+
+	if (g_test_subprocess ()) {
+		EvDocument *document;
+
+		g_setenv ("PATH", "/nonexistent", TRUE);
+		document = ev_test_load_document_or_fail (test->filename);
+		g_assert_cmpint (ev_document_get_n_pages (document), ==, 2);
+		g_object_unref (document);
+		return;
+	}
+
+	g_test_trap_subprocess (NULL, 0, G_TEST_SUBPROCESS_DEFAULT);
+	g_test_trap_assert_passed ();
+}
+
 /* A comic book that is sniffed as an archive but cannot be opened */
 static void
 test_comics_not_an_archive (void)
@@ -487,6 +512,8 @@ main (int argc, char *argv[])
 
 	g_test_add_func ("/libdocument/dvi/color-specials", test_dvi_color_specials);
 	g_test_add_func ("/libdocument/dvi/color-range", test_dvi_color_range);
+	g_test_add_func ("/libdocument/dvi/without-evince-in-path",
+			 test_dvi_without_evince_in_path);
 	g_test_add_func ("/libdocument/djvu/render-releases-page",
 			 test_djvu_render_releases_page);
 	g_test_add_func ("/libdocument/comics/not-an-archive", test_comics_not_an_archive);
