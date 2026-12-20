@@ -183,6 +183,7 @@ ev_sidebar_document_changed_cb (EvDocumentModel *model,
 		if (supported && !first_supported_page)
 			first_supported_page = page;
 	}
+	g_list_free (list);
 
 	if (first_supported_page != NULL) {
 		if (!ev_sidebar_current_page_support_document (ev_sidebar, document)) {
