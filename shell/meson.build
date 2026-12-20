@@ -126,6 +126,16 @@ test_ev_window_close = executable(
 
 test('test-ev-window-close', test_ev_window_close, env: test_env)
 
+test_ev_window_fullscreen = executable(
+  'test-ev-window-fullscreen',
+  sources: evince_sources + files('test-ev-window-fullscreen.c'),
+  include_directories: top_inc,
+  dependencies: evince_deps,
+  c_args: evince_cflags + ['-DEV_TEST_PDF="@0@"'.format(meson.project_source_root() / 'test' / 'data' / 'shapes.pdf')],
+)
+
+test('test-ev-window-fullscreen', test_ev_window_fullscreen, env: test_env)
+
 if enable_dbus
   evinced_sources = files('ev-daemon.c')
 
