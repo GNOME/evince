@@ -7392,25 +7392,71 @@ highlight_forward_search_results (EvView	*view,
 static void
 draw_surface (GtkSnapshot     *snapshot,
 	      GdkTexture      *texture,
-	      const graphene_point_t *point,
 	      const graphene_rect_t *area,
 	      gboolean inverted)
 {
-	gtk_snapshot_save (snapshot);
-	gtk_snapshot_translate (snapshot, point);
-
 	if (inverted) {
 		gtk_snapshot_push_blend (snapshot, GSK_BLEND_MODE_DIFFERENCE);
 		gtk_snapshot_append_color (snapshot, &(GdkRGBA) {1., 1., 1., 1.}, area);
 		gtk_snapshot_pop (snapshot);
 	}
 
-	gtk_snapshot_append_texture (snapshot, texture, area);
+#if GTK_CHECK_VERSION (4, 12, 0)
+	/* A texture of the size of the area, in device pixels, is copied
+	 * pixel by pixel */
+	if (gdk_texture_get_width (texture) == area->size.width &&
+	    gdk_texture_get_height (texture) == area->size.height)
+		gtk_snapshot_append_scaled_texture (snapshot, texture,
+						    GSK_SCALING_FILTER_NEAREST, area);
+	else
+#endif
+		gtk_snapshot_append_texture (snapshot, texture, area);
 
 	if (inverted)
 		gtk_snapshot_pop (snapshot);
+}
 
-	gtk_snapshot_restore (snapshot);
+/* Saves the snapshot and transforms it to device pixels, with the
+ * origin of the page moved to the nearest device pixel, so that the page
+ * textures are not blurred at fractional scales. Sets @area to the area
+ * of the page in the new coordinates.
+ */
+static void
+save_snapshot_at_device_pixels (GtkWidget       *widget,
+				GtkSnapshot     *snapshot,
+				gint             x,
+				gint             y,
+				gint             width,
+				gint             height,
+				graphene_rect_t *area)
+{
+	gdouble          device_scale = _ev_view_get_device_scale (widget);
+	graphene_point_t origin = GRAPHENE_POINT_INIT (x, y);
+	gdouble          dx = 0, dy = 0;
+
+#if GTK_CHECK_VERSION (4, 12, 0)
+	GtkNative *native = gtk_widget_get_native (widget);
+	graphene_point_t point;
+
+	if (native != NULL &&
+	    gtk_widget_compute_point (widget, GTK_WIDGET (native), &origin, &point)) {
+		double surface_x, surface_y;
+
+		gtk_native_get_surface_transform (native, &surface_x, &surface_y);
+		point.x = (point.x + surface_x) * device_scale;
+		point.y = (point.y + surface_y) * device_scale;
+		dx = round (point.x) - point.x;
+		dy = round (point.y) - point.y;
+	}
+#endif
+
+	gtk_snapshot_save (snapshot);
+	gtk_snapshot_translate (snapshot, &origin);
+	gtk_snapshot_scale (snapshot, 1. / device_scale, 1. / device_scale);
+
+	*area = GRAPHENE_RECT_INIT (dx, dy,
+				    ceil (width * device_scale),
+				    ceil (height * device_scale));
 }
 
 void
@@ -7529,8 +7575,8 @@ draw_one_page (EvView       *view,
 	if (gdk_rectangle_intersect (&real_page_area, expose_area, &overlap)) {
 		gint             width, height;
 		GdkTexture      *page_texture = NULL, *selection_texture = NULL;
-		graphene_point_t point;
 		graphene_rect_t area;
+		gboolean        has_selection;
 		cairo_region_t *region = NULL;
 		gboolean inverted = ev_document_model_get_inverted_colors (priv->model);
 
@@ -7550,24 +7596,23 @@ draw_one_page (EvView       *view,
 
 		ev_view_get_page_size (view, page, &width, &height);
 
-		area = GRAPHENE_RECT_INIT (real_page_area.x - overlap.x,
-					   real_page_area.y - overlap.y,
-					   width, height);
-		point = GRAPHENE_POINT_INIT (overlap.x, overlap.y);
-
-		draw_surface (snapshot, page_texture, &point, &area, inverted);
+		save_snapshot_at_device_pixels (widget, snapshot,
+						real_page_area.x, real_page_area.y,
+						width, height, &area);
+		draw_surface (snapshot, page_texture, &area, inverted);
 
 		/* Get the selection pixbuf iff we have something to draw */
-		if (!find_selection_for_page (view, page))
-			return;
+		has_selection = find_selection_for_page (view, page) != NULL;
+		if (has_selection)
+			selection_texture = ev_pixbuf_cache_get_selection_texture (priv->pixbuf_cache,
+										   page,
+										   priv->scale);
+		if (selection_texture != NULL)
+			draw_surface (snapshot, selection_texture, &area, false);
+		gtk_snapshot_restore (snapshot);
 
-		selection_texture = ev_pixbuf_cache_get_selection_texture (priv->pixbuf_cache,
-									   page,
-									   priv->scale);
-		if (selection_texture) {
-			draw_surface (snapshot, selection_texture, &point, &area, false);
+		if (!has_selection || selection_texture != NULL)
 			return;
-		}
 
 		region = ev_pixbuf_cache_get_selection_region (priv->pixbuf_cache,
 							       page,
