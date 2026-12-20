@@ -277,6 +277,7 @@ animation_tick_cb (GtkWidget     *widget,
 			EV_DOCUMENT_TRANSITION (pview->document),
 			pview->current_page);
 	g_object_get (effect, "duration-real", &duration, NULL);
+	g_object_unref (effect);
 
 	if (pview->transition_time >= duration) {
 		ev_view_presentation_transition_start (pview);
@@ -967,7 +968,7 @@ ev_view_presentation_animation_snapshot (EvViewPresentation *pview,
 	int width = gtk_widget_get_width (GTK_WIDGET (pview));
 	int height = gtk_widget_get_height (GTK_WIDGET (pview));
 
-	EvTransitionEffect *effect = ev_document_transition_get_effect (
+	g_autoptr(EvTransitionEffect) effect = ev_document_transition_get_effect (
 					EV_DOCUMENT_TRANSITION (pview->document),
 					pview->current_page);
 	g_object_get (effect, "duration-real", &duration, "type", &type, NULL);
