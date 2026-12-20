@@ -4736,12 +4736,28 @@ ev_window_update_fullscreen_action (EvWindow *window)
 	g_simple_action_set_state (G_SIMPLE_ACTION (action), g_variant_new_boolean (fullscreen));
 }
 
+/* A newer request replaces a change of mode still waiting for the menu */
+static void
+ev_window_cancel_mode_change (EvWindow *window)
+{
+	EvWindowPrivate *priv = GET_PRIVATE (window);
+
+	if (priv->mode_change_timeout == 0)
+		return;
+
+	g_source_remove (priv->mode_change_timeout);
+	priv->mode_change_timeout = 0;
+	ev_window_update_fullscreen_action (window);
+}
+
 static void
 ev_window_run_fullscreen (EvWindow *window)
 {
 	EvWindowPrivate *priv = GET_PRIVATE (window);
 	gboolean fullscreen_window = TRUE;
 	gboolean maximized = FALSE;
+
+	ev_window_cancel_mode_change (window);
 
 	if (ev_document_model_get_fullscreen (priv->model))
 		return;
@@ -4774,6 +4790,8 @@ ev_window_stop_fullscreen (EvWindow *window,
 			   gboolean  unfullscreen_window)
 {
 	EvWindowPrivate *priv = GET_PRIVATE (window);
+
+	ev_window_cancel_mode_change (window);
 
 	if (!ev_document_model_get_fullscreen (priv->model))
 		return;
@@ -4822,8 +4840,7 @@ ev_window_change_mode_after_menu (EvWindow    *window,
 {
 	EvWindowPrivate *priv = GET_PRIVATE (window);
 
-	if (priv->mode_change_timeout > 0)
-		g_source_remove (priv->mode_change_timeout);
+	ev_window_cancel_mode_change (window);
 	priv->mode_change_timeout = g_timeout_add (ACTION_MENU_CLOSE_DELAY,
 						   run_mode, window);
 }
@@ -4844,6 +4861,8 @@ ev_window_cmd_view_fullscreen (GSimpleAction *action,
 	} else {
 		ev_window_stop_fullscreen (window, TRUE);
 	}
+
+	g_simple_action_set_state (action, state);
 }
 
 static void
@@ -4907,6 +4926,8 @@ ev_window_run_presentation (EvWindow *window)
 	guint     current_page;
 	guint     rotation;
 	gboolean  inverted_colors;
+
+	ev_window_cancel_mode_change (window);
 
 	if (EV_WINDOW_IS_PRESENTATION (priv))
 		return;
@@ -4975,6 +4996,8 @@ ev_window_stop_presentation (EvWindow *window,
 	EvWindowPrivate *priv = GET_PRIVATE (window);
 	guint current_page;
 	guint rotation;
+
+	ev_window_cancel_mode_change (window);
 
 	if (!EV_WINDOW_IS_PRESENTATION (priv))
 		return;
@@ -5360,7 +5383,9 @@ ev_window_cmd_escape (GSimpleAction *action,
 
 	ev_view_autoscroll_stop (EV_VIEW (priv->view));
 
-	if (gtk_search_bar_get_search_mode (GTK_SEARCH_BAR (priv->search_bar)))
+	if (priv->mode_change_timeout > 0)
+		ev_window_cancel_mode_change (window);
+	else if (gtk_search_bar_get_search_mode (GTK_SEARCH_BAR (priv->search_bar)))
 		ev_window_close_find_bar (window);
 	else if (ev_document_model_get_fullscreen (priv->model))
 		ev_window_stop_fullscreen (window, TRUE);
