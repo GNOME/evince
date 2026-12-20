@@ -522,9 +522,8 @@ is_dual_page (EvView   *view,
 /*
  * Get the page paired with a given page in dual page mode.
  *
- * Returns FALSE if the view is not in dual page mode. 
-   *other_page_out may be out of range (-1 or n_pages) and the
-   caller must check it.
+ * Returns FALSE if the view is not in dual page mode. *other_page_out
+ * may be out of range (-1 or n_pages) and the caller must check it.
  */
 static gboolean
 get_dual_page_other_page (EvView   *view,
