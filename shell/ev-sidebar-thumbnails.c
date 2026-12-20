@@ -43,8 +43,6 @@
 #include "ev-utils.h"
 #include "ev-window.h"
 
-#define THUMBNAIL_WIDTH EV_SIDEBAR_THUMBNAIL_WIDTH
-
 typedef struct _EvThumbsSize
 {
 	gint width;
@@ -128,14 +126,10 @@ get_thumbnail_size_for_page (EvDocument *document,
 			     gint       *width,
 			     gint       *height)
 {
-	gdouble scale;
 	gdouble w, h;
 
 	ev_document_get_page_size (document, page, &w, &h);
-	scale = (gdouble)THUMBNAIL_WIDTH / w;
-
-	*width = MAX ((gint)(w * scale + 0.5), 1);
-	*height = MAX ((gint)(h * scale + 0.5), 1);
+	ev_sidebar_thumbnails_get_target_size (w, h, 0, width, height);
 }
 
 static EvThumbsSizeCache *

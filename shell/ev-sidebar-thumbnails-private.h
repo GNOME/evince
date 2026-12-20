@@ -11,7 +11,7 @@
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <cairo.h>
 
-#define EV_SIDEBAR_THUMBNAIL_WIDTH 160
+#define EV_SIDEBAR_THUMBNAIL_SIZE 160
 
 static inline void
 ev_sidebar_thumbnails_get_target_size (gdouble page_width,
@@ -20,20 +20,28 @@ ev_sidebar_thumbnails_get_target_size (gdouble page_width,
 					gint   *width,
 					gint   *height)
 {
-	gint thumbnail_height;
+	gint thumbnail_width, thumbnail_height;
 
 	g_return_if_fail (page_width > 0);
 	g_return_if_fail (page_height > 0);
 	g_return_if_fail (width != NULL);
 	g_return_if_fail (height != NULL);
 
-	thumbnail_height = MAX ((gint) (EV_SIDEBAR_THUMBNAIL_WIDTH * page_height / page_width + 0.5), 1);
+	/* GTK draws the thumbnail scaled to fit a square of the icon size
+	 * (-gtk-icon-size in evince.css), so fit the longest side in it */
+	if (page_width >= page_height) {
+		thumbnail_width = EV_SIDEBAR_THUMBNAIL_SIZE;
+		thumbnail_height = MAX ((gint) (EV_SIDEBAR_THUMBNAIL_SIZE * page_height / page_width + 0.5), 1);
+	} else {
+		thumbnail_width = MAX ((gint) (EV_SIDEBAR_THUMBNAIL_SIZE * page_width / page_height + 0.5), 1);
+		thumbnail_height = EV_SIDEBAR_THUMBNAIL_SIZE;
+	}
 
 	if (rotation == 90 || rotation == 270) {
 		*width = thumbnail_height;
-		*height = EV_SIDEBAR_THUMBNAIL_WIDTH;
+		*height = thumbnail_width;
 	} else {
-		*width = EV_SIDEBAR_THUMBNAIL_WIDTH;
+		*width = thumbnail_width;
 		*height = thumbnail_height;
 	}
 }

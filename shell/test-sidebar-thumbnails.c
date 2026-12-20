@@ -64,6 +64,21 @@ test_thumbnail_target_size_rotates_logical_pixels (void)
 }
 
 static void
+test_thumbnail_target_size_fits_portrait_pages (void)
+{
+	gint width = 0;
+	gint height = 0;
+
+	ev_sidebar_thumbnails_get_target_size (600, 800, 0, &width, &height);
+	g_assert_cmpint (width, ==, 120);
+	g_assert_cmpint (height, ==, 160);
+
+	ev_sidebar_thumbnails_get_target_size (600, 800, 90, &width, &height);
+	g_assert_cmpint (width, ==, 160);
+	g_assert_cmpint (height, ==, 120);
+}
+
+static void
 test_thumbnail_target_size_clamps_extreme_aspect_ratio (void)
 {
 	gint width = 0;
@@ -113,6 +128,8 @@ main (int argc, char **argv)
 			 test_thumbnail_target_size_uses_logical_pixels);
 	g_test_add_func ("/sidebar-thumbnails/target-size/rotated-logical-pixels",
 			 test_thumbnail_target_size_rotates_logical_pixels);
+	g_test_add_func ("/sidebar-thumbnails/target-size/fits-portrait-pages",
+			 test_thumbnail_target_size_fits_portrait_pages);
 	g_test_add_func ("/sidebar-thumbnails/target-size/clamps-extreme-aspect-ratio",
 			 test_thumbnail_target_size_clamps_extreme_aspect_ratio);
 	g_test_add_func ("/sidebar-thumbnails/pixbuf/full-page-pixels-after-surface-destroy",
