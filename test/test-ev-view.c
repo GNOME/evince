@@ -19,6 +19,7 @@
 #include <config.h>
 
 #include <errno.h>
+#include <math.h>
 #include <glib/gstdio.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -3151,6 +3152,308 @@ test_previewer_css (void)
 	g_free (path);
 }
 
+/*** Fractional scales ***/
+
+#if GTK_CHECK_VERSION (4, 12, 0)
+static GdkTexture *
+find_texture (GskRenderNode *node)
+{
+	GdkTexture *texture = NULL;
+	guint i;
+
+	switch (gsk_render_node_get_node_type (node)) {
+	case GSK_TEXTURE_NODE:
+		return gsk_texture_node_get_texture (node);
+	case GSK_TEXTURE_SCALE_NODE:
+		return gsk_texture_scale_node_get_texture (node);
+	case GSK_CONTAINER_NODE:
+		for (i = 0; texture == NULL && i < gsk_container_node_get_n_children (node); i++)
+			texture = find_texture (gsk_container_node_get_child (node, i));
+		return texture;
+	case GSK_TRANSFORM_NODE:
+		return find_texture (gsk_transform_node_get_child (node));
+	case GSK_CLIP_NODE:
+		return find_texture (gsk_clip_node_get_child (node));
+	case GSK_ROUNDED_CLIP_NODE:
+		return find_texture (gsk_rounded_clip_node_get_child (node));
+	case GSK_BLEND_NODE:
+		return find_texture (gsk_blend_node_get_top_child (node));
+	case GSK_DEBUG_NODE:
+		return find_texture (gsk_debug_node_get_child (node));
+	default:
+		return NULL;
+	}
+}
+
+/* The texture of the first page drawn by the view, or NULL */
+static GdkTexture *
+get_page_texture (GtkWidget *view)
+{
+	GtkSnapshot   *snapshot = gtk_snapshot_new ();
+	GskRenderNode *node;
+	GdkTexture    *texture = NULL;
+
+	GTK_WIDGET_GET_CLASS (view)->snapshot (view, snapshot);
+	node = gtk_snapshot_free_to_node (snapshot);
+	if (node != NULL) {
+		texture = find_texture (node);
+		if (texture != NULL)
+			g_object_ref (texture);
+		gsk_render_node_unref (node);
+	}
+
+	return texture;
+}
+
+/* Waits until the view draws the first page with a texture of the given
+ * width, and returns the last texture drawn */
+static GdkTexture *
+wait_for_page_texture (GtkWidget *view,
+		       gint       width)
+{
+	gint64      end = g_get_monotonic_time () + 5 * G_USEC_PER_SEC;
+	GdkTexture *texture = NULL;
+
+	do {
+		process_events ();
+		g_clear_object (&texture);
+		texture = get_page_texture (view);
+		if (texture != NULL && gdk_texture_get_width (texture) == width)
+			break;
+		g_usleep (10000);
+	} while (g_get_monotonic_time () < end);
+
+	return texture;
+}
+
+static gdouble
+get_surface_scale (ViewFixture *fixture)
+{
+	return gdk_surface_get_scale (gtk_native_get_surface (GTK_NATIVE (fixture->window)));
+}
+
+/* Width of the first page in the view, in logical pixels */
+static gint
+get_page_width (ViewFixture *fixture)
+{
+	gdouble width;
+
+	ev_document_get_page_size (fixture->document, 0, &width, NULL);
+
+	return (gint) (width * ev_document_model_get_scale (fixture->model) + 0.5);
+}
+
+static gboolean
+fractional_fixture_init (ViewFixture *fixture)
+{
+	gdouble scale;
+
+	if (!view_fixture_init (fixture, "shapes.pdf"))
+		return FALSE;
+
+	scale = get_surface_scale (fixture);
+	if (scale == floor (scale)) {
+		g_test_skip ("The surface scale is not fractional");
+		view_fixture_clear (fixture);
+		return FALSE;
+	}
+
+	/* An odd page width, 201, so that it is not a whole number of
+	 * device pixels at most fractional scales */
+	ev_document_model_set_sizing_mode (fixture->model, EV_SIZING_FREE);
+	ev_document_model_set_scale (fixture->model, 1.005);
+
+	return TRUE;
+}
+
+/* Pages are rendered at the fractional scale of the window, not at the
+ * integer scale above it, and scrolling keeps the textures (Papers #597) */
+static void
+test_view_fractional_scale (void)
+{
+	ViewFixture    f;
+	GtkAdjustment *vadjustment;
+	GdkTexture    *texture, *scrolled;
+	gint           width;
+	gint           i;
+
+	if (!fractional_fixture_init (&f))
+		return;
+
+	width = ceil (get_page_width (&f) * get_surface_scale (&f));
+	texture = wait_for_page_texture (f.view, width);
+	g_assert_nonnull (texture);
+	g_assert_cmpint (gdk_texture_get_width (texture), ==, width);
+
+	vadjustment = gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (f.view));
+	for (i = 0; i < 4; i++) {
+		gtk_adjustment_set_value (vadjustment, gtk_adjustment_get_value (vadjustment) + 10);
+		process_events ();
+	}
+	gtk_adjustment_set_value (vadjustment, 0);
+	process_events ();
+
+	scrolled = get_page_texture (f.view);
+	g_assert_true (scrolled == texture);
+
+	g_object_unref (scrolled);
+	g_object_unref (texture);
+	view_fixture_clear (&f);
+}
+
+#define DISPLAY_CONFIG "org.gnome.Mutter.DisplayConfig"
+#define DISPLAY_CONFIG_PATH "/org/gnome/Mutter/DisplayConfig"
+
+/* Sets the scale of the first monitor of a mutter on the session bus to
+ * another supported scale with the same integer scale factor, and returns
+ * the old one, or 0 if it cannot */
+static gdouble
+change_monitor_scale (gdouble new_scale)
+{
+	GDBusConnection *bus;
+	GVariant        *state, *monitors, *monitor, *modes, *mode = NULL, *props;
+	GVariant        *scales, *logical_monitors, *logical;
+	const gchar     *connector, *mode_id;
+	gdouble          old_scale = 0, scale;
+	guint            serial;
+	gsize            i;
+	GError          *error = NULL;
+
+	bus = g_bus_get_sync (G_BUS_TYPE_SESSION, NULL, NULL);
+	if (bus == NULL)
+		return 0;
+
+	state = g_dbus_connection_call_sync (bus, DISPLAY_CONFIG, DISPLAY_CONFIG_PATH,
+					     DISPLAY_CONFIG, "GetCurrentState",
+					     NULL, NULL, G_DBUS_CALL_FLAGS_NONE,
+					     -1, NULL, NULL);
+	if (state == NULL) {
+		g_object_unref (bus);
+		return 0;
+	}
+
+	g_variant_get_child (state, 0, "u", &serial);
+	monitors = g_variant_get_child_value (state, 1);
+	monitor = g_variant_get_child_value (monitors, 0);
+	g_variant_get_child (monitor, 0, "(&ssss)", &connector, NULL, NULL, NULL);
+	modes = g_variant_get_child_value (monitor, 1);
+
+	logical_monitors = g_variant_get_child_value (state, 2);
+	logical = g_variant_get_child_value (logical_monitors, 0);
+	g_variant_get_child (logical, 2, "d", &old_scale);
+
+	for (i = 0; i < g_variant_n_children (modes); i++) {
+		gboolean current = FALSE;
+
+		mode = g_variant_get_child_value (modes, i);
+		props = g_variant_get_child_value (mode, 6);
+		g_variant_lookup (props, "is-current", "b", &current);
+		g_variant_unref (props);
+		if (current)
+			break;
+		g_clear_pointer (&mode, g_variant_unref);
+	}
+	g_assert_nonnull (mode);
+	g_variant_get_child (mode, 0, "&s", &mode_id);
+
+	/* Pick another supported scale with the same scale factor */
+	scales = g_variant_get_child_value (mode, 5);
+	scale = new_scale;
+	for (i = 0; new_scale == 0 && i < g_variant_n_children (scales); i++) {
+		g_variant_get_child (scales, i, "d", &scale);
+		if (ceil (scale) == ceil (old_scale) && scale != floor (scale) &&
+		    fabs (scale - old_scale) > 0.01)
+			new_scale = scale;
+	}
+
+	if (new_scale != 0) {
+		GVariant *reply;
+
+		reply = g_dbus_connection_call_sync (bus, DISPLAY_CONFIG, DISPLAY_CONFIG_PATH,
+						     DISPLAY_CONFIG, "ApplyMonitorsConfig",
+						     g_variant_new_parsed ("(%u, uint32 1, [(0, 0, %d, uint32 0, true, [(%s, %s, @a{sv} {})])], @a{sv} {})",
+									   serial, new_scale, connector, mode_id),
+						     NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, &error);
+		g_assert_no_error (error);
+		g_variant_unref (reply);
+	} else {
+		old_scale = 0;
+	}
+
+	g_variant_unref (scales);
+	g_variant_unref (mode);
+	g_variant_unref (logical);
+	g_variant_unref (logical_monitors);
+	g_variant_unref (modes);
+	g_variant_unref (monitor);
+	g_variant_unref (monitors);
+	g_variant_unref (state);
+	g_object_unref (bus);
+
+	return old_scale;
+}
+
+/* A change of the fractional scale that keeps the integer scale factor
+ * renders the pages again at the new scale */
+static void
+test_view_fractional_scale_change (void)
+{
+	ViewFixture f;
+	GdkTexture *texture;
+	gdouble     old_scale, scale;
+	gint64      end;
+	gint        width;
+
+	if (!fractional_fixture_init (&f))
+		return;
+
+	width = ceil (get_page_width (&f) * get_surface_scale (&f));
+	texture = wait_for_page_texture (f.view, width);
+	g_assert_nonnull (texture);
+	g_assert_cmpint (gdk_texture_get_width (texture), ==, width);
+	g_object_unref (texture);
+
+	old_scale = change_monitor_scale (0);
+	if (old_scale == 0) {
+		g_test_skip ("Cannot change the monitor scale");
+		view_fixture_clear (&f);
+		return;
+	}
+
+	end = g_get_monotonic_time () + 5 * G_USEC_PER_SEC;
+	while (fabs (get_surface_scale (&f) - old_scale) < 0.01 &&
+	       g_get_monotonic_time () < end) {
+		process_events ();
+		g_usleep (10000);
+	}
+	scale = get_surface_scale (&f);
+	g_assert_cmpfloat (fabs (scale - old_scale), >, 0.01);
+
+	width = ceil (get_page_width (&f) * scale);
+	texture = wait_for_page_texture (f.view, width);
+
+	change_monitor_scale (old_scale);
+
+	g_assert_nonnull (texture);
+	g_assert_cmpint (gdk_texture_get_width (texture), ==, width);
+
+	g_object_unref (texture);
+	view_fixture_clear (&f);
+}
+#else
+static void
+test_view_fractional_scale (void)
+{
+	g_test_skip ("Needs GTK 4.12");
+}
+
+static void
+test_view_fractional_scale_change (void)
+{
+	g_test_skip ("Needs GTK 4.12");
+}
+#endif
+
 int
 main (int argc, char *argv[])
 {
@@ -3246,6 +3549,10 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/view/annotation-popup-data-after-draw",
 			 test_view_annotation_popup_data_after_draw);
 	g_test_add_func ("/libview/view/previewer-css", test_previewer_css);
+	g_test_add_func ("/libview/view/fractional-scale",
+			 test_view_fractional_scale);
+	g_test_add_func ("/libview/view/fractional-scale-change",
+			 test_view_fractional_scale_change);
 
 	result = g_test_run ();
 
