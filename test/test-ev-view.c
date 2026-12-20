@@ -2374,8 +2374,7 @@ test_view_dual_page_fit (void)
 	g_assert_true (ev_view_get_page_extents (EV_VIEW (f.view), 1, &area, &border));
 	/* The two narrow pages fill the width, less the borders and the
 	 * spacing; sized as the wide page they took a third of it */
-	if (2 * area.width <= allocation.width / 2)
-		g_test_incomplete ("The fit zoom takes the size of page 0 until !745 lands");
+	g_assert_cmpint (2 * area.width, >, allocation.width / 2);
 	g_assert_cmpint (2 * area.width, <=, allocation.width);
 
 	view_fixture_clear (&f);
