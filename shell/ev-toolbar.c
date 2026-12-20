@@ -207,7 +207,7 @@ ev_toolbar_action_menu_popover_is_visible (EvToolbar *ev_toolbar)
 
 	popover = gtk_menu_button_get_popover (GTK_MENU_BUTTON (priv->action_menu_button));
 
-	if (popover)
+	if (popover != NULL)
 		return gtk_widget_get_visible (GTK_WIDGET (popover));
 
 	return FALSE;

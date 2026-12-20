@@ -49,14 +49,14 @@ struct _EvToolbarClass {
         GtkBinClass base_class;
 };
 
-GType         ev_toolbar_get_type           (void);
-GtkWidget    *ev_toolbar_new                (EvWindow *window);
-void          ev_toolbar_action_menu_toggle (EvToolbar *ev_toolbar);
+GType         ev_toolbar_get_type                       (void);
+GtkWidget    *ev_toolbar_new                            (EvWindow *window);
+void          ev_toolbar_action_menu_toggle             (EvToolbar *ev_toolbar);
 gboolean      ev_toolbar_action_menu_popover_is_visible (EvToolbar *ev_toolbar);
-GtkWidget    *ev_toolbar_get_page_selector  (EvToolbar *ev_toolbar);
-HdyHeaderBar *ev_toolbar_get_header_bar     (EvToolbar *ev_toolbar);
-void          ev_toolbar_set_mode           (EvToolbar     *ev_toolbar,
-					     EvToolbarMode  mode);
-EvToolbarMode ev_toolbar_get_mode           (EvToolbar     *ev_toolbar);
+GtkWidget    *ev_toolbar_get_page_selector              (EvToolbar *ev_toolbar);
+HdyHeaderBar *ev_toolbar_get_header_bar                 (EvToolbar *ev_toolbar);
+void          ev_toolbar_set_mode                       (EvToolbar     *ev_toolbar,
+							 EvToolbarMode  mode);
+EvToolbarMode ev_toolbar_get_mode                       (EvToolbar     *ev_toolbar);
 
 G_END_DECLS
