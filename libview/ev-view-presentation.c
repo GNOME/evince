@@ -21,6 +21,7 @@
 #include "config.h"
 
 #include <stdlib.h>
+#include <math.h>
 #include <glib/gi18n-lib.h>
 #include <gdk/gdk.h>
 
@@ -28,6 +29,7 @@
 #include "ev-jobs.h"
 #include "ev-job-scheduler.h"
 #include "ev-view-cursor.h"
+#include "ev-view-private.h"
 #include "ev-page-cache.h"
 
 enum {
@@ -341,9 +343,9 @@ ev_view_presentation_schedule_new_job (EvViewPresentation *pview,
 		return NULL;
 
         ev_view_presentation_get_view_size (pview, page, &view_width, &view_height);
-	gint device_scale = gtk_widget_get_scale_factor (GTK_WIDGET (pview));
-	view_width *= device_scale;
-	view_height *= device_scale;
+	gdouble device_scale = _ev_view_get_device_scale (GTK_WIDGET (pview));
+	view_width = ceil (view_width * device_scale);
+	view_height = ceil (view_height * device_scale);
 	job = ev_job_render_texture_new (pview->document, page, pview->rotation, 0.,
 				       view_width, view_height);
 	g_signal_connect (job, "finished",

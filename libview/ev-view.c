@@ -1142,6 +1142,30 @@ _ev_view_ensure_rectangle_is_visible (EvView *view, GdkRectangle *rect)
 
 /*** Geometry computations ***/
 
+/* The surface the widget is drawn on, or NULL */
+GdkSurface *
+_ev_view_get_surface (GtkWidget *widget)
+{
+	GtkNative *native = gtk_widget_get_native (widget);
+
+	return native != NULL ? gtk_native_get_surface (native) : NULL;
+}
+
+/* The scale of the surface the widget is drawn on, which can be
+ * fractional, unlike gtk_widget_get_scale_factor().
+ */
+gdouble
+_ev_view_get_device_scale (GtkWidget *widget)
+{
+#if GTK_CHECK_VERSION (4, 12, 0)
+	GdkSurface *surface = _ev_view_get_surface (widget);
+
+	if (surface != NULL)
+		return gdk_surface_get_scale (surface);
+#endif
+	return gtk_widget_get_scale_factor (widget);
+}
+
 static void
 compute_border (EvView *view, GtkBorder *border)
 {
@@ -2297,7 +2321,6 @@ link_preview_update (GtkWidget     *widget,
 	GtkWidget       *popover, *spinner;
 	GdkTexture      *page_texture = NULL;
 	gint             link_dest_page = priv->link_preview.pending_page;
-	gint             device_scale = 1;
 	GtkEventController * controller;
 
 	priv->link_preview.tick_id = 0;
@@ -2324,11 +2347,10 @@ link_preview_update (GtkWidget     *widget,
 	gtk_popover_set_child (GTK_POPOVER (popover) , spinner);
 
 	/* Start thumbnailing job async */
-	device_scale = gtk_widget_get_scale_factor (GTK_WIDGET (view));
 	priv->link_preview.job = ev_job_thumbnail_cairo_new (priv->document,
 							     link_dest_page,
 							     priv->rotation,
-							     priv->scale * device_scale);
+							     priv->scale * _ev_view_get_device_scale (widget));
 
 	page_texture = ev_pixbuf_cache_get_texture (priv->pixbuf_cache, link_dest_page);
 
@@ -5188,12 +5210,14 @@ link_preview_show_thumbnail (GdkTexture *page_texture,
 	gint             vwidth, vheight;  /* dimensions of main view */
 	gint             width, height;    /* dimensions of popup */
 	gint             left, top;
+	gdouble          device_scale;
 
 	x = priv->link_preview.left;
 	y = priv->link_preview.top;
 
-	pwidth = gdk_texture_get_width (page_texture);
-	pheight = gdk_texture_get_height (page_texture);
+	device_scale = _ev_view_get_device_scale (GTK_WIDGET (view));
+	pwidth = gdk_texture_get_width (page_texture) / device_scale;
+	pheight = gdk_texture_get_height (page_texture) / device_scale;
 
 	vwidth = gtk_widget_get_width (GTK_WIDGET (view));
 	vheight = gtk_widget_get_height (GTK_WIDGET (view));

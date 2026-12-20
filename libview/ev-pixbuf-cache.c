@@ -1,4 +1,5 @@
 #include <config.h>
+#include <math.h>
 #include "ev-pixbuf-cache.h"
 #include "ev-job-scheduler.h"
 #include "ev-view-private.h"
@@ -18,7 +19,7 @@ typedef struct _CacheJobInfo
 	GdkTexture *texture;
 
 	/* Device scale factor of target widget */
-	int device_scale;
+	gdouble device_scale;
 
 	/* Selection data.
 	 * Selection_points are the coordinates encapsulated in selection.
@@ -239,15 +240,23 @@ ev_pixbuf_cache_set_max_size (EvPixbufCache *pixbuf_cache,
 	pixbuf_cache->max_size = max_size;
 }
 
-static int
+static gdouble
 get_device_scale (EvPixbufCache *pixbuf_cache)
 {
-        return gtk_widget_get_scale_factor (pixbuf_cache->view);
+        return _ev_view_get_device_scale (pixbuf_cache->view);
+}
+
+/* Size in device pixels of a page side of the given size */
+static gint
+get_device_size (gint    size,
+                 gdouble device_scale)
+{
+        return (gint) ceil (size * device_scale);
 }
 
 static void
 set_device_scale_on_surface (cairo_surface_t *surface,
-                             int              device_scale)
+                             gdouble          device_scale)
 {
         cairo_surface_set_device_scale (surface, device_scale, device_scale);
 }
@@ -345,7 +354,7 @@ check_job_size_and_unref (EvPixbufCache *pixbuf_cache,
 			  gfloat         scale)
 {
 	gint width, height;
-	gint device_scale;
+	gdouble device_scale;
 
 	g_assert (job_info);
 
@@ -359,8 +368,8 @@ check_job_size_and_unref (EvPixbufCache *pixbuf_cache,
 						       scale,
 						       EV_JOB_RENDER_TEXTURE (job_info->job)->rotation,
 						       &width, &height);
-		if (width * device_scale == EV_JOB_RENDER_TEXTURE (job_info->job)->target_width &&
-		    height * device_scale == EV_JOB_RENDER_TEXTURE (job_info->job)->target_height)
+		if (get_device_size (width, device_scale) == EV_JOB_RENDER_TEXTURE (job_info->job)->target_width &&
+		    get_device_size (height, device_scale) == EV_JOB_RENDER_TEXTURE (job_info->job)->target_height)
 			return;
 	}
 
@@ -662,8 +671,8 @@ add_job (EvPixbufCache  *pixbuf_cache,
 	job_info->job = ev_job_render_texture_new (pixbuf_cache->document,
 						 page, rotation,
 						 scale * job_info->device_scale,
-						 width * job_info->device_scale,
-						 height * job_info->device_scale);
+						 get_device_size (width, job_info->device_scale),
+						 get_device_size (height, job_info->device_scale));
 
 	if (new_selection_surface_needed (pixbuf_cache, job_info, page, scale)) {
 		GdkRGBA text, base;
@@ -689,7 +698,7 @@ add_job_if_needed (EvPixbufCache *pixbuf_cache,
 		   gfloat         scale,
 		   EvJobPriority  priority)
 {
-	gint device_scale = get_device_scale (pixbuf_cache);
+	gdouble device_scale = get_device_scale (pixbuf_cache);
 	gint width, height;
 
 	if (job_info->job)
@@ -701,8 +710,8 @@ add_job_if_needed (EvPixbufCache *pixbuf_cache,
 
 	if (job_info->texture &&
 	    job_info->device_scale == device_scale &&
-	    gdk_texture_get_width (job_info->texture) == width * device_scale &&
-	    gdk_texture_get_height (job_info->texture) == height * device_scale)
+	    gdk_texture_get_width (job_info->texture) == get_device_size (width, device_scale) &&
+	    gdk_texture_get_height (job_info->texture) == get_device_size (height, device_scale))
 		return;
 
 	/* Free old surfaces for non visible pages */
@@ -1015,12 +1024,13 @@ ev_pixbuf_cache_get_selection_texture (EvPixbufCache   *pixbuf_cache,
 
 		ev_page = ev_document_get_page (pixbuf_cache->document, page);
                 _get_page_size_for_scale_and_rotation (pixbuf_cache->document,
-                                                       page,
-						       scale * job_info->device_scale,
+                                                       page, scale,
 						       0, &width, &height);
 
 		rc = ev_render_context_new (ev_page, 0, scale * job_info->device_scale);
-                ev_render_context_set_target_size (rc, width, height);
+                ev_render_context_set_target_size (rc,
+                                                   get_device_size (width, job_info->device_scale),
+                                                   get_device_size (height, job_info->device_scale));
 		g_object_unref (ev_page);
 
 		_ev_view_get_selection_colors (EV_VIEW (pixbuf_cache->view), &base, &text);

@@ -324,6 +324,8 @@ void _ev_view_transform_doc_rect_to_view_rect (EvView       *view,
 					       int           page,
 					       EvRectangle  *doc_rect,
 					       GdkRectangle *view_rect);
+GdkSurface *_ev_view_get_surface (GtkWidget *widget);
+gdouble _ev_view_get_device_scale (GtkWidget *widget);
 void _ev_view_get_selection_colors (EvView  *view,
 				    GdkRGBA *bg_color,
 				    GdkRGBA *fg_color);
