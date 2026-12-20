@@ -1280,11 +1280,38 @@ ev_view_presentation_get_property (GObject    *object,
 static void
 ev_view_presentation_notify_scale_factor (EvViewPresentation *pview)
 {
-        if (!gtk_widget_get_realized (GTK_WIDGET (pview)))
+        /* Without a page rendered, the first snapshot renders it at the
+         * current scale, once the widget has its size */
+        if (!gtk_widget_get_realized (GTK_WIDGET (pview)) || pview->curr_job == NULL)
                 return;
 
         ev_view_presentation_reset_jobs (pview);
         ev_view_presentation_update_current_page (pview, pview->current_page);
+}
+
+static void
+ev_view_presentation_realize (GtkWidget *widget)
+{
+	GTK_WIDGET_CLASS (ev_view_presentation_parent_class)->realize (widget);
+
+#if GTK_CHECK_VERSION (4, 12, 0)
+	/* notify::scale-factor is not emitted when the fractional scale
+	 * changes but its integer ceiling does not */
+	g_signal_connect_object (_ev_view_get_surface (widget), "notify::scale",
+				 G_CALLBACK (ev_view_presentation_notify_scale_factor),
+				 widget, G_CONNECT_SWAPPED);
+#endif
+}
+
+static void
+ev_view_presentation_unrealize (GtkWidget *widget)
+{
+#if GTK_CHECK_VERSION (4, 12, 0)
+	g_signal_handlers_disconnect_by_func (_ev_view_get_surface (widget),
+					      ev_view_presentation_notify_scale_factor, widget);
+#endif
+
+	GTK_WIDGET_CLASS (ev_view_presentation_parent_class)->unrealize (widget);
 }
 
 static GObject *
@@ -1337,6 +1364,8 @@ ev_view_presentation_class_init (EvViewPresentationClass *klass)
 
         gobject_class->dispose = ev_view_presentation_dispose;
 
+	widget_class->realize = ev_view_presentation_realize;
+	widget_class->unrealize = ev_view_presentation_unrealize;
 	widget_class->snapshot = ev_view_presentation_snapshot;
 	widget_class->size_allocate = ev_view_presentation_size_allocate;
 

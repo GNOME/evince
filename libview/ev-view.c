@@ -8035,6 +8035,31 @@ notify_scale_factor_cb (EvView     *view,
 }
 
 static void
+ev_view_realize (GtkWidget *widget)
+{
+	GTK_WIDGET_CLASS (ev_view_parent_class)->realize (widget);
+
+#if GTK_CHECK_VERSION (4, 12, 0)
+	/* notify::scale-factor is not emitted when the fractional scale
+	 * changes but its integer ceiling does not */
+	g_signal_connect_object (_ev_view_get_surface (widget), "notify::scale",
+				 G_CALLBACK (notify_scale_factor_cb),
+				 widget, G_CONNECT_SWAPPED);
+#endif
+}
+
+static void
+ev_view_unrealize (GtkWidget *widget)
+{
+#if GTK_CHECK_VERSION (4, 12, 0)
+	g_signal_handlers_disconnect_by_func (_ev_view_get_surface (widget),
+					      notify_scale_factor_cb, widget);
+#endif
+
+	GTK_WIDGET_CLASS (ev_view_parent_class)->unrealize (widget);
+}
+
+static void
 zoom_gesture_begin_cb (GtkGesture       *gesture,
 		       GdkEventSequence *sequence,
 		       EvView           *view)
@@ -8077,6 +8102,8 @@ ev_view_class_init (EvViewClass *class)
         object_class->dispose = ev_view_dispose;
 	object_class->finalize = ev_view_finalize;
 
+	widget_class->realize = ev_view_realize;
+	widget_class->unrealize = ev_view_unrealize;
 	widget_class->snapshot = ev_view_snapshot;
 	widget_class->measure = ev_view_measure;
 	widget_class->size_allocate = ev_view_size_allocate;
