@@ -104,6 +104,10 @@
 #define MOUSE_BACK_BUTTON 8
 #define MOUSE_FORWARD_BUTTON 9
 
+/* Time given to the action menu to close before changing to fullscreen
+ * or presentation mode (#2088), in milliseconds */
+#define ACTION_MENU_CLOSE_DELAY 200
+
 typedef enum {
 	PAGE_MODE_DOCUMENT,
 	PAGE_MODE_PASSWORD
@@ -202,6 +206,7 @@ typedef struct {
 	EvFileMonitor *monitor;
 	guint setup_document_idle;
 	guint find_idle;
+	guint mode_change_timeout;
 
 	EvDocument *document;
 	EvHistory *history;
@@ -4785,6 +4790,44 @@ ev_window_stop_fullscreen (EvWindow *window,
 		ev_metadata_set_boolean (priv->metadata, "fullscreen", FALSE);
 }
 
+static gboolean
+run_fullscreen_timeout_cb (gpointer user_data)
+{
+	EvWindow *window = user_data;
+	EvWindowPrivate *priv = GET_PRIVATE (window);
+
+	priv->mode_change_timeout = 0;
+	ev_window_run_fullscreen (window);
+
+	return G_SOURCE_REMOVE;
+}
+
+static gboolean
+run_presentation_timeout_cb (gpointer user_data)
+{
+	EvWindow *window = user_data;
+	EvWindowPrivate *priv = GET_PRIVATE (window);
+
+	priv->mode_change_timeout = 0;
+	ev_window_run_presentation (window);
+
+	return G_SOURCE_REMOVE;
+}
+
+/* Popover menu is opened, so launch after a small delay
+ * to avoid interfering with the popover closing - Issue #2088 */
+static void
+ev_window_change_mode_after_menu (EvWindow    *window,
+				  GSourceFunc  run_mode)
+{
+	EvWindowPrivate *priv = GET_PRIVATE (window);
+
+	if (priv->mode_change_timeout > 0)
+		g_source_remove (priv->mode_change_timeout);
+	priv->mode_change_timeout = g_timeout_add (ACTION_MENU_CLOSE_DELAY,
+						   run_mode, window);
+}
+
 static void
 ev_window_cmd_view_fullscreen (GSimpleAction *action,
 			       GVariant      *state,
@@ -4794,13 +4837,10 @@ ev_window_cmd_view_fullscreen (GSimpleAction *action,
 	EvWindowPrivate *priv = GET_PRIVATE (window);
 
 	if (g_variant_get_boolean (state)) {
-		if (ev_toolbar_action_menu_popover_is_visible (EV_TOOLBAR (priv->toolbar))) {
-			/* Popover menu is opened, so launch after a small delay
-			 * to avoid interfering with the popover closing - Issue #2088 */
-			g_timeout_add_once (200, (GSourceOnceFunc) ev_window_run_fullscreen, window);
-		} else {
+		if (ev_toolbar_action_menu_popover_is_visible (EV_TOOLBAR (priv->toolbar)))
+			ev_window_change_mode_after_menu (window, run_fullscreen_timeout_cb);
+		else
 			ev_window_run_fullscreen (window);
-		}
 	} else {
 		ev_window_stop_fullscreen (window, TRUE);
 	}
@@ -4970,13 +5010,10 @@ ev_window_cmd_view_presentation (GSimpleAction *action,
 	EvWindowPrivate *priv = GET_PRIVATE (window);
 
 	if (!EV_WINDOW_IS_PRESENTATION (priv)) {
-		if (ev_toolbar_action_menu_popover_is_visible (EV_TOOLBAR (priv->toolbar))) {
-			/* Popover menu is opened, so launch after a small delay
-			 * to avoid interfering with the popover closing - Issue #2088 */
-			g_timeout_add_once (200, (GSourceOnceFunc) ev_window_run_presentation, window);
-		} else {
+		if (ev_toolbar_action_menu_popover_is_visible (EV_TOOLBAR (priv->toolbar)))
+			ev_window_change_mode_after_menu (window, run_presentation_timeout_cb);
+		else
 			ev_window_run_presentation (window);
-		}
 	}
 	/* We don't exit presentation when action is toggled because it conflicts with some
 	 * remote controls. The behaviour is also consistent with libreoffice and other
@@ -6238,6 +6275,11 @@ ev_window_dispose (GObject *object)
 	if (priv->find_idle > 0) {
 		g_source_remove (priv->find_idle);
 		priv->find_idle = 0;
+	}
+
+	if (priv->mode_change_timeout > 0) {
+		g_source_remove (priv->mode_change_timeout);
+		priv->mode_change_timeout = 0;
 	}
 
 	g_clear_object (&priv->monitor);
