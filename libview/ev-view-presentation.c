@@ -1294,22 +1294,18 @@ ev_view_presentation_realize (GtkWidget *widget)
 {
 	GTK_WIDGET_CLASS (ev_view_presentation_parent_class)->realize (widget);
 
-#if GTK_CHECK_VERSION (4, 12, 0)
 	/* notify::scale-factor is not emitted when the fractional scale
 	 * changes but its integer ceiling does not */
 	g_signal_connect_object (_ev_view_get_surface (widget), "notify::scale",
 				 G_CALLBACK (ev_view_presentation_notify_scale_factor),
 				 widget, G_CONNECT_SWAPPED);
-#endif
 }
 
 static void
 ev_view_presentation_unrealize (GtkWidget *widget)
 {
-#if GTK_CHECK_VERSION (4, 12, 0)
 	g_signal_handlers_disconnect_by_func (_ev_view_get_surface (widget),
 					      ev_view_presentation_notify_scale_factor, widget);
-#endif
 
 	GTK_WIDGET_CLASS (ev_view_presentation_parent_class)->unrealize (widget);
 }

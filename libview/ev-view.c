@@ -1157,12 +1157,10 @@ _ev_view_get_surface (GtkWidget *widget)
 gdouble
 _ev_view_get_device_scale (GtkWidget *widget)
 {
-#if GTK_CHECK_VERSION (4, 12, 0)
 	GdkSurface *surface = _ev_view_get_surface (widget);
 
 	if (surface != NULL)
 		return gdk_surface_get_scale (surface);
-#endif
 	return gtk_widget_get_scale_factor (widget);
 }
 
@@ -7401,7 +7399,6 @@ draw_surface (GtkSnapshot     *snapshot,
 		gtk_snapshot_pop (snapshot);
 	}
 
-#if GTK_CHECK_VERSION (4, 12, 0)
 	/* A texture of the size of the area, in device pixels, is copied
 	 * pixel by pixel */
 	if (gdk_texture_get_width (texture) == area->size.width &&
@@ -7409,7 +7406,6 @@ draw_surface (GtkSnapshot     *snapshot,
 		gtk_snapshot_append_scaled_texture (snapshot, texture,
 						    GSK_SCALING_FILTER_NEAREST, area);
 	else
-#endif
 		gtk_snapshot_append_texture (snapshot, texture, area);
 
 	if (inverted)
@@ -7434,7 +7430,6 @@ save_snapshot_at_device_pixels (GtkWidget       *widget,
 	graphene_point_t origin = GRAPHENE_POINT_INIT (x, y);
 	gdouble          dx = 0, dy = 0;
 
-#if GTK_CHECK_VERSION (4, 12, 0)
 	GtkNative *native = gtk_widget_get_native (widget);
 	graphene_point_t point;
 
@@ -7448,7 +7443,6 @@ save_snapshot_at_device_pixels (GtkWidget       *widget,
 		dx = round (point.x) - point.x;
 		dy = round (point.y) - point.y;
 	}
-#endif
 
 	gtk_snapshot_save (snapshot);
 	gtk_snapshot_translate (snapshot, &origin);
@@ -8039,22 +8033,18 @@ ev_view_realize (GtkWidget *widget)
 {
 	GTK_WIDGET_CLASS (ev_view_parent_class)->realize (widget);
 
-#if GTK_CHECK_VERSION (4, 12, 0)
 	/* notify::scale-factor is not emitted when the fractional scale
 	 * changes but its integer ceiling does not */
 	g_signal_connect_object (_ev_view_get_surface (widget), "notify::scale",
 				 G_CALLBACK (notify_scale_factor_cb),
 				 widget, G_CONNECT_SWAPPED);
-#endif
 }
 
 static void
 ev_view_unrealize (GtkWidget *widget)
 {
-#if GTK_CHECK_VERSION (4, 12, 0)
 	g_signal_handlers_disconnect_by_func (_ev_view_get_surface (widget),
 					      notify_scale_factor_cb, widget);
-#endif
 
 	GTK_WIDGET_CLASS (ev_view_parent_class)->unrealize (widget);
 }

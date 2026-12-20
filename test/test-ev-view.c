@@ -3154,7 +3154,6 @@ test_previewer_css (void)
 
 /*** Fractional scales ***/
 
-#if GTK_CHECK_VERSION (4, 12, 0)
 static GdkTexture *
 find_texture (GskRenderNode *node)
 {
@@ -3440,19 +3439,6 @@ test_view_fractional_scale_change (void)
 	g_object_unref (texture);
 	view_fixture_clear (&f);
 }
-#else
-static void
-test_view_fractional_scale (void)
-{
-	g_test_skip ("Needs GTK 4.12");
-}
-
-static void
-test_view_fractional_scale_change (void)
-{
-	g_test_skip ("Needs GTK 4.12");
-}
-#endif
 
 int
 main (int argc, char *argv[])
