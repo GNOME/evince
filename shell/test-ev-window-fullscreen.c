@@ -25,7 +25,7 @@
 #include "ev-view-presentation.h"
 #include "ev-window.h"
 
-/* Longer than the delay of fullscreen and presentation from the menu */
+/* Longer than the fade of the menu, after which the mode changes */
 #define PENDING_RUN_MS 500
 
 static gboolean
@@ -74,29 +74,53 @@ static void
 find_open_menu_cb (GtkWidget *widget,
 		   gpointer   user_data)
 {
-	gboolean *found = user_data;
+	GtkPopover **open_menu = user_data;
 
 	if (GTK_IS_MENU_BUTTON (widget)) {
 		GtkPopover *popover;
 
 		popover = gtk_menu_button_get_popover (GTK_MENU_BUTTON (widget));
 		if (popover != NULL && gtk_widget_get_mapped (GTK_WIDGET (popover)))
-			*found = TRUE;
+			*open_menu = popover;
 	} else if (GTK_IS_CONTAINER (widget)) {
 		gtk_container_forall (GTK_CONTAINER (widget),
-				      find_open_menu_cb, found);
+				      find_open_menu_cb, open_menu);
 	}
 }
 
-static gboolean
-window_has_open_menu (GtkWidget *window)
+static GtkPopover *
+window_get_open_menu (GtkWidget *window)
 {
-	gboolean found = FALSE;
+	GtkPopover *open_menu = NULL;
 
 	gtk_container_forall (GTK_CONTAINER (window),
-			      find_open_menu_cb, &found);
+			      find_open_menu_cb, &open_menu);
 
-	return found;
+	return open_menu;
+}
+
+typedef struct {
+	const gchar *label;
+	GtkWidget   *item;
+} MenuItemSearch;
+
+static void
+find_menu_item_cb (GtkWidget *widget,
+		   gpointer   user_data)
+{
+	MenuItemSearch *search = user_data;
+
+	if (GTK_IS_MODEL_BUTTON (widget)) {
+		gchar *text;
+
+		g_object_get (widget, "text", &text, NULL);
+		if (g_strcmp0 (text, search->label) == 0)
+			search->item = widget;
+		g_free (text);
+	} else if (GTK_IS_CONTAINER (widget)) {
+		gtk_container_forall (GTK_CONTAINER (widget),
+				      find_menu_item_cb, search);
+	}
 }
 
 static gboolean
@@ -107,6 +131,26 @@ window_is_fullscreen (GtkWidget *window)
 	model = ev_window_get_document_model (EV_WINDOW (window));
 
 	return ev_document_model_get_fullscreen (model);
+}
+
+static gboolean
+window_is_not_fullscreen (GtkWidget *window)
+{
+	return !window_is_fullscreen (window);
+}
+
+/* The mode changes once the fade of the menu ends, which takes longer
+ * under sanitizers */
+static void
+wait_until (gboolean  (*done) (GtkWidget *window),
+	    GtkWidget  *window)
+{
+	gint64 end = g_get_monotonic_time () + 10 * G_USEC_PER_SEC;
+
+	while (!done (window)) {
+		g_assert_cmpint (g_get_monotonic_time (), <, end);
+		g_main_context_iteration (NULL, FALSE);
+	}
 }
 
 static GtkWidget *
@@ -137,33 +181,100 @@ open_window (void)
 	return window;
 }
 
-/* Choose fullscreen in the action menu, then close the menu. The
- * window goes fullscreen a moment later (#2088) */
+/* Click an item of the action menu, as the user does. The window
+ * changes its mode a moment later (#2088) */
 static void
-choose_fullscreen_in_menu (GtkWidget *window)
+choose_in_menu (GtkWidget   *window,
+		const gchar *label)
 {
-	GActionGroup *group = G_ACTION_GROUP (window);
-	gint64        end;
+	MenuItemSearch search = { label, NULL };
+	GtkPopover    *menu;
+	gint64         end;
 
-	g_action_group_activate_action (group, "toggle-menu", NULL);
+	g_action_group_activate_action (G_ACTION_GROUP (window),
+					"toggle-menu", NULL);
 	end = g_get_monotonic_time () + 10 * G_USEC_PER_SEC;
-	while (!window_has_open_menu (window)) {
+	while ((menu = window_get_open_menu (window)) == NULL) {
 		g_assert_cmpint (g_get_monotonic_time (), <, end);
 		g_main_context_iteration (NULL, FALSE);
 	}
-	g_action_group_activate_action (group, "fullscreen", NULL);
-	g_action_group_activate_action (group, "toggle-menu", NULL);
+
+	gtk_container_forall (GTK_CONTAINER (menu), find_menu_item_cb, &search);
+	g_assert_nonnull (search.item);
+	gtk_button_clicked (GTK_BUTTON (search.item));
+}
+
+static void
+choose_fullscreen_in_menu (GtkWidget *window)
+{
+	choose_in_menu (window, "Fullscreen");
 	g_assert_false (window_is_fullscreen (window));
 }
 
 static void
+fullscreen_changed_cb (EvDocumentModel *model,
+		       GParamSpec      *pspec,
+		       GtkWidget       *window)
+{
+	g_object_set_data (G_OBJECT (window), "menu-open-on-change",
+			   GINT_TO_POINTER (window_get_open_menu (window) != NULL));
+}
+
+/* The menu must be closed before the window goes fullscreen; otherwise,
+ * on Wayland, it stays drawn over the document. Fullscreen is a toggle
+ * in the menu, so clicking it does not close the menu */
+static void
 test_fullscreen_from_menu (void)
+{
+	GtkWidget       *window = open_window ();
+	EvDocumentModel *model;
+
+	model = ev_window_get_document_model (EV_WINDOW (window));
+	g_signal_connect (model, "notify::fullscreen",
+			  G_CALLBACK (fullscreen_changed_cb), window);
+
+	choose_fullscreen_in_menu (window);
+	wait_until (window_is_fullscreen, window);
+	g_assert_false (GPOINTER_TO_INT (g_object_get_data (G_OBJECT (window),
+							    "menu-open-on-change")));
+
+	g_signal_handlers_disconnect_by_func (model, fullscreen_changed_cb, window);
+	gtk_widget_destroy (window);
+}
+
+/* Fullscreen is also left from the menu, which must be closed before */
+static void
+test_leave_fullscreen_from_menu (void)
+{
+	GtkWidget       *window = open_window ();
+	EvDocumentModel *model;
+
+	g_action_group_activate_action (G_ACTION_GROUP (window),
+					"fullscreen", NULL);
+	g_assert_true (window_is_fullscreen (window));
+	run_main_loop (100);
+
+	model = ev_window_get_document_model (EV_WINDOW (window));
+	g_signal_connect (model, "notify::fullscreen",
+			  G_CALLBACK (fullscreen_changed_cb), window);
+
+	choose_in_menu (window, "Fullscreen");
+	wait_until (window_is_not_fullscreen, window);
+	g_assert_false (GPOINTER_TO_INT (g_object_get_data (G_OBJECT (window),
+							    "menu-open-on-change")));
+
+	g_signal_handlers_disconnect_by_func (model, fullscreen_changed_cb, window);
+	gtk_widget_destroy (window);
+}
+
+static void
+test_presentation_from_menu (void)
 {
 	GtkWidget *window = open_window ();
 
-	choose_fullscreen_in_menu (window);
-	run_main_loop (PENDING_RUN_MS);
-	g_assert_true (window_is_fullscreen (window));
+	choose_in_menu (window, "Present as Slideshow");
+	g_assert_false (window_is_presentation (window));
+	wait_until (window_is_presentation, window);
 
 	gtk_widget_destroy (window);
 }
@@ -180,7 +291,8 @@ test_close_with_pending_fullscreen (void)
 }
 
 /* F5 after choosing fullscreen in the menu: the pending run must not
- * turn the presentation back into fullscreen */
+ * turn the presentation back into fullscreen. While the menu fades,
+ * the presentation waits for it too */
 static void
 test_presentation_cancels_pending_fullscreen (void)
 {
@@ -189,6 +301,7 @@ test_presentation_cancels_pending_fullscreen (void)
 	choose_fullscreen_in_menu (window);
 	g_action_group_activate_action (G_ACTION_GROUP (window),
 					"presentation", NULL);
+	wait_until (window_is_presentation, window);
 	run_main_loop (PENDING_RUN_MS);
 	g_assert_true (window_is_presentation (window));
 	g_assert_false (window_is_fullscreen (window));
@@ -256,9 +369,10 @@ main (int argc, char *argv[])
 		return 0;
 	}
 
-	/* Without the fade, the menu is hidden as soon as it is closed */
+	/* Keep the fade of the menu: with it, the menu is still visible
+	 * when the action of a plain item runs, as on the desktop */
 	g_object_set (gtk_settings_get_default (),
-		      "gtk-enable-animations", FALSE, NULL);
+		      "gtk-enable-animations", TRUE, NULL);
 
 	if (!ev_init ())
 		g_error ("No document backends found");
@@ -269,6 +383,10 @@ main (int argc, char *argv[])
 
 	g_test_add_func ("/shell/window/fullscreen/from-menu",
 			 test_fullscreen_from_menu);
+	g_test_add_func ("/shell/window/fullscreen/leave-from-menu",
+			 test_leave_fullscreen_from_menu);
+	g_test_add_func ("/shell/window/fullscreen/presentation-from-menu",
+			 test_presentation_from_menu);
 	g_test_add_func ("/shell/window/fullscreen/close-while-pending",
 			 test_close_with_pending_fullscreen);
 	g_test_add_func ("/shell/window/fullscreen/presentation-cancels-pending",

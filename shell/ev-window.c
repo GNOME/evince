@@ -104,10 +104,6 @@
 #define MOUSE_BACK_BUTTON 8
 #define MOUSE_FORWARD_BUTTON 9
 
-/* Time given to the action menu to close before changing to fullscreen
- * or presentation mode (#2088), in milliseconds */
-#define ACTION_MENU_CLOSE_DELAY 200
-
 typedef enum {
 	PAGE_MODE_DOCUMENT,
 	PAGE_MODE_PASSWORD
@@ -206,7 +202,9 @@ typedef struct {
 	EvFileMonitor *monitor;
 	guint setup_document_idle;
 	guint find_idle;
-	guint mode_change_timeout;
+	guint mode_change_idle;
+	gulong action_menu_unmap_handler;
+	GSourceFunc pending_mode_change;
 
 	EvDocument *document;
 	EvHistory *history;
@@ -4736,17 +4734,41 @@ ev_window_update_fullscreen_action (EvWindow *window)
 	g_simple_action_set_state (G_SIMPLE_ACTION (action), g_variant_new_boolean (fullscreen));
 }
 
+static gboolean
+ev_window_has_pending_mode_change (EvWindow *window)
+{
+	EvWindowPrivate *priv = GET_PRIVATE (window);
+
+	return priv->action_menu_unmap_handler > 0 || priv->mode_change_idle > 0;
+}
+
+static void
+ev_window_remove_mode_change (EvWindow *window)
+{
+	EvWindowPrivate *priv = GET_PRIVATE (window);
+
+	if (priv->action_menu_unmap_handler > 0) {
+		GtkPopover *popover;
+
+		popover = ev_toolbar_get_action_menu_popover (EV_TOOLBAR (priv->toolbar));
+		g_signal_handler_disconnect (popover, priv->action_menu_unmap_handler);
+		priv->action_menu_unmap_handler = 0;
+	}
+
+	if (priv->mode_change_idle > 0) {
+		g_source_remove (priv->mode_change_idle);
+		priv->mode_change_idle = 0;
+	}
+}
+
 /* A newer request replaces a change of mode still waiting for the menu */
 static void
 ev_window_cancel_mode_change (EvWindow *window)
 {
-	EvWindowPrivate *priv = GET_PRIVATE (window);
-
-	if (priv->mode_change_timeout == 0)
+	if (!ev_window_has_pending_mode_change (window))
 		return;
 
-	g_source_remove (priv->mode_change_timeout);
-	priv->mode_change_timeout = 0;
+	ev_window_remove_mode_change (window);
 	ev_window_update_fullscreen_action (window);
 }
 
@@ -4809,40 +4831,76 @@ ev_window_stop_fullscreen (EvWindow *window,
 }
 
 static gboolean
-run_fullscreen_timeout_cb (gpointer user_data)
+run_fullscreen_idle_cb (gpointer user_data)
 {
 	EvWindow *window = user_data;
 	EvWindowPrivate *priv = GET_PRIVATE (window);
 
-	priv->mode_change_timeout = 0;
+	priv->mode_change_idle = 0;
 	ev_window_run_fullscreen (window);
 
 	return G_SOURCE_REMOVE;
 }
 
 static gboolean
-run_presentation_timeout_cb (gpointer user_data)
+stop_fullscreen_idle_cb (gpointer user_data)
 {
 	EvWindow *window = user_data;
 	EvWindowPrivate *priv = GET_PRIVATE (window);
 
-	priv->mode_change_timeout = 0;
+	priv->mode_change_idle = 0;
+	ev_window_stop_fullscreen (window, TRUE);
+
+	return G_SOURCE_REMOVE;
+}
+
+static gboolean
+run_presentation_idle_cb (gpointer user_data)
+{
+	EvWindow *window = user_data;
+	EvWindowPrivate *priv = GET_PRIVATE (window);
+
+	priv->mode_change_idle = 0;
 	ev_window_run_presentation (window);
 
 	return G_SOURCE_REMOVE;
 }
 
-/* Popover menu is opened, so launch after a small delay
- * to avoid interfering with the popover closing - Issue #2088 */
+static void
+action_menu_unmap_cb (GtkWidget *popover,
+		      EvWindow  *window)
+{
+	EvWindowPrivate *priv = GET_PRIVATE (window);
+
+	g_signal_handler_disconnect (popover, priv->action_menu_unmap_handler);
+	priv->action_menu_unmap_handler = 0;
+	priv->mode_change_idle = g_idle_add (priv->pending_mode_change, window);
+}
+
+/* Popover menu is opened: on Wayland, it stays drawn over the window
+ * if the mode changes before it is hidden - Issue #2088. A toggle in
+ * the menu, such as fullscreen, does not close it */
 static void
 ev_window_change_mode_after_menu (EvWindow    *window,
 				  GSourceFunc  run_mode)
 {
 	EvWindowPrivate *priv = GET_PRIVATE (window);
+	GtkPopover *popover;
 
 	ev_window_cancel_mode_change (window);
-	priv->mode_change_timeout = g_timeout_add (ACTION_MENU_CLOSE_DELAY,
-						   run_mode, window);
+
+	popover = ev_toolbar_get_action_menu_popover (EV_TOOLBAR (priv->toolbar));
+	gtk_popover_popdown (popover);
+
+	if (gtk_widget_get_mapped (GTK_WIDGET (popover))) {
+		priv->pending_mode_change = run_mode;
+		priv->action_menu_unmap_handler =
+			g_signal_connect (popover, "unmap",
+					  G_CALLBACK (action_menu_unmap_cb),
+					  window);
+	} else {
+		priv->mode_change_idle = g_idle_add (run_mode, window);
+	}
 }
 
 static void
@@ -4852,14 +4910,20 @@ ev_window_cmd_view_fullscreen (GSimpleAction *action,
 {
 	EvWindow *window = user_data;
 	EvWindowPrivate *priv = GET_PRIVATE (window);
+	gboolean from_menu;
+
+	from_menu = ev_toolbar_action_menu_popover_is_visible (EV_TOOLBAR (priv->toolbar));
 
 	if (g_variant_get_boolean (state)) {
-		if (ev_toolbar_action_menu_popover_is_visible (EV_TOOLBAR (priv->toolbar)))
-			ev_window_change_mode_after_menu (window, run_fullscreen_timeout_cb);
+		if (from_menu)
+			ev_window_change_mode_after_menu (window, run_fullscreen_idle_cb);
 		else
 			ev_window_run_fullscreen (window);
 	} else {
-		ev_window_stop_fullscreen (window, TRUE);
+		if (from_menu)
+			ev_window_change_mode_after_menu (window, stop_fullscreen_idle_cb);
+		else
+			ev_window_stop_fullscreen (window, TRUE);
 	}
 
 	g_simple_action_set_state (action, state);
@@ -5034,7 +5098,7 @@ ev_window_cmd_view_presentation (GSimpleAction *action,
 
 	if (!EV_WINDOW_IS_PRESENTATION (priv)) {
 		if (ev_toolbar_action_menu_popover_is_visible (EV_TOOLBAR (priv->toolbar)))
-			ev_window_change_mode_after_menu (window, run_presentation_timeout_cb);
+			ev_window_change_mode_after_menu (window, run_presentation_idle_cb);
 		else
 			ev_window_run_presentation (window);
 	}
@@ -5383,7 +5447,7 @@ ev_window_cmd_escape (GSimpleAction *action,
 
 	ev_view_autoscroll_stop (EV_VIEW (priv->view));
 
-	if (priv->mode_change_timeout > 0)
+	if (ev_window_has_pending_mode_change (window))
 		ev_window_cancel_mode_change (window);
 	else if (gtk_search_bar_get_search_mode (GTK_SEARCH_BAR (priv->search_bar)))
 		ev_window_close_find_bar (window);
@@ -6302,10 +6366,7 @@ ev_window_dispose (GObject *object)
 		priv->find_idle = 0;
 	}
 
-	if (priv->mode_change_timeout > 0) {
-		g_source_remove (priv->mode_change_timeout);
-		priv->mode_change_timeout = 0;
-	}
+	ev_window_remove_mode_change (window);
 
 	g_clear_object (&priv->monitor);
 	g_clear_pointer (&priv->title, ev_window_title_free);

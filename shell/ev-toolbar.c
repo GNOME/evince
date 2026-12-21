@@ -213,6 +213,18 @@ ev_toolbar_action_menu_popover_is_visible (EvToolbar *ev_toolbar)
 	return FALSE;
 }
 
+GtkPopover *
+ev_toolbar_get_action_menu_popover (EvToolbar *ev_toolbar)
+{
+	EvToolbarPrivate *priv;
+
+	g_return_val_if_fail (EV_IS_TOOLBAR (ev_toolbar), NULL);
+
+	priv = GET_PRIVATE (ev_toolbar);
+
+	return gtk_menu_button_get_popover (GTK_MENU_BUTTON (priv->action_menu_button));
+}
+
 GtkWidget *
 ev_toolbar_get_page_selector (EvToolbar *ev_toolbar)
 {
