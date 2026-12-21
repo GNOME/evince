@@ -50,7 +50,7 @@ typedef struct {
 #define ANGLE	12
 #define CLIP	13
 
-void	epsf_special __PROTO((DviContext *dvi, char *prefix, char *arg));
+void	epsf_special __PROTO((DviContext *dvi, const char *prefix, const char *arg));
 
 /* Note: the given strings are modified in place */
 static char *parse_epsf_special(EpsfBox *box, char **ret,
@@ -232,7 +232,7 @@ static char *parse_epsf_special(EpsfBox *box, char **ret,
 	return filename;
 }
 
-void	epsf_special(DviContext *dvi, char *prefix, char *arg)
+void	epsf_special(DviContext *dvi, const char *prefix, const char *arg)
 {
 	char	*file;
 	char	*special;
@@ -244,7 +244,8 @@ void	epsf_special(DviContext *dvi, char *prefix, char *arg)
 	double	xf, vf;
 	struct stat buf;
 
-	file = parse_epsf_special(&box, &special, prefix, arg);
+	/* The special is a writable copy, made by special() in dviread.c */
+	file = parse_epsf_special(&box, &special, (char *)prefix, (char *)arg);
 	if (file != NULL)
 		mdvi_free (special);
 
