@@ -794,7 +794,8 @@ test_job_save_compressed (gconstpointer data)
 	g_autofree gchar *target = NULL;
 	g_autofree gchar *mime_type = NULL;
 	g_autoptr(GError) error = NULL;
-	EvDocument *document;
+	EvDocument *document, *copy;
+	gboolean sandboxed;
 	EvJob *job;
 
 	if (program == NULL) {
@@ -805,7 +806,10 @@ test_job_save_compressed (gconstpointer data)
 	source = compressed_copy ("shapes.pdf", type, suffixes[type]);
 	document = ev_document_factory_get_document (source, &error);
 	g_assert_no_error (error);
-	g_assert_nonnull (g_object_get_data (G_OBJECT (document), "uri-uncompressed"));
+	/* The sandboxed proxy saves a copy of the original bytes instead */
+	sandboxed = g_str_has_prefix (G_OBJECT_TYPE_NAME (document), "EvSandboxDocument");
+	if (!sandboxed)
+		g_assert_nonnull (g_object_get_data (G_OBJECT (document), "uri-uncompressed"));
 
 	target = tmp_uri (type == EV_COMPRESSION_GZIP ? "test-ev-save-XXXXXX.pdf.gz" :
 			  type == EV_COMPRESSION_BZIP2 ? "test-ev-save-XXXXXX.pdf.bz2" :
@@ -818,6 +822,25 @@ test_job_save_compressed (gconstpointer data)
 	mime_type = ev_file_get_mime_type (target, FALSE, &error);
 	g_assert_no_error (error);
 	g_assert_cmpstr (mime_type, !=, "application/pdf");
+
+	if (sandboxed) {
+		g_autoptr(GFile) source_file = g_file_new_for_uri (source);
+		g_autoptr(GFile) target_file = g_file_new_for_uri (target);
+		g_autofree gchar *expected = NULL;
+		g_autofree gchar *saved = NULL;
+		gsize expected_len, saved_len;
+
+		g_assert_true (g_file_load_contents (source_file, NULL, &expected, &expected_len,
+						     NULL, &error));
+		g_assert_true (g_file_load_contents (target_file, NULL, &saved, &saved_len,
+						     NULL, &error));
+		g_assert_cmpmem (saved, saved_len, expected, expected_len);
+	}
+
+	copy = ev_document_factory_get_document (target, &error);
+	g_assert_no_error (error);
+	g_assert_cmpint (ev_document_get_n_pages (copy), ==, ev_document_get_n_pages (document));
+	g_object_unref (copy);
 
 	g_object_unref (job);
 	g_object_unref (document);
