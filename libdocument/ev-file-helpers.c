@@ -594,7 +594,7 @@ static const char *compressor_cmds[] = {
   "xz"
 };
 
-#define N_ARGS      4
+#define N_ARGS      3
 #define BUFFER_SIZE 1024
 
 static void
@@ -625,7 +625,7 @@ compression_run (const gchar       *uri,
 	gchar *uri_dst = NULL;
 	gchar *filename, *filename_dst = NULL;
 	gchar *cmd;
-	gint   fd, pout;
+	gint   fd, fd_src, pout;
 	GPid   pid = 0;
 	GError *err = NULL;
 	gboolean failed = FALSE;
@@ -649,8 +649,23 @@ compression_run (const gchar       *uri,
 		return NULL;
 	}
 
+	/* On stdin: in the document helper, the file name may be a link
+	 * to /proc/self/fd, which the child cannot open */
+	fd_src = g_open (filename, O_RDONLY | O_BINARY | O_CLOEXEC, 0);
+	if (fd_src == -1) {
+		int errsv = errno;
+
+		g_set_error (error, G_FILE_ERROR, g_file_error_from_errno (errsv),
+			     "Failed to open \"%s\": %s", filename, g_strerror (errsv));
+		g_free (cmd);
+		g_free (filename);
+
+		return NULL;
+	}
+
         fd = ev_mkstemp ("comp.XXXXXX", &filename_dst, error);
 	if (fd == -1) {
+		close (fd_src);
 		g_free (cmd);
 		g_free (filename);
 
@@ -659,15 +674,14 @@ compression_run (const gchar       *uri,
 
 	argv[0] = cmd;
 	argv[1] = compress ? (char *) "-c" : (char *) "-cd";
-	argv[2] = filename;
-	argv[3] = NULL;
+	argv[2] = NULL;
 
-	if (g_spawn_async_with_pipes (NULL, argv, NULL,
-				      G_SPAWN_STDERR_TO_DEV_NULL |
-				      G_SPAWN_DO_NOT_REAP_CHILD,
-                                      compression_child_setup_cb, GINT_TO_POINTER (fd),
-                                      &pid,
-				      NULL, &pout, NULL, &err)) {
+	if (g_spawn_async_with_pipes_and_fds (NULL, (const gchar * const *) argv, NULL,
+					      G_SPAWN_STDERR_TO_DEV_NULL |
+					      G_SPAWN_DO_NOT_REAP_CHILD,
+					      compression_child_setup_cb, GINT_TO_POINTER (fd),
+					      fd_src, -1, -1, NULL, NULL, 0,
+					      &pid, NULL, &pout, NULL, &err)) {
 		GIOChannel *in, *out;
 		gchar buf[BUFFER_SIZE];
 		GIOStatus read_st, write_st;
@@ -717,6 +731,7 @@ compression_run (const gchar       *uri,
 		g_spawn_close_pid (pid);
 	}
 
+	close (fd_src);
 	close (fd);
 
 	if (err) {
