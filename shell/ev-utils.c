@@ -222,3 +222,17 @@ ev_previewer_command_line (const gchar *program,
 
 	return g_string_free (cmd_str, FALSE);
 }
+
+gchar *
+ev_send_to_command_line (const gchar *program,
+			 const gchar *uri)
+{
+	gchar *quoted;
+	gchar *cmd;
+
+	quoted = ev_spawn_quote_argument (uri);
+	cmd = g_strdup_printf ("%s %s", program, quoted);
+	g_free (quoted);
+
+	return cmd;
+}

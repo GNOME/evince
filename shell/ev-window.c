@@ -3167,13 +3167,10 @@ ev_window_cmd_send_to (GSimpleAction *action,
 	GAppInfo   *app_info;
 	gchar      *command;
 	const char *uri;
-	char       *unescaped_uri;
 	GError     *error = NULL;
 
 	uri = priv->local_uri ? priv->local_uri : priv->uri;
-	unescaped_uri = g_uri_unescape_string (uri, NULL);
-	command = g_strdup_printf ("%s \"%s\"", nautilus_sendto, unescaped_uri);
-	g_free (unescaped_uri);
+	command = ev_send_to_command_line (nautilus_sendto, uri);
 	app_info = g_app_info_create_from_commandline (command, NULL, 0, &error);
 	if (app_info) {
 		GdkAppLaunchContext *context;
