@@ -519,18 +519,14 @@ static void
 test_outline_newlines (void)
 {
 	EvDocument *document = ev_test_load_document_or_fail ("test-outline-newlines.pdf");
-	const gchar *expected[] = { "Chapter", "Two\nlines" };
+	const gchar *expected[] = { "Chapter", "Two\nlines", "Section" };
 	GtkTreeModel *model;
 	GtkTreeIter iter;
 	guint i;
 
-	g_test_skip ("Needs the fix of #1911 (!755)");
-	g_object_unref (document);
-	return;
-
 	model = ev_document_links_get_links_model (EV_DOCUMENT_LINKS (document));
 	g_assert_nonnull (model);
-	/* The title that is only a newline is left out */
+	/* The title that is only a newline is left out, but not its child */
 	g_assert_cmpint (gtk_tree_model_iter_n_children (model, NULL), ==,
 			 G_N_ELEMENTS (expected));
 

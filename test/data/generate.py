@@ -698,17 +698,22 @@ def make_outline_newlines_pdf():
     outlines = w.reserve()
     content = w.stream('', '')
     # Issue #1911: titles that end with a newline, one with a newline
-    # in the middle and one that is only a newline
+    # in the middle and one that is only a newline, with a child
     titles = ['(Chapter\\n)', '(Two\\nlines\\r\\n)', '(\\r\\n)']
     items = [w.reserve() for _ in titles]
+    child = w.reserve()
     for index, (item, title) in enumerate(zip(items, titles)):
         links = ''
         if index > 0:
             links += ' /Prev %d 0 R' % items[index - 1]
         if index < len(items) - 1:
             links += ' /Next %d 0 R' % items[index + 1]
+        if index == len(items) - 1:
+            links += ' /First %d 0 R /Last %d 0 R /Count -1' % (child, child)
         w.set(item, '<< /Title %s /Parent %d 0 R%s /Dest [%d 0 R /Fit] >>'
                     % (title, outlines, links, page))
+    w.set(child, '<< /Title (Section) /Parent %d 0 R /Dest [%d 0 R /Fit] >>'
+                 % (items[-1], page))
     w.set(outlines, '<< /Type /Outlines /First %d 0 R /Last %d 0 R /Count %d >>'
                     % (items[0], items[-1], len(items)))
     w.set(page, '<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %d %d] '
