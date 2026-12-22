@@ -330,6 +330,7 @@ thumbnail_job_completed_callback (EvJobThumbnailCairo      *job,
 			cairo_image_surface_get_height (job->thumbnail_surface));
 
 	add_thumbnail_to_model (data, pixbuf);
+	g_object_unref (pixbuf);
         save_document_thumbnail_in_cache (data);
 }
 
@@ -391,6 +392,7 @@ document_load_job_completed_callback (EvJobLoad                *job_load,
 
                 file = g_file_new_for_uri (data->uri);
                 g_file_set_attributes_async (file, file_info, G_FILE_QUERY_INFO_NONE, G_PRIORITY_DEFAULT, NULL, NULL, NULL);
+                g_object_unref (file_info);
                 g_object_unref (file);
         }
 

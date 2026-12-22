@@ -50,6 +50,7 @@ void ev_thumbnail_item_set_primary_text (EvThumbnailItem *ev_recent_item,
 {
 	EvThumbnailItemPrivate *priv = GET_PRIVATE (ev_recent_item);
 
+	g_free (priv->primary_text);
 	priv->primary_text = g_strdup (primary_text);
 
 	g_object_notify (G_OBJECT (ev_recent_item), "primary-text");
@@ -60,6 +61,7 @@ void ev_thumbnail_item_set_secondary_text (EvThumbnailItem *ev_recent_item,
 {
 	EvThumbnailItemPrivate *priv = GET_PRIVATE (ev_recent_item);
 
+	g_free (priv->secondary_text);
 	priv->secondary_text = g_strdup (secondary_text);
 
 	g_object_notify (G_OBJECT (ev_recent_item), "secondary-text");
