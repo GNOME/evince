@@ -244,6 +244,78 @@ test_spawn_send_to (Fixture       *fixture,
 	}
 }
 
+/* Issue #2055: the name of a local file may look like a URI, or have a '#' */
+static void
+test_commandline_arg (void)
+{
+	static const struct {
+		const gchar *arg;
+		const gchar *name;
+		const gchar *fragment;
+	} tests[] = {
+		{ "a:test.pdf", "a:test.pdf", NULL },
+		{ "./a:test.pdf", "a:test.pdf", NULL },
+		{ "a:test.pdf#5", "a:test.pdf", "5" },
+		{ "a:doc#1.pdf", "a:doc#1.pdf", NULL },
+		{ "a:doc#1.pdf#page=2", "a:doc#1.pdf", "page=2" },
+		{ "doc#1.pdf", "doc#1.pdf", NULL },
+		{ "doc.pdf", "doc.pdf", NULL },
+		{ "doc.pdf#3", "doc.pdf", "3" },
+		{ "missing.pdf#3", "missing.pdf", "3" },
+	};
+	const gchar      *names[] = { "a:test.pdf", "a:doc#1.pdf", "doc#1.pdf", "doc.pdf" };
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *cwd = g_get_current_dir ();
+	g_autoptr(GFile)  folder = NULL;
+	GFile            *file;
+	gchar            *fragment;
+	gchar            *path;
+	gchar            *uri;
+	GError           *error = NULL;
+	gsize             i;
+
+	dir = g_dir_make_tmp ("test-ev-spawn-XXXXXX", &error);
+	g_assert_no_error (error);
+	g_assert_cmpint (g_chdir (dir), ==, 0);
+	folder = g_file_new_for_path (dir);
+	for (i = 0; i < G_N_ELEMENTS (names); i++) {
+		g_file_set_contents (names[i], "", 0, &error);
+		g_assert_no_error (error);
+	}
+
+	for (i = 0; i < G_N_ELEMENTS (tests); i++) {
+		g_autoptr(GFile) expected = g_file_get_child (folder, tests[i].name);
+
+		file = ev_file_new_for_commandline_arg (tests[i].arg, &fragment);
+		g_assert_true (g_file_equal (file, expected));
+		g_assert_cmpstr (fragment, ==, tests[i].fragment);
+		g_object_unref (file);
+		g_free (fragment);
+	}
+
+	uri = g_strdup_printf ("file://%s/doc%%231.pdf#page=2", dir);
+	file = ev_file_new_for_commandline_arg (uri, &fragment);
+	path = g_file_get_path (file);
+	g_assert_true (g_str_has_suffix (path, "/doc#1.pdf"));
+	g_assert_cmpstr (fragment, ==, "page=2");
+	g_free (path);
+	g_object_unref (file);
+	g_free (fragment);
+	g_free (uri);
+
+	file = ev_file_new_for_commandline_arg ("https://example.com/doc.pdf", &fragment);
+	uri = g_file_get_uri (file);
+	g_assert_cmpstr (uri, ==, "https://example.com/doc.pdf");
+	g_assert_null (fragment);
+	g_object_unref (file);
+	g_free (uri);
+
+	for (i = 0; i < G_N_ELEMENTS (names); i++)
+		g_unlink (names[i]);
+	g_assert_cmpint (g_chdir (cwd), ==, 0);
+	g_rmdir (dir);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -255,6 +327,8 @@ main (int argc, char *argv[])
 		    fixture_setup, test_spawn_previewer, fixture_teardown);
 	g_test_add ("/shell/spawn/send-to", Fixture, NULL,
 		    fixture_setup, test_spawn_send_to, fixture_teardown);
+
+	g_test_add_func ("/shell/commandline-arg", test_commandline_arg);
 
 	return g_test_run ();
 }
