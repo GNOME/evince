@@ -555,6 +555,17 @@ update_visible_range (EvSidebarThumbnails *sidebar_thumbnails,
 	priv->end_page = end_page;
 }
 
+static gboolean
+refresh_after_layout (GtkWidget     *widget,
+		      GdkFrameClock *frame_clock,
+		      gpointer       sidebar_thumbnails)
+{
+	/* The idle runs once this frame, with its layout, is done */
+	schedule_adjustment_changed_cb (sidebar_thumbnails);
+
+	return G_SOURCE_REMOVE;
+}
+
 static void
 adjustment_changed_cb (EvSidebarThumbnails *sidebar_thumbnails)
 {
@@ -586,6 +597,11 @@ adjustment_changed_cb (EvSidebarThumbnails *sidebar_thumbnails)
 
 			page = ev_document_model_get_page (priv->model);
 			update_visible_range (sidebar_thumbnails, page, page);
+
+			/* The new rows are not laid out yet */
+			gtk_widget_add_tick_callback (GTK_WIDGET (sidebar_thumbnails),
+						      refresh_after_layout,
+						      sidebar_thumbnails, NULL);
 			return;
 		}
 	} else {
