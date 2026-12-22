@@ -109,6 +109,8 @@ static void         ev_sidebar_thumbnails_reload           (EvSidebarThumbnails 
 static void         adjustment_changed_cb                  (EvSidebarThumbnails     *sidebar_thumbnails);
 static void         schedule_adjustment_changed_cb         (EvSidebarThumbnails     *sidebar_thumbnails);
 static void         check_toggle_blank_first_dual_mode     (EvSidebarThumbnails     *sidebar_thumbnails);
+static void         check_toggle_blank_first_dual_mode_real (EvSidebarThumbnails    *sidebar_thumbnails,
+							     gboolean                resize_sidebar);
 
 G_DEFINE_TYPE_EXTENDED (EvSidebarThumbnails,
                         ev_sidebar_thumbnails,
@@ -601,6 +603,16 @@ adjustment_changed_cb (EvSidebarThumbnails *sidebar_thumbnails)
 }
 
 static void
+insert_blank_first (EvSidebarThumbnails *sidebar_thumbnails)
+{
+	gtk_list_store_insert_with_values (sidebar_thumbnails->priv->list_store, NULL, 0,
+					   COLUMN_SURFACE, NULL,
+					   COLUMN_THUMBNAIL_SET, TRUE,
+					   COLUMN_JOB, NULL,
+					   -1);
+}
+
+static void
 ev_sidebar_thumbnails_fill_model (EvSidebarThumbnails *sidebar_thumbnails)
 {
 	EvSidebarThumbnailsPrivate *priv = sidebar_thumbnails->priv;
@@ -608,6 +620,9 @@ ev_sidebar_thumbnails_fill_model (EvSidebarThumbnails *sidebar_thumbnails)
 	int i;
 	gint prev_width = -1;
 	gint prev_height = -1;
+
+	if (priv->blank_first_dual_mode)
+		insert_blank_first (sidebar_thumbnails);
 
 	for (i = 0; i < sidebar_thumbnails->priv->n_pages; i++) {
 		gchar     *page_label;
@@ -681,24 +696,6 @@ ev_sidebar_icon_selection_changed (GtkIconView         *icon_view,
 }
 
 static void
-ev_sidebar_init_icon_view (EvSidebarThumbnails *ev_sidebar_thumbnails)
-{
-	EvSidebarThumbnailsPrivate *priv;
-
-	priv = ev_sidebar_thumbnails->priv;
-
-	g_signal_connect_data (priv->model, "notify::dual-page",
-			       G_CALLBACK (check_toggle_blank_first_dual_mode), ev_sidebar_thumbnails,
-			       NULL, G_CONNECT_SWAPPED | G_CONNECT_AFTER);
-
-	g_signal_connect_data (priv->model, "notify::dual-odd-left",
-			       G_CALLBACK (check_toggle_blank_first_dual_mode), ev_sidebar_thumbnails,
-			       NULL, G_CONNECT_SWAPPED | G_CONNECT_AFTER);
-
-	check_toggle_blank_first_dual_mode (ev_sidebar_thumbnails);
-}
-
-static void
 ev_sidebar_thumbnails_device_scale_factor_changed_cb (EvSidebarThumbnails *sidebar_thumbnails,
                                                       GParamSpec          *pspec)
 
@@ -726,7 +723,7 @@ static void
 check_reset_current_page (EvSidebarThumbnails *sidebar_thumbnails)
 {
 	sidebar_thumbnails->priv->check_reset_idle_id = 0;
-	ev_sidebar_check_reset_current_page (sidebar_thumbnails);
+	check_toggle_blank_first_dual_mode_real (sidebar_thumbnails, FALSE);
 	schedule_adjustment_changed_cb (sidebar_thumbnails);
 }
 
@@ -932,6 +929,7 @@ ev_sidebar_thumbnails_document_changed_cb (EvDocumentModel     *model,
 {
 	EvDocument *document = ev_document_model_get_document (model);
 	EvSidebarThumbnailsPrivate *priv = sidebar_thumbnails->priv;
+	gboolean is_first_document = priv->document == NULL;
 
 	if (ev_document_get_n_pages (document) <= 0 ||
 	    !ev_document_check_dimensions (document)) {
@@ -955,22 +953,9 @@ ev_sidebar_thumbnails_document_changed_cb (EvDocumentModel     *model,
 	ev_sidebar_thumbnails_clear_model (sidebar_thumbnails);
 	ev_sidebar_thumbnails_fill_model (sidebar_thumbnails);
 
-	if (! priv->icon_view) {
-		ev_sidebar_init_icon_view (sidebar_thumbnails);
-	} else {
-		gtk_widget_queue_resize (priv->icon_view);
-	}
+	/* Only the first document makes the sidebar match the page layout */
+	check_toggle_blank_first_dual_mode_real (sidebar_thumbnails, is_first_document);
 
-	/* Connect to the signal and trigger a fake callback */
-	g_signal_connect_swapped (priv->model, "page-changed",
-				  G_CALLBACK (page_changed_cb),
-				  sidebar_thumbnails);
-	g_signal_connect (priv->model, "notify::rotation",
-			  G_CALLBACK (ev_sidebar_thumbnails_rotation_changed_cb),
-			  sidebar_thumbnails);
-	g_signal_connect (priv->model, "notify::inverted-colors",
-			  G_CALLBACK (ev_sidebar_thumbnails_inverted_colors_changed_cb),
-			  sidebar_thumbnails);
 	sidebar_thumbnails->priv->start_page = -1;
 	sidebar_thumbnails->priv->end_page = -1;
 	ev_sidebar_thumbnails_set_current_page (sidebar_thumbnails,
@@ -992,6 +977,21 @@ ev_sidebar_thumbnails_set_model (EvSidebarPage   *sidebar_page,
 	g_signal_connect (model, "notify::document",
 			  G_CALLBACK (ev_sidebar_thumbnails_document_changed_cb),
 			  sidebar_page);
+	g_signal_connect_swapped (model, "page-changed",
+				  G_CALLBACK (page_changed_cb),
+				  sidebar_page);
+	g_signal_connect (model, "notify::rotation",
+			  G_CALLBACK (ev_sidebar_thumbnails_rotation_changed_cb),
+			  sidebar_page);
+	g_signal_connect (model, "notify::inverted-colors",
+			  G_CALLBACK (ev_sidebar_thumbnails_inverted_colors_changed_cb),
+			  sidebar_page);
+	g_signal_connect_swapped (model, "notify::dual-page",
+				  G_CALLBACK (check_toggle_blank_first_dual_mode),
+				  sidebar_page);
+	g_signal_connect_swapped (model, "notify::dual-odd-left",
+				  G_CALLBACK (check_toggle_blank_first_dual_mode),
+				  sidebar_page);
 }
 
 static gboolean
@@ -1269,6 +1269,9 @@ check_toggle_blank_first_dual_mode_real (EvSidebarThumbnails *sidebar_thumbnails
 
 	priv = sidebar_thumbnails->priv;
 
+	if (priv->document == NULL)
+		return;
+
 	dual_mode = ev_document_model_get_page_layout (priv->model) == EV_PAGE_LAYOUT_DUAL;
 	odd_pages_left = ev_document_model_get_dual_page_odd_pages_left (priv->model);
 	should_be_enabled = dual_mode && !odd_pages_left;
@@ -1290,11 +1293,7 @@ check_toggle_blank_first_dual_mode_real (EvSidebarThumbnails *sidebar_thumbnails
 			if (iter_is_blank_thumbnail (tree_model, &first))
 				return; /* extra check */
 
-			gtk_list_store_insert_with_values (priv->list_store, &first, 0,
-							   COLUMN_SURFACE, NULL,
-							   COLUMN_THUMBNAIL_SET, TRUE,
-							   COLUMN_JOB, NULL,
-							   -1);
+			insert_blank_first (sidebar_thumbnails);
 		}
 		if (resize_sidebar && is_one_column) {
 			sidebar = ev_sidebar_thumbnails_get_ev_sidebar (sidebar_thumbnails);
