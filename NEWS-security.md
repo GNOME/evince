@@ -12,12 +12,14 @@ Security fixes
 * Evince 49.alpha.2
 
     * Fix use-after-free in the bundled SyncTeX parser (#2132).
-      CVE-2026-63729. (Germán Poo-Caamaño)
+      CVE-2026-63729. (Germán Poo-Caamaño; reported by Fatih Çelik)
     * Fix heap overflow decoding packed glyphs of PK fonts (#2169).
       CVE-2026-149759. (Germán Poo-Caamaño; reported by David Chen)
     * Escape field codes in the arguments passed to ev_spawn, which
       the fix for CVE-2026-46529 missed (#2153). CVE-2026-151237.
       (Germán Poo-Caamaño)
+    * Fix out-of-bounds writes parsing TFM, GF, VF and PK fonts in
+      the DVI backend. CVE-2026-151718. (Germán Poo-Caamaño)
 
 * Evince 49.alpha.1
 
