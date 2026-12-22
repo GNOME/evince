@@ -495,6 +495,38 @@ test_annotations_page_labels (void)
 	g_object_unref (document);
 }
 
+/* Issue #1660: a document may outlive the window, or be replaced in it.
+ * Modifying it then updated the title of a freed window */
+static void
+test_window_modified_after_close (void)
+{
+	EvDocument *replaced;
+	EvDocument *document;
+	EvWindow   *window;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	replaced = ev_test_load_document_or_fail ("shapes.pdf");
+	document = ev_test_load_document_or_fail ("3-page.pdf");
+
+	window = ev_window_new ();
+	g_object_add_weak_pointer (G_OBJECT (window), (gpointer *) &window);
+	ev_window_open_document (window, replaced, NULL, EV_WINDOW_MODE_NORMAL, NULL);
+	ev_window_open_document (window, document, NULL, EV_WINDOW_MODE_NORMAL, NULL);
+	gtk_window_destroy (GTK_WINDOW (window));
+	ev_test_wait_until (window == NULL);
+	g_assert_null (window);
+
+	ev_document_set_modified (replaced, TRUE);
+	ev_document_set_modified (document, TRUE);
+
+	g_object_unref (document);
+	g_object_unref (replaced);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -545,6 +577,8 @@ main (int argc, char *argv[])
 			 test_window_close_button_editing_form_field);
 	g_test_add_func ("/shell/window/save-as-editing-field",
 			 test_window_save_as_editing_form_field);
+	g_test_add_func ("/shell/window/modified-after-close",
+			 test_window_modified_after_close);
 
 	g_test_add_func ("/shell/sidebar-thumbnails/destroy-with-pending-idle",
 			 test_thumbnails_destroy_with_pending_idle);
