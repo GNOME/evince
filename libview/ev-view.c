@@ -5378,6 +5378,8 @@ link_preview_job_finished_cb (EvJobThumbnailCairo *job,
 			      EvView *view)
 {
 	EvViewPrivate *priv = GET_PRIVATE (view);
+	GdkTexture *texture;
+
 	if (ev_job_is_failed (EV_JOB (job))) {
 		gtk_widget_unparent (priv->link_preview.popover);
 		priv->link_preview.popover = NULL;
@@ -5387,7 +5389,11 @@ link_preview_job_finished_cb (EvJobThumbnailCairo *job,
 		return;
 	}
 
-	link_preview_show_thumbnail (gdk_texture_new_for_surface (job->thumbnail_surface), view);
+	texture = gdk_texture_new_for_surface (job->thumbnail_surface);
+	if (texture != NULL) {
+		link_preview_show_thumbnail (texture, view);
+		g_object_unref (texture);
+	}
 
 	g_object_unref (job);
 	priv->link_preview.job = NULL;
