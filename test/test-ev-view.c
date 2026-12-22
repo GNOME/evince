@@ -1535,17 +1535,6 @@ test_view_misc (void)
 	view_fixture_clear (&f);
 }
 
-/* Issue #1730: a click outside the pages cancels adding an annotation, and
- * the toolbar needs "annot-cancel-add" to release its button.
- */
-static void
-test_view_add_annotation_outside_page (void)
-{
-	/* The click handler of EvView reads the button of the current
-	 * event, and GTK 4 cannot synthesize one */
-	g_test_skip ("Needs the fix of #1730 (!777) and a way to click the view");
-}
-
 /* Rotation restored from the metadata before the document is set: the
  * view has no pixbuf cache yet, so it must not clear the selection */
 static void
@@ -3301,6 +3290,20 @@ xtest_warp (GtkWidget *widget,
 	XSync (xdisplay, False);
 }
 
+static void
+xtest_click (GtkWidget *widget,
+	     gdouble    x,
+	     gdouble    y,
+	     guint      button)
+{
+	Display *xdisplay = gdk_x11_display_get_xdisplay (gtk_widget_get_display (widget));
+
+	xtest_warp (widget, x, y);
+	XTestFakeButtonEvent (xdisplay, button, True, CurrentTime);
+	XTestFakeButtonEvent (xdisplay, button, False, CurrentTime);
+	XSync (xdisplay, False);
+}
+
 /* Button 4 is the wheel up, 5 down */
 static void
 xtest_ctrl_wheel (GtkWidget *widget,
@@ -3556,6 +3559,47 @@ test_view_link_preview_hover (void)
 	xtest_warp_to_page_point (f.view, 40, 75);
 	g_assert_nonnull (get_link_preview (f.view));
 	g_assert_false (gtk_widget_get_mapped (get_link_preview (f.view)));
+
+	view_fixture_clear (&f);
+#else
+	g_test_skip ("Built without XTEST");
+#endif
+}
+
+/* Issue #1730: a click outside the pages cancels adding an annotation, and
+ * the toolbar needs "annot-cancel-add" to release its button.
+ */
+static void
+test_view_add_annotation_outside_page (void)
+{
+#ifdef EV_TEST_HAVE_XTEST
+	ViewFixture  f;
+	GdkRectangle page_area;
+	GtkBorder    border;
+	gint         cancelled = 0;
+
+	if (!view_fixture_init (&f, "shapes.pdf"))
+		return;
+
+	if (!xtest_available (f.view)) {
+		g_test_skip ("Synthesizing input needs X11 with XTEST");
+		view_fixture_clear (&f);
+		return;
+	}
+
+	ev_document_model_set_sizing_mode (f.model, EV_SIZING_FREE);
+	ev_document_model_set_scale (f.model, 0.5);
+	wait_for_adjustment_settled (gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (f.view)));
+	g_assert_true (ev_view_get_page_extents (EV_VIEW (f.view), 0, &page_area, &border));
+	g_assert_cmpint (page_area.x, >, 10);
+
+	g_signal_connect_swapped (f.view, "annot-cancel-add",
+				  G_CALLBACK (count_cb), &cancelled);
+	ev_view_begin_add_annotation (EV_VIEW (f.view), EV_ANNOTATION_TYPE_TEXT);
+	xtest_click (f.view, page_area.x / 2.0,
+		     page_area.y + page_area.height / 2.0, 1);
+	ev_test_wait_until (cancelled > 0);
+	g_assert_cmpint (cancelled, ==, 1);
 
 	view_fixture_clear (&f);
 #else
