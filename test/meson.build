@@ -215,7 +215,7 @@ if enable_viewer and enable_pdf
 
     # The scale of the tests above depends on the display; GDK_SCALE only
     # works on X11
-    if name == 'test-ev-thumbnail-frames'
+    if name in ['test-ev-recent-view', 'test-ev-thumbnail-frames']
       test(
         name + '-hidpi',
         exe,

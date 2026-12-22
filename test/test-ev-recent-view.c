@@ -18,6 +18,8 @@
 
 #include <config.h>
 
+#include <math.h>
+
 #include <glib/gstdio.h>
 #include <gtk/gtk.h>
 
@@ -26,8 +28,19 @@
 #include "ev-job-scheduler.h"
 #include "ev-jobs.h"
 #include "ev-recent-view.h"
+#include "ev-thumbnail-item.h"
 #include "ev-test-utils.h"
 #include "ev-window.h"
+
+#ifdef HAVE_LIBGNOME_DESKTOP
+#define GNOME_DESKTOP_USE_UNSTABLE_API
+#include <libgnome-desktop/gnome-desktop-thumbnail.h>
+#endif
+
+/* Size of the thumbnails, in logical pixels */
+#define THUMBNAIL_SIZE 128
+
+#define WAIT_USEC (20 * G_USEC_PER_SEC)
 
 static const gchar *recent_files[] = {
 	"3-page.pdf",
@@ -334,6 +347,305 @@ test_window_open_from_recent_view (void)
 	run_main_loop (500);
 }
 
+typedef struct {
+	GtkWidget  *window;
+	GtkWidget  *grid;
+	GListModel *items; /* The recent files, and the ones opened by other tests */
+} ScaleFixture;
+
+static gdouble
+get_surface_scale (ScaleFixture *f)
+{
+	return gdk_surface_get_scale (gtk_native_get_surface (GTK_NATIVE (f->window)));
+}
+
+static void
+scale_fixture_init (ScaleFixture *f)
+{
+	GtkWidget *recent_view = ev_recent_view_new ();
+
+	f->window = gtk_window_new ();
+	/* A single row of thumbnails has to scroll too */
+	gtk_window_set_default_size (GTK_WINDOW (f->window), 800, 160);
+	gtk_window_set_child (GTK_WINDOW (f->window), recent_view);
+	gtk_window_present (GTK_WINDOW (f->window));
+	f->grid = find_grid_view (recent_view);
+	f->items = G_LIST_MODEL (gtk_grid_view_get_model (GTK_GRID_VIEW (f->grid)));
+}
+
+/* The longest side of the thumbnail of an item in pixels, or 0 if it is
+ * still an icon */
+static gint
+get_thumbnail_size (ScaleFixture *f,
+		    guint         i)
+{
+	g_autoptr (EvThumbnailItem) item = g_list_model_get_item (f->items, i);
+	g_autoptr (GdkPaintable)    paintable = NULL;
+
+	g_object_get (item, "paintable", &paintable, NULL);
+	if (!GDK_IS_TEXTURE (paintable))
+		return 0;
+
+	return MAX (gdk_texture_get_width (GDK_TEXTURE (paintable)),
+		    gdk_texture_get_height (GDK_TEXTURE (paintable)));
+}
+
+/* Waits until all the thumbnails have the given size */
+static void
+assert_thumbnails_size (ScaleFixture *f,
+			gint          size)
+{
+	gint64 end = g_get_monotonic_time () + WAIT_USEC;
+
+	for (guint i = 0; i < g_list_model_get_n_items (f->items); i++) {
+		while (get_thumbnail_size (f, i) != size &&
+		       g_get_monotonic_time () < end)
+			run_main_loop (20);
+		g_assert_cmpint (get_thumbnail_size (f, i), ==, size);
+	}
+}
+
+static gboolean
+is_whole (gfloat value)
+{
+	return fabs (value - round (value)) < 0.01;
+}
+
+/* Counts the textures drawn as they are: neither scaled nor between two
+ * device pixels */
+static guint
+count_unscaled_textures (GskRenderNode *node,
+			 GskTransform  *transform)
+{
+	guint count = 0;
+
+	switch (gsk_render_node_get_node_type (node)) {
+	case GSK_CONTAINER_NODE:
+		for (guint i = 0; i < gsk_container_node_get_n_children (node); i++)
+			count += count_unscaled_textures (gsk_container_node_get_child (node, i), transform);
+		return count;
+	case GSK_CLIP_NODE:
+		return count_unscaled_textures (gsk_clip_node_get_child (node), transform);
+	case GSK_SHADOW_NODE:
+		return count_unscaled_textures (gsk_shadow_node_get_child (node), transform);
+	case GSK_TRANSFORM_NODE: {
+		GskTransform *child;
+
+		child = gsk_transform_transform (gsk_transform_ref (transform),
+						 gsk_transform_node_get_transform (node));
+		count = count_unscaled_textures (gsk_transform_node_get_child (node), child);
+		gsk_transform_unref (child);
+		return count;
+	}
+	case GSK_TEXTURE_NODE:
+	case GSK_TEXTURE_SCALE_NODE: {
+		GdkTexture     *texture;
+		graphene_rect_t rect;
+
+		texture = gsk_render_node_get_node_type (node) == GSK_TEXTURE_NODE ?
+			gsk_texture_node_get_texture (node) :
+			gsk_texture_scale_node_get_texture (node);
+		gsk_render_node_get_bounds (node, &rect);
+		gsk_transform_transform_bounds (transform, &rect, &rect);
+		g_test_message ("Texture of %dx%d drawn at %g,%g %gx%g",
+				gdk_texture_get_width (texture),
+				gdk_texture_get_height (texture),
+				rect.origin.x, rect.origin.y,
+				rect.size.width, rect.size.height);
+
+		return fabs (rect.size.width - gdk_texture_get_width (texture)) < 0.01 &&
+			fabs (rect.size.height - gdk_texture_get_height (texture)) < 0.01 &&
+			is_whole (rect.origin.x) && is_whole (rect.origin.y);
+	}
+	default:
+		return 0;
+	}
+}
+
+static guint
+count_unscaled_thumbnails (ScaleFixture *f)
+{
+	gdouble           scale = get_surface_scale (f);
+	GdkPaintable     *paintable;
+	GtkSnapshot      *snapshot;
+	GskRenderNode    *node;
+	GskTransform     *transform;
+	graphene_point_t  origin;
+	double            x, y;
+	guint             count = 0;
+
+	/* From the grid to the surface, in device pixels */
+	g_assert_true (gtk_widget_compute_point (f->grid, f->window,
+						 &GRAPHENE_POINT_INIT (0, 0), &origin));
+	gtk_native_get_surface_transform (GTK_NATIVE (f->window), &x, &y);
+	transform = gsk_transform_scale (NULL, scale, scale);
+	transform = gsk_transform_translate (transform,
+					     &GRAPHENE_POINT_INIT (origin.x + x, origin.y + y));
+
+	paintable = gtk_widget_paintable_new (f->grid);
+	snapshot = gtk_snapshot_new ();
+	gdk_paintable_snapshot (paintable, snapshot,
+				gtk_widget_get_width (f->grid),
+				gtk_widget_get_height (f->grid));
+	node = gtk_snapshot_free_to_node (snapshot);
+	if (node != NULL) {
+		count = count_unscaled_textures (node, transform);
+		gsk_render_node_unref (node);
+	}
+	gsk_transform_unref (transform);
+	g_object_unref (paintable);
+
+	return count;
+}
+
+/* Waits until the first row of thumbnails, all that is shown entirely, is
+ * drawn unscaled */
+static void
+assert_thumbnails_drawn_unscaled (ScaleFixture *f)
+{
+	gint64 end = g_get_monotonic_time () + WAIT_USEC;
+
+	while (count_unscaled_thumbnails (f) < 4 && g_get_monotonic_time () < end)
+		run_main_loop (50);
+	g_assert_cmpuint (count_unscaled_thumbnails (f), >=, 4);
+}
+
+/* gdk-pixbuf can use glycin, which needs bwrap to save an image, and bwrap
+ * does not work in some containers, as the ones of the CI */
+static gboolean
+can_save_thumbnails (void)
+{
+	g_autoptr (GdkPixbuf) pixbuf = gdk_pixbuf_new (GDK_COLORSPACE_RGB, FALSE, 8, 1, 1);
+	g_autoptr (GError)    error = NULL;
+	g_autofree gchar     *buffer = NULL;
+	gsize                 size;
+
+	gdk_pixbuf_fill (pixbuf, 0);
+	if (gdk_pixbuf_save_to_buffer (pixbuf, &buffer, &size, "png", &error, NULL))
+		return TRUE;
+
+	g_test_message ("Cannot save thumbnails: %s", error->message);
+
+	return FALSE;
+}
+
+/* The thumbnails are rendered at the scale of the surface, also when it
+ * is fractional, and when it changes */
+static void
+test_recent_view_scale (void)
+{
+	ScaleFixture   f;
+	GtkAdjustment *vadjustment;
+	gdouble        old_scale, scale;
+	gint64         end;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	scale_fixture_init (&f);
+	run_main_loop (500);
+	scale = get_surface_scale (&f);
+	g_test_message ("Scale %g", scale);
+	assert_thumbnails_size (&f, round (THUMBNAIL_SIZE * scale));
+	assert_thumbnails_drawn_unscaled (&f);
+
+	/* One logical pixel can be a fraction of a device pixel */
+	vadjustment = gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (f.grid));
+	gtk_adjustment_set_value (vadjustment, 1);
+	run_main_loop (200);
+	g_assert_cmpfloat (gtk_adjustment_get_value (vadjustment), ==, 1);
+	assert_thumbnails_drawn_unscaled (&f);
+
+	if (scale != floor (scale)) {
+		old_scale = ev_test_change_monitor_scale (0);
+		g_assert_cmpfloat (old_scale, !=, 0);
+
+		end = g_get_monotonic_time () + WAIT_USEC;
+		while (fabs (get_surface_scale (&f) - scale) < 0.01 &&
+		       g_get_monotonic_time () < end)
+			run_main_loop (20);
+		scale = get_surface_scale (&f);
+		g_test_message ("Scale %g", scale);
+		assert_thumbnails_size (&f, round (THUMBNAIL_SIZE * scale));
+		run_main_loop (200);
+		assert_thumbnails_drawn_unscaled (&f);
+
+		ev_test_change_monitor_scale (old_scale);
+	}
+
+	gtk_window_destroy (GTK_WINDOW (f.window));
+	run_main_loop (200);
+}
+
+/* A thumbnail in the cache that is smaller than needed, saved at a lower
+ * scale, is not scaled up */
+static void
+test_recent_view_small_cached_thumbnail (void)
+{
+#ifdef HAVE_LIBGNOME_DESKTOP
+	ScaleFixture                  f;
+	GnomeDesktopThumbnailFactory *factory;
+	GdkPixbuf                    *small;
+	g_autofree gchar             *small_uri = ev_test_get_uri (recent_files[0]);
+	gboolean                      found = FALSE;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	if (!can_save_thumbnails ()) {
+		g_test_skip ("The thumbnails cannot be saved");
+		return;
+	}
+
+	factory = gnome_desktop_thumbnail_factory_new (GNOME_DESKTOP_THUMBNAIL_SIZE_LARGE);
+	small = gdk_pixbuf_new (GDK_COLORSPACE_RGB, FALSE, 8, THUMBNAIL_SIZE / 2, THUMBNAIL_SIZE / 2);
+	gdk_pixbuf_fill (small, 0xff0000ff);
+
+	{
+		g_autoptr (GFile)     file = g_file_new_for_uri (small_uri);
+		g_autoptr (GFileInfo) info = g_file_query_info (file, G_FILE_ATTRIBUTE_TIME_MODIFIED,
+								G_FILE_QUERY_INFO_NONE, NULL, NULL);
+		time_t mtime = g_file_info_get_attribute_uint64 (info, G_FILE_ATTRIBUTE_TIME_MODIFIED);
+
+#if defined(GNOME_DESKTOP_PLATFORM_VERSION) && GNOME_DESKTOP_PLATFORM_VERSION >= 43
+		gnome_desktop_thumbnail_factory_save_thumbnail (factory, small, small_uri, mtime, NULL, NULL);
+#else
+		gnome_desktop_thumbnail_factory_save_thumbnail (factory, small, small_uri, mtime);
+#endif
+	}
+	g_object_unref (small);
+	g_object_unref (factory);
+
+	scale_fixture_init (&f);
+	run_main_loop (500);
+	assert_thumbnails_size (&f, round (THUMBNAIL_SIZE * get_surface_scale (&f)));
+
+	/* The page is not square, as the small thumbnail is */
+	for (guint i = 0; i < g_list_model_get_n_items (f.items); i++) {
+		g_autoptr (EvThumbnailItem) item = g_list_model_get_item (f.items, i);
+		g_autoptr (GdkTexture)      texture = NULL;
+		g_autofree gchar           *uri = NULL;
+
+		g_object_get (item, "uri", &uri, "paintable", &texture, NULL);
+		if (!g_str_equal (uri, small_uri))
+			continue;
+		found = TRUE;
+		g_assert_cmpint (gdk_texture_get_width (texture), !=,
+				 gdk_texture_get_height (texture));
+	}
+	g_assert_true (found);
+
+	gtk_window_destroy (GTK_WINDOW (f.window));
+	run_main_loop (200);
+#else
+	g_test_skip ("Built without libgnome-desktop");
+#endif
+}
+
 static void
 recent_manager_changed_cb (GtkRecentManager *manager,
 			   gboolean         *changed)
@@ -422,6 +734,10 @@ main (int argc, char *argv[])
 
 	g_test_init (&argc, &argv, NULL);
 
+	/* The recent view warns about each thumbnail that it cannot save */
+	if (!can_save_thumbnails ())
+		g_log_set_always_fatal (G_LOG_FATAL_MASK | G_LOG_LEVEL_CRITICAL);
+
 	if (!ev_init ())
 		g_error ("No document backends found");
 
@@ -448,6 +764,10 @@ main (int argc, char *argv[])
 			 test_recent_view_window_destroy);
 	g_test_add_func ("/shell/recent-view/window-open",
 			 test_window_open_from_recent_view);
+	g_test_add_func ("/shell/recent-view/scale",
+			 test_recent_view_scale);
+	g_test_add_func ("/shell/recent-view/small-cached-thumbnail",
+			 test_recent_view_small_cached_thumbnail);
 
 	result = g_test_run ();
 
