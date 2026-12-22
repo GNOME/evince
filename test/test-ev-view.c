@@ -4428,6 +4428,41 @@ test_view_link_preview_fractional_scale (void)
 	view_fixture_clear (&f);
 }
 
+/* The presentation renders its pages the first time it is drawn. Going
+ * back before that crashed, as there was no job for the next page */
+static void
+test_presentation_previous_page_before_drawing (void)
+{
+	EvDocument         *document;
+	EvViewPresentation *presentation;
+	GtkWidget          *window;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	document = load_shapes_or_skip ();
+	if (document == NULL)
+		return;
+
+	presentation = ev_view_presentation_new (document, 1, 0, FALSE);
+	window = gtk_window_new ();
+	gtk_window_set_child (GTK_WINDOW (window), GTK_WIDGET (presentation));
+	gtk_window_present (GTK_WINDOW (window));
+	g_assert_true (gtk_widget_get_realized (GTK_WIDGET (presentation)));
+	/* Its size, without drawing it */
+	gtk_widget_allocate (GTK_WIDGET (presentation), 400, 300, -1, NULL);
+
+	ev_view_presentation_previous_page (presentation);
+	g_assert_cmpuint (ev_view_presentation_get_current_page (presentation), ==, 0);
+	process_events ();
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	process_events ();
+	g_object_unref (document);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -4511,6 +4546,8 @@ main (int argc, char *argv[])
 			      GINT_TO_POINTER (TRUE),
 			      test_presentation_transition_end);
 	g_test_add_func ("/libview/presentation/resize", test_presentation_resize);
+	g_test_add_func ("/libview/presentation/previous-page-before-drawing",
+			 test_presentation_previous_page_before_drawing);
 	g_test_add_func ("/libview/print-operation/properties", test_print_operation);
 #if GTKUNIXPRINT_ENABLED
 	g_test_add_data_func ("/libview/print-operation/export-range-past-end/ps",
