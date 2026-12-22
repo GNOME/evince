@@ -25,6 +25,7 @@ sources = files(
   'ev-jobs.c',
   'ev-job-scheduler.c',
   #'ev-link-accessible.c',
+  'ev-link-preview-page.c',
   #'ev-page-accessible.c',
   'ev-page-cache.c',
   'ev-pixbuf-cache.c',

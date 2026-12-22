@@ -40,6 +40,7 @@
 #include "ev-view-private.h"
 
 #include "ev-form-field-private.h"
+#include "ev-link-preview-page.h"
 #include "ev-pixbuf-cache.h"
 #include "ev-page-cache.h"
 #include "ev-view-marshal.h"
@@ -5262,9 +5263,6 @@ link_preview_show_thumbnail (GdkTexture *page_texture,
 {
 	EvViewPrivate *priv = GET_PRIVATE (view);
 	GtkWidget       *popover = priv->link_preview.popover;
-	GtkWidget       *picture;
-	GtkSnapshot	*snapshot;
-	GdkPaintable    *paintable;
 	gdouble          x, y;   /* position of the link on destination page */
 	gint             pwidth, pheight;  /* dimensions of destination page */
 	gint             vwidth, vheight;  /* dimensions of main view */
@@ -5310,17 +5308,9 @@ link_preview_show_thumbnail (GdkTexture *page_texture,
 	left = MIN (MAX (0, left), pwidth - width);
 	top = MIN (MAX (0, top), pheight - height);
 
-	snapshot = gtk_snapshot_new ();
-	gtk_snapshot_push_clip (snapshot, &GRAPHENE_RECT_INIT (0, 0, width, height));
-	gtk_snapshot_translate (snapshot, &GRAPHENE_POINT_INIT (-left, -top));
-	gtk_snapshot_append_texture (snapshot, page_texture, &GRAPHENE_RECT_INIT (0, 0, pwidth, pheight));
-	gtk_snapshot_pop (snapshot);
-
-	paintable = gtk_snapshot_free_to_paintable (snapshot, NULL);
-	picture = gtk_picture_new_for_paintable (paintable);
-	g_object_unref (paintable);
 	gtk_widget_set_size_request (popover, width, height);
-	gtk_popover_set_child (GTK_POPOVER (popover), picture);
+	gtk_popover_set_child (GTK_POPOVER (popover),
+			       ev_link_preview_page_new (page_texture, left, top, width, height));
 }
 
 static void
