@@ -3907,6 +3907,7 @@ ev_view_create_annotation (EvView *view)
 	find_page_at_location (view, priv->adding_annot_info.start.x, priv->adding_annot_info.start.y, &annot_page, &offset, &offset);
 	if (annot_page == -1) {
 		ev_view_cancel_add_annotation (view);
+		g_signal_emit (view, signals[SIGNAL_ANNOT_CANCEL_ADD], 0, NULL);
 		return;
 	}
 
