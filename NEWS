@@ -1,4 +1,46 @@
 =================
+Evince 49.alpha.4
+=================
+
+backends:
+  * Fix heap overflow loading DVI PK fonts with large character codes (#2178, Germán Poo-Caamaño)
+  * Reject DVI character codes past 65535 (Germán Poo-Caamaño)
+  * Load DVI documents when evince is not in PATH (Germán Poo-Caamaño)
+  * Load TIFF documents from a file descriptor, and save them (Christian Persch, Germán Poo-Caamaño)
+
+build:
+  * Require GTK 4.12 and libadwaita 1.4 (Germán Poo-Caamaño)
+
+libview:
+  * Render pages at the fractional scale of the window (Lucas Baudin, Markus Göllnitz, balooii, Germán Poo-Caamaño)
+  * Let Space and Return scroll when they activate nothing (#2163, Germán Poo-Caamaño)
+  * Let the keys scroll after a key binding was handled (Germán Poo-Caamaño)
+  * Move the caret with Page Up and Page Down (#365, Germán Poo-Caamaño)
+  * Move the caret to the page we go to (#453, Joanmarie Diggs, Germán Poo-Caamaño)
+  * Move the caret to the search results (#1679, Germán Poo-Caamaño)
+  * Fix a read past the end of the text when moving the caret (Germán Poo-Caamaño)
+  * Drop the selection when the document changes (Germán Poo-Caamaño)
+  * Update the other buttons of a set when one is toggled (Germán Poo-Caamaño)
+  * Update the scrollable area after zooming while the page renders (Darafei Praliaskouski)
+  * Correct the zoom in dual page mode with odd pages on the left (Darafei Praliaskouski)
+
+po:
+  * Remove empty keyword in Belarusian translation (Germán Poo-Caamaño)
+
+shell:
+  * Quote the name of the document for Send To (#2181, Germán Poo-Caamaño)
+  * Fix the size of the sidebar thumbnails, also on HiDPI displays (#1824, Darafei Praliaskouski, Germán Poo-Caamaño)
+  * Show the first thumbnails of the sidebar without scrolling (#1824, Darafei Praliaskouski)
+
+test:
+  * Fix the build with C libraries without __GLIBC_PREREQ, such as musl (Khem Raj)
+  * Fix the build without GTK Unix printing (#2179, Germán Poo-Caamaño)
+
+Developers:
+  * balooii, Christian Persch, Darafei Praliaskouski, Germán Poo-Caamaño,
+    Joanmarie Diggs, Khem Raj, Lucas Baudin, Markus Göllnitz
+
+=================
 Evince 49.alpha.3
 =================
 

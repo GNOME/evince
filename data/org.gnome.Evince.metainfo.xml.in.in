@@ -57,6 +57,29 @@
   <translation type="gettext">evince</translation>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="49~alpha.4" type="development" date="2026-12-22">
+      <description>
+        <p>This release fixes security issues, supports fractional scaling and fixes many bugs:</p>
+        <ul>
+          <li>DVI documents with crafted fonts no longer crash the viewer</li>
+          <li>Send To always attaches the right document, whatever its name is</li>
+          <li>Pages are sharp on displays with fractional scaling</li>
+          <li>The thumbnails of the sidebar have the right size</li>
+          <li>Space and Return scroll the document again</li>
+          <li>With caret navigation, the caret follows Page Up, Page Down, searches and page changes</li>
+          <li>DVI documents open when the viewer is not in the PATH</li>
+        </ul>
+      </description>
+      <issues>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/365">#365</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/453">#453</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/1679">#1679</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2163">#2163</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2178">#2178</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2179">#2179</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2181">#2181</issue>
+      </issues>
+    </release>
     <release version="49~alpha.3" type="development" date="2026-12-14">
       <description>
         <p>This release fixes security issues, restores zooming with Ctrl and the mouse wheel and fixes many bugs:</p>
