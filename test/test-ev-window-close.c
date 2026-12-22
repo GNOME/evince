@@ -25,6 +25,7 @@
 #include "ev-test-utils.h"
 #include "ev-sidebar-page.h"
 #include "ev-sidebar-thumbnails.h"
+#include "ev-view.h"
 #include "ev-window.h"
 
 static gboolean
@@ -132,9 +133,169 @@ test_thumbnails_destroy_with_pending_idle (void)
 	run_main_loop (100);
 }
 
+static GtkWidget *
+find_widget_of_type (GtkWidget *widget,
+		     GType      type)
+{
+	GtkWidget *child;
+
+	if (G_TYPE_CHECK_INSTANCE_TYPE (widget, type))
+		return widget;
+
+	for (child = gtk_widget_get_first_child (widget);
+	     child != NULL;
+	     child = gtk_widget_get_next_sibling (child)) {
+		GtkWidget *found = find_widget_of_type (child, type);
+
+		if (found != NULL)
+			return found;
+	}
+
+	return NULL;
+}
+
+static GtkWidget *
+find_form_field (GtkWidget *view,
+		 GType      type)
+{
+	GtkWidget *field = gtk_widget_get_first_child (view);
+
+	while (field != NULL && !G_TYPE_CHECK_INSTANCE_TYPE (field, type))
+		field = gtk_widget_get_next_sibling (field);
+
+	return field;
+}
+
+/* Focusing a text or choice field adds a widget to the view. The fields
+ * are loaded in a thread, so keep trying */
+static GtkWidget *
+focus_form_field (GtkWidget *view,
+		  GType      type)
+{
+	GtkWidget *field = NULL;
+
+	ev_test_wait_until (gtk_widget_child_focus (view, GTK_DIR_TAB_FORWARD) &&
+			    (field = find_form_field (view, type)) != NULL);
+	g_assert_nonnull (field);
+
+	return field;
+}
+
+static GtkWindow *
+find_dialog (EvWindow *window)
+{
+	GListModel *toplevels = gtk_window_get_toplevels ();
+	guint       i;
+
+	for (i = 0; i < g_list_model_get_n_items (toplevels); i++) {
+		g_autoptr(GtkWindow) toplevel = g_list_model_get_item (toplevels, i);
+
+		if (GTK_IS_MESSAGE_DIALOG (toplevel) &&
+		    gtk_window_get_transient_for (toplevel) == GTK_WINDOW (window))
+			return toplevel;
+	}
+
+	return NULL;
+}
+
+/* The view gets the focus once the document is loaded */
+static GtkWidget *
+wait_for_view (EvWindow *window)
+{
+	GtkWidget *view = find_widget_of_type (GTK_WIDGET (window), EV_TYPE_VIEW);
+
+	g_assert_nonnull (view);
+	gtk_window_set_focus (GTK_WINDOW (window), NULL);
+	ev_test_wait_until (gtk_window_get_focus (GTK_WINDOW (window)) == view);
+	g_assert_true (gtk_window_get_focus (GTK_WINDOW (window)) == view);
+
+	return view;
+}
+
+typedef struct {
+	const gchar *filename;
+	GType      (*get_type) (void);
+} FormFieldTest;
+
+/* Issue #1474: a form field is saved when it loses the focus, so closing
+ * the window while editing it lost the edit without asking */
+static void
+test_window_close_editing_form_field (gconstpointer data)
+{
+	const FormFieldTest *test = data;
+	EvWindow         *window;
+	GtkWidget        *view;
+	GtkWidget        *field;
+	GtkWidget        *focus;
+	GtkWindow        *dialog;
+	GtkTextBuffer    *buffer = NULL;
+	GtkTextIter       caret;
+	g_autofree gchar *uri = NULL;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	uri = ev_test_get_uri (test->filename);
+	window = ev_window_new ();
+	g_object_add_weak_pointer (G_OBJECT (window), (gpointer *) &window);
+	ev_window_open_uri (window, uri, NULL, EV_WINDOW_MODE_NORMAL, NULL);
+	gtk_window_present (GTK_WINDOW (window));
+	view = wait_for_view (window);
+	field = focus_form_field (view, test->get_type ());
+	focus = gtk_window_get_focus (GTK_WINDOW (window));
+	g_assert_true (focus == field || gtk_widget_is_ancestor (focus, field));
+
+	/* Leave the caret after the "E" */
+	if (GTK_IS_TEXT_VIEW (focus)) {
+		buffer = gtk_text_view_get_buffer (GTK_TEXT_VIEW (focus));
+		gtk_text_buffer_set_text (buffer, "Edited", -1);
+		gtk_text_buffer_get_iter_at_offset (buffer, &caret, 1);
+		gtk_text_buffer_place_cursor (buffer, &caret);
+	} else if (GTK_IS_EDITABLE (focus)) {
+		gtk_editable_set_text (GTK_EDITABLE (focus), "Edited");
+		gtk_editable_set_position (GTK_EDITABLE (focus), 1);
+	} else {
+		/* As the Down key does, without opening the list */
+		g_signal_emit_by_name (field, "move-active", GTK_SCROLL_STEP_DOWN);
+		g_assert_cmpint (gtk_combo_box_get_active (GTK_COMBO_BOX (field)), ==, 2);
+	}
+
+	g_action_group_activate_action (G_ACTION_GROUP (window), "close", NULL);
+
+	g_assert_nonnull (window);
+	dialog = find_dialog (window);
+	g_assert_nonnull (dialog);
+
+	/* After cancelling, the user can go on editing */
+	gtk_dialog_response (GTK_DIALOG (dialog), GTK_RESPONSE_CANCEL);
+	run_main_loop (200);
+	g_assert_nonnull (window);
+	g_assert_true (gtk_window_get_focus (GTK_WINDOW (window)) == focus);
+	if (GTK_IS_TEXT_VIEW (focus)) {
+		gtk_text_buffer_get_iter_at_mark (buffer, &caret,
+						  gtk_text_buffer_get_insert (buffer));
+		g_assert_cmpint (gtk_text_iter_get_offset (&caret), ==, 1);
+		g_assert_false (gtk_text_buffer_get_has_selection (buffer));
+	} else if (GTK_IS_EDITABLE (focus)) {
+		g_assert_false (gtk_editable_get_selection_bounds (GTK_EDITABLE (focus),
+								   NULL, NULL));
+		g_assert_cmpint (gtk_editable_get_position (GTK_EDITABLE (focus)), ==, 1);
+	}
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	ev_test_wait_until (window == NULL);
+	g_assert_null (window);
+}
+
 int
 main (int argc, char *argv[])
 {
+	static const FormFieldTest text_field = { "test-more.pdf", gtk_entry_get_type };
+	static const FormFieldTest multiline_field = { "test-more.pdf", gtk_text_view_get_type };
+	static const FormFieldTest choice_field = { "test-more.pdf", gtk_combo_box_get_type };
+	static const FormFieldTest list_field = { "test-combo.pdf", gtk_combo_box_get_type };
 	EvApplication *application = NULL;
 	GError        *error = NULL;
 	gchar         *local_uri;
@@ -162,6 +323,18 @@ main (int argc, char *argv[])
 			      test_window_close_while_loading);
 	g_test_add_func ("/shell/window/close-destroys-help-overlay",
 			 test_window_close_destroys_help_overlay);
+	g_test_add_data_func ("/shell/window/close-editing-text-field",
+			      &text_field,
+			      test_window_close_editing_form_field);
+	g_test_add_data_func ("/shell/window/close-editing-multiline-field",
+			      &multiline_field,
+			      test_window_close_editing_form_field);
+	g_test_add_data_func ("/shell/window/close-editing-choice-field",
+			      &choice_field,
+			      test_window_close_editing_form_field);
+	g_test_add_data_func ("/shell/window/close-editing-list-field",
+			      &list_field,
+			      test_window_close_editing_form_field);
 
 	g_test_add_func ("/shell/sidebar-thumbnails/destroy-with-pending-idle",
 			 test_thumbnails_destroy_with_pending_idle);

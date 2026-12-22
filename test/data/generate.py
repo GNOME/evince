@@ -742,6 +742,26 @@ def make_labels_outline_pdf():
     w.write(out('test-labels-outline.pdf'), catalog)
 
 
+def make_combo_pdf():
+    w = PDFWriter()
+    catalog = w.reserve()
+    pages = w.reserve()
+    page = w.reserve()
+    font = w.add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>')
+    # A combo box that is not editable: its text can only be chosen
+    combo = w.add('<< /Type /Annot /Subtype /Widget /F 4 /P %d 0 R '
+                  '/DA (/F1 10 Tf 0 g) /FT /Ch /Ff 131072 /T (colour) '
+                  '/Opt [(Red) (Green) (Blue)] /V (Green) '
+                  '/Rect [20 230 100 245] >>' % page)
+    w.set(page, '<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %d %d] '
+                '/Annots [%d 0 R] >>' % (pages, WIDTH, HEIGHT, combo))
+    w.set(pages, '<< /Type /Pages /Kids [%d 0 R] /Count 1 >>' % page)
+    w.set(catalog, '<< /Type /Catalog /Pages %d 0 R '
+                   '/AcroForm << /Fields [%d 0 R] /DR << /Font << /F1 %d 0 R >> >> '
+                   '/DA (/F1 10 Tf 0 g) >> >>' % (pages, combo, font))
+    w.write(out('test-combo.pdf'), catalog)
+
+
 def make_dual_sizes_pdf():
     w = PDFWriter()
     catalog = w.reserve()
@@ -819,6 +839,7 @@ def main():
     make_bad_xmp_pdf()
     make_outline_newlines_pdf()
     make_labels_outline_pdf()
+    make_combo_pdf()
     make_dual_sizes_pdf()
     make_a11y_pdf()
     make_ps()
