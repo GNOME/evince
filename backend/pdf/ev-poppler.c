@@ -97,7 +97,8 @@ struct _PdfDocument
 	PopplerDocument *document;
 	gchar *password;
 	gboolean forms_modified;
-	gboolean annots_modified;
+	gboolean annots_modified; /* other than adding annotations */
+	GHashTable *unsaved_annots; /* added since the last save; not owned */
 
 	PopplerFontsIter *fonts_iter;
 	gboolean missing_fonts;
@@ -178,6 +179,7 @@ pdf_document_dispose (GObject *object)
 		pdf_document->print_ctx = NULL;
 	}
 
+	g_clear_pointer (&pdf_document->unsaved_annots, g_hash_table_unref);
 	if (pdf_document->annots) {
 		g_hash_table_destroy (pdf_document->annots);
 		pdf_document->annots = NULL;
@@ -194,6 +196,7 @@ static void
 pdf_document_init (PdfDocument *pdf_document)
 {
 	pdf_document->password = NULL;
+	pdf_document->unsaved_annots = g_hash_table_new (NULL, NULL);
 }
 
 static void
@@ -238,6 +241,7 @@ pdf_document_save (EvDocument  *document,
 	if (retval) {
 		pdf_document->forms_modified = FALSE;
 		pdf_document->annots_modified = FALSE;
+		g_hash_table_remove_all (pdf_document->unsaved_annots);
 		ev_document_set_modified (EV_DOCUMENT (document), FALSE);
 	} else {
 		convert_error (poppler_error, error);
@@ -2996,7 +3000,10 @@ pdf_document_annotations_get_annotations (EvDocumentAnnotations *document_annota
 static gboolean
 pdf_document_annotations_document_is_modified (EvDocumentAnnotations *document_annotations)
 {
-	return PDF_DOCUMENT (document_annotations)->annots_modified;
+	PdfDocument *pdf_document = PDF_DOCUMENT (document_annotations);
+
+	return pdf_document->annots_modified ||
+		g_hash_table_size (pdf_document->unsaved_annots) > 0;
 }
 
 static void
@@ -3021,6 +3028,10 @@ pdf_document_annotations_remove_annotation (EvDocumentAnnotations *document_anno
 
 	poppler_page_remove_annot (poppler_page, poppler_annot);
 
+	/* Removing an annotation that was never saved undoes its addition */
+	if (!g_hash_table_remove (pdf_document->unsaved_annots, annot))
+		pdf_document->annots_modified = TRUE;
+
         /* We don't check for pdf_document->annots, if it were NULL then something is really wrong */
         mapping_list = (EvMappingList *)g_hash_table_lookup (pdf_document->annots,
                                                              GINT_TO_POINTER (page_index));
@@ -3031,8 +3042,9 @@ pdf_document_annotations_remove_annotation (EvDocumentAnnotations *document_anno
 			g_hash_table_remove (pdf_document->annots, GINT_TO_POINTER (page_index));
         }
 
-        pdf_document->annots_modified = TRUE;
-	ev_document_set_modified (EV_DOCUMENT (document_annotations), TRUE);
+	ev_document_set_modified (EV_DOCUMENT (document_annotations),
+				  pdf_document->forms_modified ||
+				  pdf_document_annotations_document_is_modified (document_annotations));
 }
 
 /* FIXME: this could be moved to poppler */
@@ -3248,7 +3260,7 @@ pdf_document_annotations_add_annotation (EvDocumentAnnotations *document_annotat
 				     mapping_list);
 	}
 
-	pdf_document->annots_modified = TRUE;
+	g_hash_table_add (pdf_document->unsaved_annots, annot);
 	ev_document_set_modified (EV_DOCUMENT (document_annotations), TRUE);
 }
 
@@ -3298,6 +3310,7 @@ pdf_document_annotations_save_annotation (EvDocumentAnnotations *document_annota
 					  EvAnnotation          *annot,
 					  EvAnnotationsSaveMask  mask)
 {
+	PdfDocument  *pdf_document = PDF_DOCUMENT (document_annotations);
 	PopplerAnnot *poppler_annot;
 
 	poppler_annot = POPPLER_ANNOT (g_object_get_data (G_OBJECT (annot), "poppler-annot"));
@@ -3394,11 +3407,8 @@ pdf_document_annotations_save_annotation (EvDocumentAnnotations *document_annota
 			GArray           *quads;
 			PopplerRectangle  rect;
 			PopplerAnnot     *new_annot = NULL;
-			PdfDocument      *pdf_document;
 			EvPage           *page;
 			PopplerPage      *poppler_page;
-
-			pdf_document = PDF_DOCUMENT (document_annotations);
 
 			quads = poppler_annot_text_markup_get_quadrilaterals (text_markup);
 			poppler_annot_get_rectangle (POPPLER_ANNOT (text_markup), &rect);
@@ -3467,7 +3477,8 @@ pdf_document_annotations_save_annotation (EvDocumentAnnotations *document_annota
 		}
 	}
 
-	PDF_DOCUMENT (document_annotations)->annots_modified = TRUE;
+	if (!g_hash_table_contains (pdf_document->unsaved_annots, annot))
+		pdf_document->annots_modified = TRUE;
 	ev_document_set_modified (EV_DOCUMENT (document_annotations), TRUE);
 }
 
