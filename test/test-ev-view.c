@@ -4702,6 +4702,92 @@ test_presentation_previous_page_before_drawing (void)
 	g_object_unref (document);
 }
 
+#ifdef EV_TEST_HAVE_XTEST
+static gboolean
+record_event_cb (GtkEventController *controller,
+		 GdkEvent           *event,
+		 guint              *events)
+{
+	*events |= 1 << gdk_event_get_event_type (event);
+
+	return FALSE;
+}
+#endif
+
+/* Issue #2135: Autoscroll only moved the view vertically */
+static void
+test_view_autoscroll_horizontal (void)
+{
+#ifdef EV_TEST_HAVE_XTEST
+	ViewFixture         f;
+	GtkAdjustment      *hadjustment;
+	GtkAdjustment      *vadjustment;
+	GtkEventController *controller;
+	gdouble             h_start, v_start;
+	gint                popups = 0;
+	guint               events = 0;
+
+	if (!view_fixture_init (&f, "shapes.pdf"))
+		return;
+
+	if (!xtest_available (f.view)) {
+		g_test_skip ("Synthesizing input needs X11 with XTEST");
+		view_fixture_clear (&f);
+		return;
+	}
+
+	ev_document_model_set_sizing_mode (f.model, EV_SIZING_FREE);
+	ev_document_model_set_scale (f.model, 6.0);
+	hadjustment = gtk_scrollable_get_hadjustment (GTK_SCROLLABLE (f.view));
+	vadjustment = gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (f.view));
+	wait_for_adjustment_settled (hadjustment);
+	h_start = 400;
+	v_start = 400;
+	gtk_adjustment_set_value (hadjustment, h_start);
+	gtk_adjustment_set_value (vadjustment, v_start);
+	process_events ();
+
+	controller = gtk_event_controller_legacy_new ();
+	gtk_event_controller_set_propagation_phase (controller, GTK_PHASE_CAPTURE);
+	g_signal_connect (controller, "event", G_CALLBACK (record_event_cb), &events);
+	gtk_widget_add_controller (f.view, controller);
+
+	/* The user moves the pointer from the right click to the menu item.
+	 * That must not scroll: the origin is where the pointer is now */
+	g_signal_connect_swapped (f.view, "popup", G_CALLBACK (count_cb), &popups);
+	xtest_click (f.view, 20, 20, 3);
+	ev_test_wait_until (popups > 0);
+	g_assert_cmpint (popups, ==, 1);
+	/* Releasing the button stops autoscroll, let it happen before */
+	ev_test_wait_until (events & (1 << GDK_BUTTON_RELEASE));
+	g_assert_true (events & (1 << GDK_BUTTON_RELEASE));
+	ev_view_autoscroll_start (EV_VIEW (f.view));
+	/* The first motion sets the origin */
+	events = 0;
+	xtest_warp (f.view, 200, 200);
+	ev_test_wait_until (events & (1 << GDK_MOTION_NOTIFY));
+	g_assert_true (events & (1 << GDK_MOTION_NOTIFY));
+	run_main_loop_for (200);
+	g_assert_cmpfloat (gtk_adjustment_get_value (hadjustment), ==, h_start);
+	g_assert_cmpfloat (gtk_adjustment_get_value (vadjustment), ==, v_start);
+
+	xtest_warp (f.view, 380, 200);
+	ev_test_wait_until (gtk_adjustment_get_value (hadjustment) > h_start);
+	g_assert_cmpfloat (gtk_adjustment_get_value (hadjustment), >, h_start);
+	g_assert_cmpfloat (gtk_adjustment_get_value (vadjustment), ==, v_start);
+
+	xtest_warp (f.view, 20, 200);
+	ev_test_wait_until (gtk_adjustment_get_value (hadjustment) < h_start);
+	g_assert_cmpfloat (gtk_adjustment_get_value (hadjustment), <, h_start);
+	g_assert_cmpfloat (gtk_adjustment_get_value (vadjustment), ==, v_start);
+
+	ev_view_autoscroll_stop (EV_VIEW (f.view));
+	view_fixture_clear (&f);
+#else
+	g_test_skip ("Built without XTEST");
+#endif
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -4740,6 +4826,8 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/view/ctrl-wheel-zoom", test_view_ctrl_wheel_zoom);
 	g_test_add_func ("/libview/view/ctrl-wheel-zoom-anchor",
 			 test_view_ctrl_wheel_zoom_anchor);
+	g_test_add_func ("/libview/view/autoscroll-horizontal",
+			 test_view_autoscroll_horizontal);
 	g_test_add_func ("/libview/view/zoom-while-loading",
 			 test_view_zoom_while_loading);
 	g_test_add_func ("/libview/view/can-zoom-after-set-model",
