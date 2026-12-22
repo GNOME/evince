@@ -953,7 +953,9 @@ ev_view_presentation_build_shader_args (GskGLShader *shader,
 	return gsk_shader_args_builder_free_to_args (builder);
 }
 
-static void
+/* Draws the transition to the current page, and returns FALSE if there
+ * is none to draw */
+static gboolean
 ev_view_presentation_animation_snapshot (EvViewPresentation *pview,
 					 GtkSnapshot *snapshot,
 					 graphene_rect_t *area)
@@ -977,7 +979,16 @@ ev_view_presentation_animation_snapshot (EvViewPresentation *pview,
 
 	gdouble progress = pview->transition_time / duration;
 
+	if (progress >= 1.)
+		return FALSE;
+
 	if (shader && gsk_gl_shader_compile (shader, renderer, &error)) {
+		if (pview->inverted_colors) {
+			gtk_snapshot_push_blend (snapshot, GSK_BLEND_MODE_DIFFERENCE);
+			gtk_snapshot_append_color (snapshot, &(GdkRGBA) { 1., 1., 1., 1.}, area);
+			gtk_snapshot_pop (snapshot);
+		}
+
 		gtk_snapshot_push_gl_shader (snapshot, shader, &GRAPHENE_RECT_INIT (0, 0, width, height),
 					ev_view_presentation_build_shader_args (shader, effect, progress));
 
@@ -992,16 +1003,21 @@ ev_view_presentation_animation_snapshot (EvViewPresentation *pview,
 		gtk_snapshot_append_texture (snapshot, pview->current_texture, area);
 		gtk_snapshot_gl_shader_pop_texture (snapshot); /* next child */
 		gtk_snapshot_pop(snapshot);
-	} else {
-		if (error)
-			g_warning ("failed to compile shader '%s'\n", error->message);
-		else if (type != EV_TRANSITION_EFFECT_REPLACE)
-			g_warning ("shader for type %d is not implemented\n", type);
 
-		gtk_snapshot_append_texture (snapshot, pview->current_texture, area);
+		if (pview->inverted_colors)
+			gtk_snapshot_pop (snapshot);
+
+		return TRUE;
 	}
 
+	if (error)
+		g_warning ("failed to compile shader '%s'\n", error->message);
+	else if (type != EV_TRANSITION_EFFECT_REPLACE)
+		g_warning ("shader for type %d is not implemented\n", type);
+
 	g_clear_pointer (&error, g_error_free);
+
+	return FALSE;
 }
 
 static void ev_view_presentation_snapshot(GtkWidget *widget, GtkSnapshot *snapshot)
@@ -1039,19 +1055,19 @@ static void ev_view_presentation_snapshot(GtkWidget *widget, GtkSnapshot *snapsh
 	area = GRAPHENE_RECT_INIT (page_area.x, page_area.y,
 				   page_area.width, page_area.height);
 
-	if (pview->inverted_colors) {
-		gtk_snapshot_push_blend (snapshot, GSK_BLEND_MODE_DIFFERENCE);
-		gtk_snapshot_append_color (snapshot, &(GdkRGBA) { 1., 1., 1., 1.}, &area);
-		gtk_snapshot_pop (snapshot);
-	}
+	if (EV_IS_DOCUMENT_TRANSITION (pview->document) &&
+	    ev_view_presentation_animation_snapshot (pview, snapshot, &area))
+		return;
 
-	if (EV_IS_DOCUMENT_TRANSITION (pview->document))
-		ev_view_presentation_animation_snapshot (pview, snapshot, &area);
-	else
-		gtk_snapshot_append_texture (snapshot, pview->current_texture, &area);
-
-	if (pview->inverted_colors)
-		gtk_snapshot_pop (snapshot);
+	/* Without a transition, the page is drawn in device pixels, so that
+	 * it is not blurred at fractional scales */
+	_ev_view_snapshot_save_at_device_pixels (widget, snapshot,
+						 page_area.x, page_area.y,
+						 page_area.width, page_area.height,
+						 &area);
+	_ev_view_snapshot_texture (snapshot, pview->current_texture, &area,
+				   pview->inverted_colors);
+	gtk_snapshot_restore (snapshot);
 }
 
 static gboolean

@@ -323,6 +323,17 @@ void _ev_view_transform_doc_rect_to_view_rect (EvView       *view,
 					       GdkRectangle *view_rect);
 GdkSurface *_ev_view_get_surface (GtkWidget *widget);
 gdouble _ev_view_get_device_scale (GtkWidget *widget);
+void _ev_view_snapshot_texture (GtkSnapshot           *snapshot,
+				GdkTexture            *texture,
+				const graphene_rect_t *area,
+				gboolean               inverted);
+void _ev_view_snapshot_save_at_device_pixels (GtkWidget       *widget,
+					      GtkSnapshot     *snapshot,
+					      gint             x,
+					      gint             y,
+					      gint             width,
+					      gint             height,
+					      graphene_rect_t *area);
 void _ev_view_get_selection_colors (EvView  *view,
 				    GdkRGBA *bg_color,
 				    GdkRGBA *fg_color);

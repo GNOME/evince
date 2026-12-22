@@ -7485,11 +7485,11 @@ highlight_forward_search_results (EvView	*view,
 			 rect.width, rect.height));
 }
 
-static void
-draw_surface (GtkSnapshot     *snapshot,
-	      GdkTexture      *texture,
-	      const graphene_rect_t *area,
-	      gboolean inverted)
+void
+_ev_view_snapshot_texture (GtkSnapshot           *snapshot,
+			   GdkTexture            *texture,
+			   const graphene_rect_t *area,
+			   gboolean               inverted)
 {
 	if (inverted) {
 		gtk_snapshot_push_blend (snapshot, GSK_BLEND_MODE_DIFFERENCE);
@@ -7515,14 +7515,14 @@ draw_surface (GtkSnapshot     *snapshot,
  * textures are not blurred at fractional scales. Sets @area to the area
  * of the page in the new coordinates.
  */
-static void
-save_snapshot_at_device_pixels (GtkWidget       *widget,
-				GtkSnapshot     *snapshot,
-				gint             x,
-				gint             y,
-				gint             width,
-				gint             height,
-				graphene_rect_t *area)
+void
+_ev_view_snapshot_save_at_device_pixels (GtkWidget       *widget,
+					 GtkSnapshot     *snapshot,
+					 gint             x,
+					 gint             y,
+					 gint             width,
+					 gint             height,
+					 graphene_rect_t *area)
 {
 	gdouble          device_scale = _ev_view_get_device_scale (widget);
 	graphene_point_t origin = GRAPHENE_POINT_INIT (x, y);
@@ -7688,10 +7688,10 @@ draw_one_page (EvView       *view,
 
 		ev_view_get_page_size (view, page, &width, &height);
 
-		save_snapshot_at_device_pixels (widget, snapshot,
-						real_page_area.x, real_page_area.y,
-						width, height, &area);
-		draw_surface (snapshot, page_texture, &area, inverted);
+		_ev_view_snapshot_save_at_device_pixels (widget, snapshot,
+							 real_page_area.x, real_page_area.y,
+							 width, height, &area);
+		_ev_view_snapshot_texture (snapshot, page_texture, &area, inverted);
 
 		/* Get the selection pixbuf iff we have something to draw */
 		has_selection = find_selection_for_page (view, page) != NULL;
@@ -7700,7 +7700,7 @@ draw_one_page (EvView       *view,
 										   page,
 										   priv->scale);
 		if (selection_texture != NULL)
-			draw_surface (snapshot, selection_texture, &area, false);
+			_ev_view_snapshot_texture (snapshot, selection_texture, &area, false);
 		gtk_snapshot_restore (snapshot);
 
 		if (!has_selection || selection_texture != NULL)
