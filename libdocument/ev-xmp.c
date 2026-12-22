@@ -103,24 +103,23 @@ ev_xmp_get_pdf_format (XmpPtr xmp)
         return result;
 }
 
+/* Returns NULL when there are no items, or all of them are empty */
 static char *
-ev_xmp_get_lists_from_dc_tags (XmpPtr xmp,
-                               const char *name)
+ev_xmp_get_list (XmpPtr      xmp,
+		 const char *ns,
+		 const char *name)
 {
-	char* elements = NULL;
-	char* tmp_elements = NULL;
+	GString *elements = g_string_new (NULL);
 	XmpStringPtr content = xmp_string_new ();
 	int index = 1;
 
-	while (xmp_get_array_item (xmp, NS_DC, name, index, content, NULL)) {
-		if (index > 1) {
-			tmp_elements = g_strdup (elements);
-			g_free (elements);
-			elements = g_strdup_printf ("%s, %s", tmp_elements,
-						    xmp_string_cstr (content));
-			g_free (tmp_elements);
-		} else {
-			elements = g_strdup_printf ("%s", xmp_string_cstr (content));
+	while (xmp_get_array_item (xmp, ns, name, index, content, NULL)) {
+		g_autofree char *item = g_strstrip (g_strdup (xmp_string_cstr (content)));
+
+		if (item[0] != '\0') {
+			if (elements->len > 0)
+				g_string_append (elements, ", ");
+			g_string_append (elements, item);
 		}
 
 		index++;
@@ -128,19 +127,33 @@ ev_xmp_get_lists_from_dc_tags (XmpPtr xmp,
 
 	xmp_string_free (content);
 
-	return elements;
+	return g_string_free (elements, elements->len == 0);
 }
 
 static char *
 ev_xmp_get_author (XmpPtr xmp)
 {
-	return ev_xmp_get_lists_from_dc_tags (xmp, "creator");
+	return ev_xmp_get_list (xmp, NS_DC, "creator");
 }
 
 static char *
 ev_xmp_get_keywords (XmpPtr xmp)
 {
-	return ev_xmp_get_lists_from_dc_tags (xmp, "subject");
+	char *keywords;
+
+	keywords = ev_xmp_get_list (xmp, NS_DC, "subject");
+	if (keywords != NULL)
+		return keywords;
+
+	keywords = ev_xmp_get_name (xmp, NS_PDF, "Keywords");
+	if (keywords != NULL && *g_strstrip (keywords) != '\0')
+		return keywords;
+
+	g_free (keywords);
+
+	/* It is a text, but malformed metadata may have an array, whose own
+	 * value is empty */
+	return ev_xmp_get_list (xmp, NS_PDF, "Keywords");
 }
 
 static char *
