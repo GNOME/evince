@@ -210,6 +210,42 @@ test_spawn_previewer (Fixture       *fixture,
 	}
 }
 
+static void
+test_spawn_send_to (Fixture       *fixture,
+		    gconstpointer  data)
+{
+	const gchar *names[] = {
+		"plain.pdf",
+		"a\" --gtk-module=evil.so \"b.pdf",
+		"50% off.pdf",
+		"%f %u.pdf",
+		"it's $HOME `id`.pdf",
+	};
+	gsize i;
+
+	for (i = 0; i < G_N_ELEMENTS (names); i++) {
+		GError *error = NULL;
+		gchar **args;
+		gchar  *script, *path, *uri, *cmdline;
+
+		script = ev_spawn_quote_argument (fixture->script);
+		path = g_build_filename (fixture->dir, names[i], NULL);
+		uri = g_filename_to_uri (path, NULL, &error);
+		g_assert_no_error (error);
+		cmdline = ev_send_to_command_line (script, uri);
+		args = launch (fixture, cmdline, NULL);
+
+		g_assert_cmpuint (g_strv_length (args), ==, 1);
+		g_assert_cmpstr (args[0], ==, uri);
+
+		g_strfreev (args);
+		g_free (cmdline);
+		g_free (uri);
+		g_free (path);
+		g_free (script);
+	}
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -219,6 +255,8 @@ main (int argc, char *argv[])
 		    fixture_setup, test_spawn_find_string, fixture_teardown);
 	g_test_add ("/shell/spawn/previewer", Fixture, NULL,
 		    fixture_setup, test_spawn_previewer, fixture_teardown);
+	g_test_add ("/shell/spawn/send-to", Fixture, NULL,
+		    fixture_setup, test_spawn_send_to, fixture_teardown);
 
 	return g_test_run ();
 }

@@ -41,5 +41,7 @@ gchar*                  ev_previewer_command_line (const gchar *program,
 						   const gchar *print_settings,
 						   gboolean     unlink_temp_file,
 						   const gchar *file);
+gchar*                  ev_send_to_command_line (const gchar *program,
+						 const gchar *uri);
 
 G_END_DECLS
