@@ -852,6 +852,7 @@ ev_job_render_texture_run (EvJob *job)
                                        _("Failed to render page %d: %s"),
                                        job_render->page,
                                        cairo_status_to_string (status));
+                        cairo_surface_destroy (surface);
                 } else {
                         ev_job_failed (job,
                                        EV_DOCUMENT_ERROR,
@@ -1096,6 +1097,10 @@ ev_job_thumbnail_cairo_run (EvJob *job)
 	g_object_unref (rc);
 	ev_document_doc_mutex_unlock ();
 
+	if (job_thumb->thumbnail_surface != NULL &&
+	    cairo_surface_status (job_thumb->thumbnail_surface) != CAIRO_STATUS_SUCCESS)
+		g_clear_pointer (&job_thumb->thumbnail_surface, cairo_surface_destroy);
+
 	if (job_thumb->thumbnail_surface == NULL) {
 		ev_job_failed (job,
 			       EV_DOCUMENT_ERROR,
@@ -1201,8 +1206,9 @@ ev_job_thumbnail_texture_run (EvJob *job)
 
 	surface = ev_document_get_thumbnail_surface (job->document, rc);
 
-	job_thumb->thumbnail_texture = gdk_texture_new_for_surface (surface);
-	cairo_surface_destroy(surface);
+	if (surface != NULL && cairo_surface_status (surface) == CAIRO_STATUS_SUCCESS)
+		job_thumb->thumbnail_texture = gdk_texture_new_for_surface (surface);
+	cairo_surface_destroy (surface);
 	g_object_unref (rc);
 	ev_document_doc_mutex_unlock ();
 
