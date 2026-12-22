@@ -664,6 +664,132 @@ test_pdf_remove_annotation (Fixture       *fixture,
 	g_assert_null (list);
 }
 
+static EvAnnotation *
+add_note (EvDocument *document)
+{
+	EvPage *page = ev_document_get_page (document, 0);
+	EvAnnotation *annot = ev_annotation_text_new (page);
+	EvRectangle area = { 20, 100, 44, 124 };
+
+	g_object_unref (page);
+	ev_annotation_set_area (annot, &area);
+	/* The document takes the reference */
+	ev_document_annotations_add_annotation (EV_DOCUMENT_ANNOTATIONS (document), annot, NULL);
+
+	return annot;
+}
+
+#define assert_modified(document, annots, all) \
+	G_STMT_START { \
+		g_assert_cmpint (ev_document_annotations_document_is_modified (EV_DOCUMENT_ANNOTATIONS (document)), ==, annots); \
+		g_assert_cmpint (ev_document_get_modified (document), ==, all); \
+	} G_STMT_END
+
+/* Issue #2019: adding an annotation and removing it left the document
+ * modified */
+static void
+test_pdf_remove_unsaved_annotation (Fixture       *fixture,
+				    gconstpointer  data)
+{
+	EvDocument *document = fixture->document;
+	EvDocumentAnnotations *annots = EV_DOCUMENT_ANNOTATIONS (document);
+	EvAnnotation *annot;
+	EvAnnotation *other;
+
+	assert_modified (document, FALSE, FALSE);
+
+	/* Editing it does not matter */
+	annot = add_note (document);
+	assert_modified (document, TRUE, TRUE);
+	ev_annotation_set_contents (annot, "Edited");
+	ev_document_annotations_save_annotation (annots, annot, EV_ANNOTATIONS_SAVE_CONTENTS);
+	assert_modified (document, TRUE, TRUE);
+	ev_document_annotations_remove_annotation (annots, annot);
+	assert_modified (document, FALSE, FALSE);
+
+	/* Until the last one is removed */
+	annot = add_note (document);
+	other = add_note (document);
+	ev_document_annotations_remove_annotation (annots, annot);
+	assert_modified (document, TRUE, TRUE);
+	ev_document_annotations_remove_annotation (annots, other);
+	assert_modified (document, FALSE, FALSE);
+}
+
+static void
+test_pdf_remove_saved_annotation (Fixture       *fixture,
+				  gconstpointer  data)
+{
+	EvDocument *document = fixture->document;
+	EvDocumentAnnotations *annots = EV_DOCUMENT_ANNOTATIONS (document);
+	EvAnnotation *annot;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GFile) copy = NULL;
+	g_autoptr(GFileIOStream) stream = NULL;
+	g_autofree gchar *uri = NULL;
+
+	/* A failed save changes nothing */
+	annot = add_note (document);
+	g_assert_false (ev_document_save (document, "file:///nonexistent/copy.pdf", &error));
+	g_assert_nonnull (error);
+	g_clear_error (&error);
+	assert_modified (document, TRUE, TRUE);
+	ev_document_annotations_remove_annotation (annots, annot);
+	assert_modified (document, FALSE, FALSE);
+
+	annot = add_note (document);
+	copy = g_file_new_tmp ("test-ev-annotation-XXXXXX.pdf", &stream, &error);
+	g_assert_no_error (error);
+	uri = g_file_get_uri (copy);
+	g_assert_true (ev_document_save (document, uri, &error));
+	g_assert_no_error (error);
+	g_file_delete (copy, NULL, NULL);
+	assert_modified (document, FALSE, FALSE);
+	ev_document_annotations_remove_annotation (annots, annot);
+	assert_modified (document, TRUE, TRUE);
+}
+
+/* Removing a new annotation does not discard the other changes */
+static void
+test_pdf_remove_unsaved_annotation_keeps_changes (Fixture       *fixture,
+						  gconstpointer  data)
+{
+	EvDocument *document = fixture->document;
+	EvDocumentAnnotations *annots = EV_DOCUMENT_ANNOTATIONS (document);
+	EvDocumentForms *forms = EV_DOCUMENT_FORMS (document);
+	EvMappingList *list;
+	EvFormField *button = NULL;
+	EvAnnotation *annot;
+	EvPage *page;
+	GList *l;
+
+	page = ev_document_get_page (document, 0);
+	list = ev_document_forms_get_form_fields (forms, page);
+	g_object_unref (page);
+	for (l = ev_mapping_list_get_list (list); l != NULL; l = l->next) {
+		EvFormField *field = ((EvMapping *) l->data)->data;
+
+		if (EV_IS_FORM_FIELD_BUTTON (field))
+			button = field;
+	}
+	g_assert_nonnull (button);
+	ev_document_forms_form_field_button_set_state (forms, button, FALSE);
+	assert_modified (document, FALSE, TRUE);
+	ev_document_annotations_remove_annotation (annots, add_note (document));
+	assert_modified (document, FALSE, TRUE);
+	ev_mapping_list_unref (list);
+
+	list = get_features_annotations (document);
+	annot = find_annotation_with_contents (list, "A sticky note");
+	g_assert_nonnull (annot);
+	ev_annotation_set_contents (annot, "Edited");
+	ev_document_annotations_save_annotation (annots, annot, EV_ANNOTATIONS_SAVE_CONTENTS);
+	assert_modified (document, TRUE, TRUE);
+	ev_document_annotations_remove_annotation (annots, add_note (document));
+	assert_modified (document, TRUE, TRUE);
+	ev_mapping_list_unref (list);
+}
+
 static void
 test_pdf_highlight (Fixture       *fixture,
 		    gconstpointer  data)
@@ -767,6 +893,12 @@ main (int argc, char *argv[])
 		    fixture_set_up, test_pdf_modify_annotation, fixture_tear_down);
 	g_test_add ("/libdocument/pdf/annotations/remove", Fixture, "test-features.pdf",
 		    fixture_set_up, test_pdf_remove_annotation, fixture_tear_down);
+	g_test_add ("/libdocument/pdf/annotations/remove-unsaved", Fixture, "test-features.pdf",
+		    fixture_set_up, test_pdf_remove_unsaved_annotation, fixture_tear_down);
+	g_test_add ("/libdocument/pdf/annotations/remove-saved", Fixture, "test-features.pdf",
+		    fixture_set_up, test_pdf_remove_saved_annotation, fixture_tear_down);
+	g_test_add ("/libdocument/pdf/annotations/remove-unsaved-keeps-changes", Fixture, "test-features.pdf",
+		    fixture_set_up, test_pdf_remove_unsaved_annotation_keeps_changes, fixture_tear_down);
 	g_test_add ("/libdocument/pdf/annotations/highlight", Fixture, "shapes.pdf",
 		    fixture_set_up, test_pdf_highlight, fixture_tear_down);
 	g_test_add ("/libdocument/pdf/annotations/over-markup-not-markup", Fixture,
