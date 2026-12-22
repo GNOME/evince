@@ -1835,6 +1835,41 @@ focus_text_form_field (GtkWidget *view)
 	return entry;
 }
 
+/* What GTK does with a key press: it tries the key bindings of the view
+ * for the key in order, until one handles it */
+static gboolean
+activate_key_bindings (GtkWidget       *view,
+		       guint            keyval,
+		       GdkModifierType  modifiers)
+{
+	GListModel *controllers = gtk_widget_observe_controllers (view);
+	gboolean    handled = FALSE;
+	guint       i, j;
+
+	for (i = 0; !handled && i < g_list_model_get_n_items (controllers); i++) {
+		g_autoptr(GObject) controller = g_list_model_get_item (controllers, i);
+
+		if (!GTK_IS_SHORTCUT_CONTROLLER (controller))
+			continue;
+
+		for (j = 0; !handled && j < g_list_model_get_n_items (G_LIST_MODEL (controller)); j++) {
+			g_autoptr(GtkShortcut) shortcut = g_list_model_get_item (G_LIST_MODEL (controller), j);
+			GtkShortcutTrigger *trigger = gtk_shortcut_get_trigger (shortcut);
+
+			if (!GTK_IS_KEYVAL_TRIGGER (trigger) ||
+			    gtk_keyval_trigger_get_keyval (GTK_KEYVAL_TRIGGER (trigger)) != keyval ||
+			    gtk_keyval_trigger_get_modifiers (GTK_KEYVAL_TRIGGER (trigger)) != modifiers)
+				continue;
+
+			handled = gtk_shortcut_action_activate (gtk_shortcut_get_action (shortcut), 0, view,
+								gtk_shortcut_get_arguments (shortcut));
+		}
+	}
+	g_object_unref (controllers);
+
+	return handled;
+}
+
 static GtkWidget *
 create_form_field_view (EvDocument       *document,
 			EvDocumentModel **model)
@@ -3525,6 +3560,76 @@ test_view_fractional_scale_change (void)
 	view_fixture_clear (&f);
 }
 
+/* Issue #2163: Space and Return activate the focused element, but Space
+ * does not follow links, as on the web. A key that activates nothing
+ * scrolls */
+static void
+test_view_space_return_scroll (void)
+{
+	ViewFixture f;
+	GtkAdjustment *vadjustment;
+	GtkWidget *scrolled;
+
+	if (!view_fixture_init (&f, "test-more.pdf"))
+		return;
+
+	/* Shorter than the pages, so that each key can scroll */
+	scrolled = gtk_widget_get_parent (f.view);
+	gtk_widget_set_size_request (scrolled, -1, 300);
+	gtk_widget_set_valign (scrolled, GTK_ALIGN_START);
+	vadjustment = gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (f.view));
+	ev_document_model_set_sizing_mode (f.model, EV_SIZING_FREE);
+	ev_document_model_set_scale (f.model, 2.0);
+	wait_for_adjustment_settled (vadjustment);
+	g_assert_true (gtk_widget_grab_focus (f.view));
+
+	/* Nothing is focused */
+	gtk_adjustment_set_value (vadjustment, 0);
+	activate_key_bindings (f.view, GDK_KEY_space, 0);
+	wait_for_adjustment_settled (vadjustment);
+	g_assert_cmpfloat (gtk_adjustment_get_value (vadjustment), >, 0);
+	gtk_adjustment_set_value (vadjustment, 0);
+	activate_key_bindings (f.view, GDK_KEY_Return, 0);
+	wait_for_adjustment_settled (vadjustment);
+	g_assert_cmpfloat (gtk_adjustment_get_value (vadjustment), >, 0);
+
+#ifdef EV_TEST_HAVE_XTEST
+	/* A click on a link follows it and focuses it */
+	if (xtest_available (f.view)) {
+		Display *xdisplay = gdk_x11_display_get_xdisplay (gtk_widget_get_display (f.view));
+		KeyCode space = XKeysymToKeycode (xdisplay, XK_space);
+		KeyCode enter = XKeysymToKeycode (xdisplay, XK_Return);
+		gint handled = 0;
+
+		g_signal_connect_swapped (f.view, "handle-link", G_CALLBACK (count_cb), &handled);
+
+		/* The FitH link, to page 2 */
+		gtk_adjustment_set_value (vadjustment, 300);
+		wait_for_adjustment_settled (vadjustment);
+		xtest_warp_to_page_point (f.view, 140, 90);
+		XTestFakeButtonEvent (xdisplay, 1, True, CurrentTime);
+		XTestFakeButtonEvent (xdisplay, 1, False, CurrentTime);
+		XSync (xdisplay, False);
+		wait_for_adjustment_settled (vadjustment);
+		g_assert_cmpint (handled, ==, 1);
+
+		XTestFakeKeyEvent (xdisplay, space, True, CurrentTime);
+		XTestFakeKeyEvent (xdisplay, space, False, CurrentTime);
+		XSync (xdisplay, False);
+		wait_for_adjustment_settled (vadjustment);
+		g_assert_cmpint (handled, ==, 1);
+
+		XTestFakeKeyEvent (xdisplay, enter, True, CurrentTime);
+		XTestFakeKeyEvent (xdisplay, enter, False, CurrentTime);
+		XSync (xdisplay, False);
+		wait_for_adjustment_settled (vadjustment);
+		g_assert_cmpint (handled, ==, 2);
+	}
+#endif
+
+	view_fixture_clear (&f);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -3613,6 +3718,8 @@ main (int argc, char *argv[])
 			 test_view_link_preview_destroyed);
 	g_test_add_func ("/libview/view/link-preview-failed-thumbnail",
 			 test_view_link_preview_failed_thumbnail);
+	g_test_add_func ("/libview/view/space-return-scroll",
+			 test_view_space_return_scroll);
 	g_test_add_func ("/libview/view/link-preview-hover",
 			 test_view_link_preview_hover);
 	g_test_add_func ("/libview/view/annotation-popup-visible",
