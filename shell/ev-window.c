@@ -1631,8 +1631,10 @@ ev_window_set_document (EvWindow *ev_window, EvDocument *document)
 	if (priv->document == document)
 		return;
 
-	if (priv->document)
+	if (priv->document != NULL) {
+		g_clear_signal_handler (&priv->modified_handler_id, priv->document);
 		g_object_unref (priv->document);
+	}
 	priv->document = g_object_ref (document);
 
 	ev_window_set_message_area (ev_window, NULL);
@@ -4076,8 +4078,6 @@ ev_window_close (EvWindow *ev_window)
 		ev_document_model_set_page (priv->model, current_page);
 	}
 
-	g_clear_signal_handler (&priv->modified_handler_id, priv->document);
-
 	if (ev_window_check_document_modified (ev_window, EV_WINDOW_ACTION_CLOSE))
 		return FALSE;
 
@@ -5987,6 +5987,7 @@ ev_window_dispose (GObject *object)
 		g_clear_object (&priv->default_settings);
 	}
 	g_clear_object (&priv->lockdown_settings);
+	g_clear_signal_handler (&priv->modified_handler_id, priv->document);
 	g_clear_object (&priv->document);
 	g_clear_object (&priv->view);
 	g_clear_object (&priv->password_view);
