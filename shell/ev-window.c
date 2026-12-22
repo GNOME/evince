@@ -3115,9 +3115,9 @@ ev_window_save_as (EvWindow *ev_window)
 {
 	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
 	GtkFileChooserNative *fc;
-	gchar *base_name, *dir_name, *var_tmp_dir, *tmp_dir;
+	gchar *base_name, *dir_name;
 	GFile *file, *parent, *dest_file;
-	const gchar *default_dir, *dest_dir, *documents_dir;
+	const gchar *default_dir, *documents_dir;
 
 	ev_window_save_focused_form_field (ev_window);
 
@@ -3132,8 +3132,7 @@ ev_window_save_as (EvWindow *ev_window)
 	file = g_file_new_for_uri (priv->uri);
 	base_name = priv->edit_name;
 	parent = g_file_get_parent (file);
-	dir_name = g_file_get_path (parent);
-	g_object_unref (parent);
+	dir_name = parent != NULL ? g_file_get_path (parent) : NULL;
 
 	gtk_file_chooser_set_current_name (GTK_FILE_CHOOSER (fc), base_name);
 
@@ -3141,21 +3140,16 @@ ev_window_save_as (EvWindow *ev_window)
 	default_dir = documents_dir != NULL && g_file_test (documents_dir, G_FILE_TEST_IS_DIR) ?
 	              documents_dir : g_get_home_dir ();
 
-	tmp_dir = g_build_filename ("tmp", NULL);
-	var_tmp_dir = g_build_filename ("var", "tmp", NULL);
-	dest_dir = dir_name && !g_str_has_prefix (dir_name, g_get_tmp_dir ()) &&
-			    !g_str_has_prefix (dir_name, tmp_dir) &&
-	                    !g_str_has_prefix (dir_name, var_tmp_dir) ?
-	                    dir_name : default_dir;
-
-	dest_file = g_file_new_for_uri (dest_dir);
+	if (dir_name != NULL && !ev_file_is_temp (parent))
+		dest_file = g_object_ref (parent);
+	else
+		dest_file = g_file_new_for_path (default_dir);
 	gtk_file_chooser_set_current_folder (GTK_FILE_CHOOSER (fc),
 					     dest_file, NULL);
 
 	g_object_unref (file);
+	g_clear_object (&parent);
 	g_object_unref (dest_file);
-	g_free (tmp_dir);
-	g_free (var_tmp_dir);
 	g_free (dir_name);
 
 	g_signal_connect (fc, "response",
