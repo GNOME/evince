@@ -19,9 +19,12 @@
 #include <config.h>
 
 #include <adwaita.h>
+#include <glib/gstdio.h>
 #include <gtk/gtk.h>
 
 #include "ev-application.h"
+#include "ev-document-factory.h"
+#include "ev-file-helpers.h"
 #include "ev-init.h"
 #include "ev-job-scheduler.h"
 #include "ev-test-utils.h"
@@ -631,6 +634,62 @@ test_window_modified_after_close (void)
 	g_object_unref (replaced);
 }
 
+/* Issue #1896: the decompressed copy is removed with the document, which
+ * was never freed */
+static void
+test_window_close_compressed (void)
+{
+	g_autofree gchar *program = g_find_program_in_path ("gzip");
+	g_autofree gchar *source = NULL;
+	g_autofree gchar *compressed = NULL;
+	g_autofree gchar *compressed_path = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *uri = NULL;
+	g_autofree gchar *uncompressed = NULL;
+	EvDocument       *document;
+	EvWindow         *window;
+	GError           *error = NULL;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	if (program == NULL) {
+		g_test_skip ("gzip is not installed");
+		return;
+	}
+
+	source = ev_test_get_uri ("shapes.pdf");
+	compressed = ev_file_compress (source, EV_COMPRESSION_GZIP, &error);
+	g_assert_no_error (error);
+	/* The MIME type comes from the extension */
+	compressed_path = g_filename_from_uri (compressed, NULL, NULL);
+	path = g_strconcat (compressed_path, ".pdf.gz", NULL);
+	g_assert_cmpint (g_rename (compressed_path, path), ==, 0);
+	uri = g_filename_to_uri (path, NULL, NULL);
+
+	document = ev_document_factory_get_document (uri, &error);
+	g_assert_no_error (error);
+	uncompressed = g_filename_from_uri (g_object_get_data (G_OBJECT (document), "uri-uncompressed"),
+					    NULL, NULL);
+
+	window = ev_window_new ();
+	g_object_add_weak_pointer (G_OBJECT (window), (gpointer *) &window);
+	ev_window_open_document (window, document, NULL, EV_WINDOW_MODE_NORMAL, NULL);
+	gtk_window_present (GTK_WINDOW (window));
+	wait_for_view (window);
+	g_object_unref (document);
+	g_assert_true (g_file_test (uncompressed, G_FILE_TEST_EXISTS));
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	ev_test_wait_until (window == NULL && !g_file_test (uncompressed, G_FILE_TEST_EXISTS));
+	g_assert_null (window);
+	g_assert_false (g_file_test (uncompressed, G_FILE_TEST_EXISTS));
+
+	g_unlink (path);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -685,6 +744,8 @@ main (int argc, char *argv[])
 			 test_window_modified_title);
 	g_test_add_func ("/shell/window/modified-after-close",
 			 test_window_modified_after_close);
+	g_test_add_func ("/shell/window/close-compressed",
+			 test_window_close_compressed);
 
 	g_test_add_func ("/shell/sidebar-thumbnails/destroy-with-pending-idle",
 			 test_thumbnails_destroy_with_pending_idle);
