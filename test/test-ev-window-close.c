@@ -23,13 +23,16 @@
 #include <gtk/gtk.h>
 
 #include "ev-application.h"
+#include "ev-bookmarks.h"
 #include "ev-document-factory.h"
 #include "ev-file-helpers.h"
 #include "ev-init.h"
 #include "ev-job-scheduler.h"
+#include "ev-metadata.h"
 #include "ev-test-utils.h"
 #include "ev-sidebar.h"
 #include "ev-sidebar-annotations.h"
+#include "ev-sidebar-bookmarks.h"
 #include "ev-sidebar-page.h"
 #include "ev-sidebar-thumbnails.h"
 #include "ev-toolbar.h"
@@ -501,6 +504,106 @@ test_annotations_page_labels (void)
 	g_object_unref (document);
 }
 
+static void
+wait_for_focus (GtkWidget *window,
+		GtkWidget *widget)
+{
+	ev_test_wait_until (gtk_window_get_focus (GTK_WINDOW (window)) == widget);
+	g_assert_true (gtk_window_get_focus (GTK_WINDOW (window)) == widget);
+}
+
+/* Issue #1411: the view went to the page of the first bookmark when the
+ * list got the focus back, after renaming another one */
+static void
+test_bookmarks_rename (void)
+{
+	EvDocument       *document;
+	EvDocumentModel  *model;
+	EvMetadata       *metadata;
+	EvBookmarks      *bookmarks;
+	GFile            *file;
+	GtkWidget        *window;
+	GtkWidget        *stack;
+	GtkWidget        *sidebar;
+	GtkWidget        *other;
+	GtkWidget        *tree_view;
+	GtkTreePath      *path;
+	GList            *cells;
+	GList            *items;
+	gint              page;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	document = ev_test_load_document_or_fail ("4-page.pdf");
+	model = ev_document_model_new ();
+	ev_document_model_set_document (model, document);
+	/* The metadata of a temporary file is not saved */
+	file = g_file_new_build_filename (g_get_tmp_dir (), "4-page.pdf", NULL);
+	metadata = ev_metadata_new (file);
+	bookmarks = ev_bookmarks_new (metadata);
+	for (page = 0; page < 2; page++) {
+		EvBookmark bookmark = { page, g_strdup_printf ("Page %d", page + 1) };
+
+		ev_bookmarks_add (bookmarks, &bookmark);
+	}
+
+	sidebar = g_object_new (EV_TYPE_SIDEBAR_BOOKMARKS, "document-model", model, NULL);
+	ev_sidebar_bookmarks_set_bookmarks (EV_SIDEBAR_BOOKMARKS (sidebar), bookmarks);
+	tree_view = find_widget_of_type (sidebar, GTK_TYPE_TREE_VIEW);
+
+	other = gtk_button_new ();
+	stack = gtk_stack_new ();
+	gtk_stack_add_child (GTK_STACK (stack), sidebar);
+	gtk_stack_add_child (GTK_STACK (stack), other);
+	window = gtk_window_new ();
+	gtk_window_set_child (GTK_WINDOW (window), stack);
+	ev_document_model_set_page (model, 3);
+	gtk_window_present (GTK_WINDOW (window));
+	ev_test_wait_until (gtk_widget_get_mapped (tree_view));
+	gtk_widget_grab_focus (tree_view);
+	g_assert_cmpint (ev_document_model_get_page (model), ==, 3);
+
+	/* As after "Rename Bookmark": the row is selected, and GTK moves the
+	 * focus from the entry to the list */
+	path = gtk_tree_path_new_from_indices (1, -1);
+	gtk_tree_view_set_cursor (GTK_TREE_VIEW (tree_view), path, NULL, FALSE);
+	gtk_tree_path_free (path);
+	g_assert_cmpint (ev_document_model_get_page (model), ==, 1);
+	cells = gtk_cell_layout_get_cells (GTK_CELL_LAYOUT (gtk_tree_view_get_column (GTK_TREE_VIEW (tree_view), 0)));
+	g_signal_emit_by_name (cells->data, "edited", "1", "Renamed");
+	/* Nothing to change */
+	g_signal_emit_by_name (cells->data, "edited", "1", "Renamed");
+	g_signal_emit_by_name (cells->data, "edited", "1", "");
+	g_list_free (cells);
+	items = ev_bookmarks_get_bookmarks (bookmarks);
+	g_assert_cmpstr (((EvBookmark *) items->next->data)->title, ==, "Renamed");
+	g_list_free (items);
+	gtk_widget_grab_focus (tree_view);
+	g_assert_cmpint (ev_document_model_get_page (model), ==, 1);
+
+	gtk_stack_set_visible_child (GTK_STACK (stack), other);
+	wait_for_focus (window, other);
+	ev_document_model_set_page (model, 3);
+	gtk_stack_set_visible_child (GTK_STACK (stack), sidebar);
+	wait_for_focus (window, tree_view);
+	g_assert_cmpint (ev_document_model_get_page (model), ==, 3);
+
+	/* The cursor was in the row removed, the last one */
+	ev_bookmarks_delete (bookmarks, &(EvBookmark) { 1, NULL });
+	gtk_widget_grab_focus (tree_view);
+	g_assert_cmpint (ev_document_model_get_page (model), ==, 3);
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	g_object_unref (bookmarks);
+	g_object_unref (metadata);
+	g_object_unref (file);
+	g_object_unref (model);
+	g_object_unref (document);
+}
+
 #define assert_title(title, expected) \
 	G_STMT_START { \
 		ev_test_wait_until (g_strcmp0 (adw_window_title_get_title (title), expected) == 0); \
@@ -795,6 +898,8 @@ main (int argc, char *argv[])
 			 test_annotations_remove);
 	g_test_add_func ("/shell/sidebar-annotations/page-labels",
 			 test_annotations_page_labels);
+	g_test_add_func ("/shell/sidebar-bookmarks/rename",
+			 test_bookmarks_rename);
 
 	result = g_test_run ();
 
