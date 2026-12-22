@@ -1282,11 +1282,21 @@ build_tree (PdfDocument      *pdf_document,
 		if (!action)
 			continue;
 
+		/* Some documents end the titles with a newline */
+		if (action->any.title != NULL)
+			g_strchomp (action->any.title);
+
 		link = ev_link_from_action (pdf_document, action);
 		if (!link || strlen (ev_link_get_title (link)) <= 0) {
 			poppler_action_free (action);
 			if (link)
 				g_object_unref (link);
+
+			/* Its children take its place */
+			child = poppler_index_iter_get_child (iter);
+			if (child)
+				build_tree (pdf_document, model, parent, child);
+			poppler_index_iter_free (child);
 
 			continue;
 		}
