@@ -18,6 +18,7 @@
 
 #include <config.h>
 
+#include <adwaita.h>
 #include <gtk/gtk.h>
 
 #include "ev-application.h"
@@ -430,6 +431,70 @@ test_annotations_remove (void)
 	g_log_set_always_fatal (fatal_mask);
 }
 
+static EvAnnotation *
+add_note (EvDocument *document,
+	  gint        index)
+{
+	EvPage       *page;
+	EvAnnotation *annot;
+	EvRectangle   area = { 20, 20, 44, 44 };
+
+	/* The jobs of the window use the document in a thread */
+	ev_document_doc_mutex_lock ();
+	page = ev_document_get_page (document, index);
+	annot = ev_annotation_text_new (page);
+	g_object_unref (page);
+	ev_annotation_set_area (annot, &area);
+	/* The document takes the reference */
+	ev_document_annotations_add_annotation (EV_DOCUMENT_ANNOTATIONS (document), annot, NULL);
+	ev_document_doc_mutex_unlock ();
+
+	return annot;
+}
+
+/* Issue #2120: the rows of the pages show their labels */
+static void
+test_annotations_page_labels (void)
+{
+	const gchar     *expected[] = { "Page 6-131", "Page Año &lt;1&gt;" };
+	EvDocument      *document;
+	EvDocumentModel *model;
+	GtkWidget       *sidebar;
+	GtkListBox      *list_box;
+	guint            i;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	document = ev_test_load_document_or_fail ("test-labels-outline.pdf");
+	add_note (document, 0);
+	add_note (document, 3);
+
+	model = ev_document_model_new ();
+	sidebar = g_object_new (EV_TYPE_SIDEBAR_ANNOTATIONS,
+				"document-model", model, NULL);
+	g_object_ref_sink (sidebar);
+	ev_document_model_set_document (model, document);
+
+	list_box = GTK_LIST_BOX (find_widget_of_type (sidebar, GTK_TYPE_LIST_BOX));
+	ev_test_wait_until (gtk_list_box_get_row_at_index (list_box, 1) != NULL);
+
+	for (i = 0; i < G_N_ELEMENTS (expected); i++) {
+		GtkListBoxRow *row = gtk_list_box_get_row_at_index (list_box, i);
+
+		/* The title is markup */
+		g_assert_nonnull (row);
+		g_assert_cmpstr (adw_preferences_row_get_title (ADW_PREFERENCES_ROW (row)), ==,
+				 expected[i]);
+	}
+
+	g_object_unref (sidebar);
+	g_object_unref (model);
+	g_object_unref (document);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -485,6 +550,8 @@ main (int argc, char *argv[])
 			 test_thumbnails_destroy_with_pending_idle);
 	g_test_add_func ("/shell/sidebar-annotations/remove",
 			 test_annotations_remove);
+	g_test_add_func ("/shell/sidebar-annotations/page-labels",
+			 test_annotations_page_labels);
 
 	result = g_test_run ();
 
