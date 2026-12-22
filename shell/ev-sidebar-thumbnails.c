@@ -59,6 +59,7 @@ typedef struct _EvThumbsSizeCache {
 struct _EvSidebarThumbnailsPrivate {
 	GtkWidget *swindow;
 	GtkWidget *icon_view;
+	GtkAdjustment *hadjustment;
 	GtkAdjustment *vadjustment;
 	GtkListStore *list_store;
 	GHashTable *loading_icons;
@@ -338,25 +339,6 @@ ev_sidebar_check_reset_current_page (EvSidebarThumbnails *sidebar)
 	page = ev_document_model_get_page (sidebar->priv->model);
 	if (!ev_sidebar_thumbnails_page_is_in_visible_range (sidebar, page))
 		ev_sidebar_thumbnails_set_current_page (sidebar, page);
-}
-
-static void
-ev_sidebar_thumbnails_size_allocate (GtkWidget	*widget,
-				     int	 width,
-				     int	 height,
-				     int	 baseline)
-{
-        EvSidebarThumbnails *sidebar = EV_SIDEBAR_THUMBNAILS (widget);
-
-        GTK_WIDGET_CLASS (ev_sidebar_thumbnails_parent_class)->size_allocate (widget, width, height, baseline);
-
-        if (width != sidebar->priv->width) {
-                sidebar->priv->width = width;
-
-                /* Might have a new number of columns, reset current page */
-                ev_sidebar_check_reset_current_page (sidebar);
-		schedule_adjustment_changed_cb (sidebar);
-        }
 }
 
 GtkWidget *
@@ -741,6 +723,40 @@ ev_sidebar_thumbnails_row_changed (GtkTreeModel *model,
 }
 
 static void
+check_reset_current_page (EvSidebarThumbnails *sidebar_thumbnails)
+{
+	sidebar_thumbnails->priv->check_reset_idle_id = 0;
+	ev_sidebar_check_reset_current_page (sidebar_thumbnails);
+	schedule_adjustment_changed_cb (sidebar_thumbnails);
+}
+
+static void
+schedule_check_reset_current_page (EvSidebarThumbnails *sidebar_thumbnails)
+{
+	EvSidebarThumbnailsPrivate *priv = sidebar_thumbnails->priv;
+
+	if (priv->check_reset_idle_id == 0)
+		priv->check_reset_idle_id =
+			g_idle_add_once ((GSourceOnceFunc)check_reset_current_page, sidebar_thumbnails);
+}
+
+static void
+ev_sidebar_thumbnails_width_changed_cb (EvSidebarThumbnails *sidebar_thumbnails)
+{
+	EvSidebarThumbnailsPrivate *priv = sidebar_thumbnails->priv;
+	gint                        width = gtk_adjustment_get_page_size (priv->hadjustment);
+
+	if (width == priv->width)
+		return;
+
+	priv->width = width;
+
+	/* Might have a new number of columns, reset current page once the
+	 * icon view is laid out */
+	schedule_check_reset_current_page (sidebar_thumbnails);
+}
+
+static void
 ev_sidebar_thumbnails_init (EvSidebarThumbnails *ev_sidebar_thumbnails)
 {
 	EvSidebarThumbnailsPrivate *priv;
@@ -756,6 +772,12 @@ ev_sidebar_thumbnails_init (EvSidebarThumbnails *ev_sidebar_thumbnails)
 			  G_CALLBACK (ev_sidebar_thumbnails_row_changed),
 			  GUINT_TO_POINTER (signal_id));
 
+	/* The width of the sidebar: a GtkBox has a layout manager, so its
+	 * size_allocate is not called */
+	priv->hadjustment = gtk_scrolled_window_get_hadjustment (GTK_SCROLLED_WINDOW (priv->swindow));
+	g_signal_connect_swapped (priv->hadjustment, "notify::page-size",
+				  G_CALLBACK (ev_sidebar_thumbnails_width_changed_cb),
+				  ev_sidebar_thumbnails);
 
 	priv->vadjustment = gtk_scrolled_window_get_vadjustment (GTK_SCROLLED_WINDOW (priv->swindow));
 	g_signal_connect_data (priv->vadjustment, "value-changed",
@@ -1153,13 +1175,6 @@ ev_sidebar_thumbnails_get_sidebar_width (EvSidebarThumbnails *sidebar,
 }
 
 static void
-check_reset_current_page (EvSidebarThumbnails *sidebar_thumbnails)
-{
-	sidebar_thumbnails->priv->check_reset_idle_id = 0;
-	ev_sidebar_check_reset_current_page (sidebar_thumbnails);
-}
-
-static void
 ev_sidebar_thumbnails_set_sidebar_width (EvSidebarThumbnails *sidebar,
 					 gint sidebar_width)
 {
@@ -1174,9 +1189,7 @@ ev_sidebar_thumbnails_set_sidebar_width (EvSidebarThumbnails *sidebar,
 		priv = sidebar->priv;
 		priv->width = sidebar_width;
 		ev_window_set_divider_position (ev_window, sidebar_width);
-		if (priv->check_reset_idle_id == 0)
-			priv->check_reset_idle_id =
-				g_idle_add_once ((GSourceOnceFunc)check_reset_current_page, sidebar);
+		schedule_check_reset_current_page (sidebar);
 	}
 }
 
@@ -1353,7 +1366,6 @@ ev_sidebar_thumbnails_class_init (EvSidebarThumbnailsClass *ev_sidebar_thumbnail
 	g_object_class->get_property = ev_sidebar_thumbnails_get_property;
 	g_object_class->set_property = ev_sidebar_thumbnails_set_property;
 	widget_class->map = ev_sidebar_thumbnails_map;
-	widget_class->size_allocate = ev_sidebar_thumbnails_size_allocate;
 
 	gtk_widget_class_set_css_name (widget_class, "evsidebarthumbnails");
 
