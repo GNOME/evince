@@ -138,6 +138,8 @@ foreach name: ['test-ev-view', 'test-ev-jobs']
     args: ['--tap'],
     suite: 'libview',
     timeout: 120,
+    # The windows of other tests in the same display get the input
+    is_parallel: name != 'test-ev-view',
   )
 endforeach
 

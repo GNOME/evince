@@ -919,6 +919,27 @@ process_events (void)
 		g_main_context_iteration (NULL, FALSE);
 }
 
+/* On X11, the windows open under the pointer, left there by the tests that
+ * move it. GTK then sends events that the test does not expect, e.g. a motion
+ * that hides the link preview: move the pointer away from the windows */
+static void
+move_pointer_away (void)
+{
+#ifdef EV_TEST_HAVE_XTEST
+	GdkDisplay *display = gdk_display_get_default ();
+
+	if (GDK_IS_X11_DISPLAY (display)) {
+		Display *xdisplay = gdk_x11_display_get_xdisplay (display);
+		int      screen = DefaultScreen (xdisplay);
+
+		XWarpPointer (xdisplay, None, DefaultRootWindow (xdisplay), 0, 0, 0, 0,
+			      DisplayWidth (xdisplay, screen) - 1,
+			      DisplayHeight (xdisplay, screen) - 1);
+		XSync (xdisplay, False);
+	}
+#endif
+}
+
 static gboolean
 view_fixture_init (ViewFixture *fixture,
 		   const gchar *filename)
@@ -948,6 +969,7 @@ view_fixture_init (ViewFixture *fixture,
 	fixture->window = gtk_window_new ();
 	gtk_window_set_default_size (GTK_WINDOW (fixture->window), 400, 600);
 	gtk_window_set_child (GTK_WINDOW (fixture->window), scrolled);
+	move_pointer_away ();
 	gtk_window_present (GTK_WINDOW (fixture->window));
 	process_events ();
 
@@ -1931,6 +1953,7 @@ create_view_window (EvDocumentModel *model,
 	ev_view_set_model (EV_VIEW (*view), model);
 	gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (scrolled_window), *view);
 	gtk_window_set_child (GTK_WINDOW (window), scrolled_window);
+	move_pointer_away ();
 	gtk_window_present (GTK_WINDOW (window));
 
 	return window;
