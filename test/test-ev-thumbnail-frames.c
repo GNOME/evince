@@ -27,7 +27,6 @@
 
 #include "ev-document-misc.h"
 #include "ev-init.h"
-#include "ev-job-scheduler.h"
 #include "ev-sidebar-page.h"
 #include "ev-sidebar-thumbnails.h"
 #include "ev-test-utils.h"
@@ -216,10 +215,6 @@ test_sidebar_placeholder_size (void)
 
 	g_object_unref (placeholder);
 	g_object_unref (thumbnail);
-
-	/* The sidebar does not cancel its jobs */
-	ev_job_scheduler_wait ();
-	while (g_main_context_iteration (NULL, FALSE));
 
 	fixture_clear (&f);
 	g_object_unref (document);

@@ -26,6 +26,7 @@
 #include <gtk/gtk.h>
 
 #include "ev-init.h"
+#include "ev-jobs.h"
 #include "ev-test-utils.h"
 #include "ev-sidebar-page.h"
 #include "ev-sidebar-thumbnails.h"
@@ -42,13 +43,6 @@ enum {
 
 /* The sidebar cannot be narrower than its icon view (131 pixels) */
 #define MIN_WIDTH 140
-
-/* ev_sidebar_init_icon_view() connects the sidebar to the model, and
- * starts the blank cell. It is only called when the sidebar has no icon
- * view yet, but the template always creates one, so it never runs.
- * Likewise the size-allocate override is not called (the GtkBox has a
- * layout manager) and the sidebar never learns its width. */
-#define BLANK_DEAD "The blank cell is never added: ev_sidebar_init_icon_view() is never called"
 
 typedef struct {
 	GtkWidget       *window;
@@ -375,29 +369,9 @@ fixture_set_up (Fixture      *f,
 	wait_for_thumbnails (f);
 }
 
-static gboolean
-no_pending_jobs (gpointer data)
-{
-	Fixture *f = data;
-
-	for (gint i = 0; i < n_rows (f); i++) {
-		gboolean job;
-
-		get_row_state (f, i, NULL, &job, NULL);
-		if (job)
-			return FALSE;
-	}
-
-	return TRUE;
-}
-
-/* The sidebar does not cancel its jobs when it is destroyed: one that
- * finishes afterwards runs on the freed sidebar, so wait for them */
 static void
 fixture_tear_down (Fixture *f)
 {
-	g_assert_true (wait_for (no_pending_jobs, f));
-
 	gtk_window_destroy (GTK_WINDOW (f->window));
 	g_object_unref (f->sidebar);
 	g_object_unref (f->model);
@@ -556,11 +530,7 @@ test_blank_first_page_dual (void)
 	g_assert_cmpint (selected_row (&f), ==, 3);
 
 	ev_document_model_set_dual_page_odd_pages_left (f.model, FALSE);
-	if (n_rows (&f) != rows + 1) {
-		g_test_incomplete (BLANK_DEAD);
-		fixture_tear_down (&f);
-		return;
-	}
+	g_assert_cmpint (n_rows (&f), ==, rows + 1);
 	g_assert_true (row_is_blank (&f, 0));
 	g_assert_false (row_is_blank (&f, 1));
 	settle ();
@@ -590,6 +560,13 @@ test_blank_first_page_dual (void)
 		g_assert_cmpstr (text, ==, "<i>1</i>");
 		g_free (text);
 	}
+
+	/* Also after the thumbnails are rendered again */
+	ev_document_model_set_inverted_colors (f.model, TRUE);
+	settle ();
+	g_assert_cmpint (n_rows (&f), ==, rows + 1);
+	g_assert_true (row_is_blank (&f, 0));
+	g_assert_cmpint (selected_row (&f), ==, 10);
 
 	ev_document_model_set_dual_page_odd_pages_left (f.model, TRUE);
 	g_assert_cmpint (n_rows (&f), ==, rows);
@@ -640,11 +617,6 @@ test_blank_first_page_columns (void)
 		g_assert_cmpint (n_columns (&f), ==, columns);
 
 		ev_document_model_set_dual_page_odd_pages_left (f.model, FALSE);
-		if (columns < 3 && n_rows (&f) != 41) {
-			g_test_incomplete (BLANK_DEAD);
-			fixture_tear_down (&f);
-			return;
-		}
 		g_assert_cmpint (n_rows (&f), ==, columns < 3 ? 41 : 40);
 		g_assert_true (row_is_blank (&f, 0) == (columns < 3));
 
@@ -688,9 +660,7 @@ test_columns_follow_width (void)
 	fixture_tear_down (&f);
 }
 
-/* Turning dual mode on should add the blank cell. The sidebar listens
- * to a property of the model that does not exist ("dual-page"; it is
- * "page-layout"), so it does not, even when the rest works */
+/* Turning dual mode on adds the blank cell */
 static void
 test_blank_first_page_follows_layout (void)
 {
@@ -709,13 +679,44 @@ test_blank_first_page_follows_layout (void)
 
 	ev_document_model_set_page_layout (f.model, EV_PAGE_LAYOUT_DUAL);
 	settle ();
-	if (n_rows (&f) != 41) {
-		g_test_incomplete ("Setting the dual layout does not add the blank cell "
-				   "(and the sidebar listens to notify::dual-page, not page-layout)");
-		fixture_tear_down (&f);
+	g_assert_cmpint (n_rows (&f), ==, 41);
+	g_assert_true (row_is_blank (&f, 0));
+
+	fixture_tear_down (&f);
+}
+
+static gboolean
+is_row_visible (gpointer data)
+{
+	RowArg *arg = data;
+	gint    first, last;
+
+	return get_visible_rows (arg->f, &first, &last) &&
+		arg->row >= first && arg->row <= last;
+}
+
+/* The current page stays visible when the columns change */
+static void
+test_current_page_visible_after_resize (void)
+{
+	Fixture f;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
 		return;
 	}
-	g_assert_true (row_is_blank (&f, 0));
+
+	find_column_widths ();
+
+	fixture_set_up (&f, "test-many-pages.pdf", EV_PAGE_LAYOUT_SINGLE, TRUE,
+			columns_width[3]);
+	ev_document_model_set_page (f.model, 20);
+	settle ();
+
+	set_sidebar_width (&f, columns_width[1]);
+	g_assert_cmpint (n_columns (&f), ==, 1);
+	/* The scroll may be animated */
+	g_assert_true (wait_for (is_row_visible, &(RowArg) { &f, 20 }));
 
 	fixture_tear_down (&f);
 }
@@ -733,20 +734,14 @@ test_blank_first_page_follows_width (void)
 	find_column_widths ();
 
 	/* Dual mode, odd pages on the right, but a sidebar of three columns:
-	 * no blank cell. Narrowing it to two columns should add it, as the
-	 * sidebar of the GTK 3 version did */
+	 * no blank cell. Narrowing it to two columns adds it */
 	fixture_set_up (&f, "test-many-pages.pdf", EV_PAGE_LAYOUT_DUAL, FALSE,
 			columns_width[3]);
 	g_assert_cmpint (n_rows (&f), ==, 40);
 
 	set_sidebar_width (&f, columns_width[2]);
 	g_assert_cmpint (n_columns (&f), ==, 2);
-	if (n_rows (&f) != 41) {
-		g_test_incomplete ("Resizing the sidebar does not add the blank cell "
-				   "(the size-allocate check of the GTK 3 version is gone)");
-		fixture_tear_down (&f);
-		return;
-	}
+	g_assert_cmpint (n_rows (&f), ==, 41);
 	g_assert_true (row_is_blank (&f, 0));
 
 	fixture_tear_down (&f);
@@ -801,6 +796,46 @@ test_jobs_only_near_visible_rows (void)
 	}
 
 	fixture_tear_down (&f);
+}
+
+/* The sidebar cancels its jobs and stops listening to the model when it
+ * is destroyed: they would run on the freed sidebar */
+static void
+test_jobs_cancelled_on_dispose (void)
+{
+	Fixture f;
+	EvJob  *job = NULL;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	fixture_set_up (&f, "test-many-pages.pdf", EV_PAGE_LAYOUT_SINGLE, TRUE, 300);
+
+	/* Get one of the jobs for the pages at the bottom */
+	gtk_adjustment_set_value (f.vadjustment, gtk_adjustment_get_upper (f.vadjustment));
+	while (job == NULL) {
+		GtkTreeIter iter;
+
+		g_assert_true (gtk_tree_model_iter_nth_child (f.store, &iter, NULL, n_rows (&f) - 1));
+		gtk_tree_model_get (f.store, &iter, COLUMN_JOB, &job, -1);
+		if (job == NULL)
+			g_main_context_iteration (NULL, FALSE);
+	}
+
+	gtk_window_destroy (GTK_WINDOW (f.window));
+	g_object_unref (f.sidebar);
+
+	g_assert_true (g_cancellable_is_cancelled (job->cancellable));
+	g_object_unref (job);
+
+	ev_document_model_set_page (f.model, 5);
+	ev_document_model_set_inverted_colors (f.model, TRUE);
+	settle ();
+
+	g_object_unref (f.model);
+	g_object_unref (f.document);
 }
 
 /* No job at all while the sidebar is not shown */
@@ -898,14 +933,8 @@ test_scale_factor_change_renders_again (void)
 
 	/* The visible thumbnails, as before the change */
 	get_rendered_rows (&f, &first, &last);
-	for (gint i = first; i <= last; i++) {
-		if (!row_requested (&f, i)) {
-			g_test_incomplete ("After the reload only the rows next to the current page "
-					   "are rendered; the others wait for a scroll or a resize");
-			fixture_tear_down (&f);
-			return;
-		}
-	}
+	for (gint i = first; i <= last; i++)
+		g_assert_true (row_requested (&f, i));
 
 	fixture_tear_down (&f);
 }
@@ -934,8 +963,12 @@ main (int argc, char *argv[])
 			 test_blank_first_page_follows_width);
 	g_test_add_func ("/shell/sidebar-thumbnails/columns-follow-width",
 			 test_columns_follow_width);
+	g_test_add_func ("/shell/sidebar-thumbnails/current-page-visible-after-resize",
+			 test_current_page_visible_after_resize);
 	g_test_add_func ("/shell/sidebar-thumbnails/jobs/only-near-visible-rows",
 			 test_jobs_only_near_visible_rows);
+	g_test_add_func ("/shell/sidebar-thumbnails/jobs/cancelled-on-dispose",
+			 test_jobs_cancelled_on_dispose);
 	g_test_add_func ("/shell/sidebar-thumbnails/jobs/none-when-not-mapped",
 			 test_no_jobs_when_not_mapped);
 	g_test_add_func ("/shell/sidebar-thumbnails/scale-factor-change",
