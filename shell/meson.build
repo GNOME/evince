@@ -119,6 +119,16 @@ test_sidebar_thumbnails = executable(
 
 test('test-sidebar-thumbnails', test_sidebar_thumbnails)
 
+test_file_monitor = executable(
+  'test-file-monitor',
+  'test-file-monitor.c',
+  include_directories: top_inc,
+  dependencies: gio_dep,
+  c_args: '-DEVINCE_COMPILATION',
+)
+
+test('test-file-monitor', test_file_monitor)
+
 if enable_dbus
   evinced_sources = files('ev-daemon.c')
 
