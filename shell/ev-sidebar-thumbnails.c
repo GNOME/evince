@@ -986,7 +986,7 @@ ev_sidebar_thumbnails_set_model (EvSidebarPage   *sidebar_page,
 	g_signal_connect (model, "notify::inverted-colors",
 			  G_CALLBACK (ev_sidebar_thumbnails_inverted_colors_changed_cb),
 			  sidebar_page);
-	g_signal_connect_swapped (model, "notify::dual-page",
+	g_signal_connect_swapped (model, "notify::page-layout",
 				  G_CALLBACK (check_toggle_blank_first_dual_mode),
 				  sidebar_page);
 	g_signal_connect_swapped (model, "notify::dual-odd-left",
