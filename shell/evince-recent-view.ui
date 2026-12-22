@@ -45,16 +45,16 @@
           </lookup>
         </binding>
         <child>
-          <object class="GtkImage">
-            <style>
-              <class name="icon-dropshadow" />
-            </style>
+          <object class="EvThumbnailImage">
+            <property name="drop-shadow">True</property>
             <binding name="paintable">
               <lookup type="EvThumbnailItem" name="paintable">
                 <lookup name="item">GtkListItem</lookup>
               </lookup>
             </binding>
-            <property name="pixel-size">128</property>
+            <property name="width-request">128</property>
+            <property name="height-request">128</property>
+            <property name="halign">center</property>
             <property name="margin-bottom">4</property>
           </object>
         </child>

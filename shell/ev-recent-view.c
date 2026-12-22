@@ -25,12 +25,14 @@
 #include <cairo-gobject.h>
 
 #include "ev-recent-view.h"
+#include "ev-thumbnail-image.h"
 #include "ev-thumbnail-item.h"
 #include "ev-file-helpers.h"
 #include "ev-document-misc.h"
 #include "ev-document-model.h"
 #include "ev-jobs.h"
 #include "ev-job-scheduler.h"
+#include "ev-utils.h"
 
 #ifdef HAVE_LIBGNOME_DESKTOP
 #define GNOME_DESKTOP_USE_UNSTABLE_API
@@ -44,6 +46,7 @@ typedef struct {
 	GtkRecentManager *recent_manager;
 	gulong            recent_manager_changed_handler_id;
 	GList            *pending;
+	gdouble           scale; /* The thumbnails are rendered at it */
 
 #ifdef HAVE_LIBGNOME_DESKTOP
 	GnomeDesktopThumbnailFactory *thumbnail_factory;
@@ -59,6 +62,7 @@ static guint signals[NUM_SIGNALS] = { 0, };
 
 G_DEFINE_TYPE_WITH_PRIVATE (EvRecentView, ev_recent_view, ADW_TYPE_BIN);
 
+/* In logical pixels, as in evince-recent-view.ui */
 #define ICON_VIEW_SIZE 128
 #define MAX_RECENT_VIEW_ITEMS 64
 #define GET_PRIVATE(o) ev_recent_view_get_instance_private (o);
@@ -67,7 +71,7 @@ typedef struct {
         EvRecentView        *ev_recent_view;
         char                *uri;
         time_t               mtime;
-	int                  scale;
+	gdouble              scale;
 	EvThumbnailItem     *item;
         GCancellable        *cancellable;
         EvJob               *job;
@@ -334,6 +338,21 @@ thumbnail_job_completed_callback (EvJobThumbnailCairo      *job,
         save_document_thumbnail_in_cache (data);
 }
 
+/* The size in device pixels of the thumbnail of a page, or image, of the
+ * given size */
+static void
+get_thumbnail_size (gdouble  scale,
+		    gdouble  width,
+		    gdouble  height,
+		    gint    *thumbnail_width,
+		    gint    *thumbnail_height)
+{
+	gdouble zoom = ICON_VIEW_SIZE * scale / MAX (width, height);
+
+	*thumbnail_width = MAX ((gint) (width * zoom + 0.5), 1);
+	*thumbnail_height = MAX ((gint) (height * zoom + 0.5), 1);
+}
+
 static void
 document_load_job_completed_callback (EvJobLoad                *job_load,
                                       GetDocumentInfoAsyncData *data)
@@ -353,16 +372,8 @@ document_load_job_completed_callback (EvJobLoad                *job_load,
                 gint    target_width, target_height;
 
                 ev_document_get_page_size (document, 0, &width, &height);
-                if (height < width) {
-                        target_width = ICON_VIEW_SIZE;
-                        target_height = (int)(ICON_VIEW_SIZE * height / width + 0.5);
-                } else {
-                        target_width = (int)(ICON_VIEW_SIZE * width / height + 0.5);
-                        target_height = ICON_VIEW_SIZE;
-                }
-
-		target_width *= data->scale;
-		target_height *= data->scale;
+		get_thumbnail_size (data->scale, width, height,
+				    &target_width, &target_height);
 
 		data->job = ev_job_thumbnail_cairo_new_with_target_size (document, 0, 0,
 									 target_width,
@@ -453,26 +464,12 @@ get_thumbnail_from_cache_thread (GTask                    *task,
                 width = gdk_pixbuf_get_width (thumbnail);
                 height = gdk_pixbuf_get_height (thumbnail);
 
-                if (height < width) {
-                        target_width = ICON_VIEW_SIZE;
-                        target_height = (int)(ICON_VIEW_SIZE * height / width + 0.5);
-                } else {
-                        target_width = (int)(ICON_VIEW_SIZE * width / height + 0.5);
-                        target_height = ICON_VIEW_SIZE;
-                }
+		get_thumbnail_size (data->scale, width, height,
+				    &target_width, &target_height);
 
-		target_width *= data->scale;
-		target_height *= data->scale;
-
+		/* Saved at a lower scale: render it again, it would be blurred */
                 if (width < target_width || height < target_height) {
-                        GdkPixbuf *scaled;
-
-                        scaled = gdk_pixbuf_scale_simple (thumbnail,
-                                                          target_width,
-                                                          target_height,
-                                                          GDK_INTERP_TILES);
-                        g_object_unref (thumbnail);
-                        thumbnail = scaled;
+			g_clear_object (&thumbnail);
                 } else if (width != target_width || height != target_height) {
                         GdkPixbuf *scaled;
 
@@ -622,7 +619,7 @@ ev_recent_view_get_document_info (EvRecentView  *ev_recent_view,
         data->cancellable = g_cancellable_new ();
         data->needs_metadata = TRUE;
         data->needs_thumbnail = TRUE;
-	data->scale = gtk_widget_get_scale_factor (GTK_WIDGET (ev_recent_view));
+	data->scale = priv->scale;
         priv->pending = g_list_prepend (priv->pending, data);
 
         file = g_file_new_for_uri (uri);
@@ -645,6 +642,7 @@ ev_recent_view_refresh (EvRecentView *ev_recent_view)
         items = g_list_sort (items, (GCompareFunc) compare_recent_items);
 
         ev_recent_view_clear_model (ev_recent_view);
+	priv->scale = ev_widget_get_surface_scale (GTK_WIDGET (ev_recent_view));
 
         for (l = items; l && l->data; l = g_list_next (l)) {
                 GtkRecentInfo            *info;
@@ -701,6 +699,56 @@ ev_recent_view_refresh (EvRecentView *ev_recent_view)
 		adw_view_stack_set_visible_child_name (ADW_VIEW_STACK (priv->stack), "empty");
 }
 
+/* Renders the thumbnails again when the scale changes */
+static void
+ev_recent_view_update_scale (EvRecentView *ev_recent_view)
+{
+	EvRecentViewPrivate *priv = GET_PRIVATE (ev_recent_view);
+	gdouble              scale = ev_widget_get_surface_scale (GTK_WIDGET (ev_recent_view));
+	guint                n_items = g_list_model_get_n_items (G_LIST_MODEL (priv->model));
+
+	if (scale == priv->scale)
+		return;
+
+	priv->scale = scale;
+	ev_recent_view_cancel_pending (ev_recent_view);
+
+	for (guint i = 0; i < n_items; i++) {
+		g_autoptr (EvThumbnailItem) item =
+			g_list_model_get_item (G_LIST_MODEL (priv->model), i);
+		g_autofree gchar *uri = NULL;
+
+		g_object_get (item, "uri", &uri, NULL);
+		ev_recent_view_get_document_info (ev_recent_view, uri, item);
+	}
+}
+
+static void
+ev_recent_view_realize (GtkWidget *widget)
+{
+	GdkSurface *surface;
+
+	GTK_WIDGET_CLASS (ev_recent_view_parent_class)->realize (widget);
+
+	/* The scale of the window was not known until now */
+	ev_recent_view_update_scale (EV_RECENT_VIEW (widget));
+
+	surface = gtk_native_get_surface (gtk_widget_get_native (widget));
+	g_signal_connect_object (surface, "notify::scale",
+				 G_CALLBACK (ev_recent_view_update_scale),
+				 widget, G_CONNECT_SWAPPED);
+}
+
+static void
+ev_recent_view_unrealize (GtkWidget *widget)
+{
+	GdkSurface *surface = gtk_native_get_surface (gtk_widget_get_native (widget));
+
+	g_signal_handlers_disconnect_by_func (surface, ev_recent_view_update_scale, widget);
+
+	GTK_WIDGET_CLASS (ev_recent_view_parent_class)->unrealize (widget);
+}
+
 static void
 ev_recent_view_constructed (GObject *object)
 {
@@ -734,8 +782,11 @@ ev_recent_view_class_init (EvRecentViewClass *klass)
 
         g_object_class->constructed = ev_recent_view_constructed;
         g_object_class->dispose = ev_recent_view_dispose;
+        widget_class->realize = ev_recent_view_realize;
+        widget_class->unrealize = ev_recent_view_unrealize;
         widget_class->unroot = ev_recent_view_unroot;
 
+	g_type_ensure (EV_TYPE_THUMBNAIL_IMAGE);
 	g_type_ensure (EV_TYPE_THUMBNAIL_ITEM);
         gtk_widget_class_set_template_from_resource (widget_class, "/org/gnome/evince/ui/recent-view.ui");
         gtk_widget_class_bind_template_child_private (widget_class, EvRecentView, model);

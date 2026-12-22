@@ -275,3 +275,18 @@ ev_file_new_for_commandline_arg (const gchar  *arg,
 	*fragment = g_strdup (hash + 1);
 	return g_file_new_for_commandline_arg (path);
 }
+
+/* The scale of the surface the widget is drawn on, which can be
+ * fractional, unlike gtk_widget_get_scale_factor().
+ */
+gdouble
+ev_widget_get_surface_scale (GtkWidget *widget)
+{
+	GtkNative  *native = gtk_widget_get_native (widget);
+	GdkSurface *surface = native != NULL ? gtk_native_get_surface (native) : NULL;
+
+	if (surface != NULL)
+		return gdk_surface_get_scale (surface);
+
+	return gtk_widget_get_scale_factor (widget);
+}
