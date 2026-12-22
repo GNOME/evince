@@ -11,6 +11,8 @@ test_env.set('GTK_A11Y', 'none')
 test_env.set('GDK_DEBUG', 'no-portals')
 test_env.set('GIO_USE_VFS', 'local')
 test_env.set('GSETTINGS_BACKEND', 'memory')
+# GTK aborts if GStreamer lacks an element it needs
+test_env.set('GTK_MEDIA', 'none')
 test_env.set('GSETTINGS_SCHEMA_DIR', meson.project_build_root() / 'data')
 
 test_backend_cflags = []

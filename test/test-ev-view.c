@@ -2501,7 +2501,8 @@ test_view_link_preview_destroyed (void)
 #define TEST_NO_RENDER_N_PAGES 10
 
 /* A document with a link on the first page to the last one, which is
- * rendered only if @render_last. The pages between them never are */
+ * rendered only if @render_last. The pages between them never are. The
+ * first page also has a video, below the link */
 typedef struct {
 	EvDocument parent;
 	gboolean   render_last;
@@ -2514,10 +2515,13 @@ typedef struct {
 GType test_no_render_document_get_type (void);
 
 static void test_no_render_document_links_init (EvDocumentLinksInterface *iface);
+static void test_no_render_document_media_init (EvDocumentMediaInterface *iface);
 
 G_DEFINE_TYPE_WITH_CODE (TestNoRenderDocument, test_no_render_document, EV_TYPE_DOCUMENT,
 			 G_IMPLEMENT_INTERFACE (EV_TYPE_DOCUMENT_LINKS,
-						test_no_render_document_links_init))
+						test_no_render_document_links_init)
+			 G_IMPLEMENT_INTERFACE (EV_TYPE_DOCUMENT_MEDIA,
+						test_no_render_document_media_init))
 
 #define NO_RENDER_PAGE_WIDTH  200
 #define NO_RENDER_PAGE_HEIGHT 300
@@ -2617,6 +2621,31 @@ static void
 test_no_render_document_links_init (EvDocumentLinksInterface *iface)
 {
 	iface->get_links = test_no_render_get_links;
+}
+
+static EvMappingList *
+test_no_render_get_media_mapping (EvDocumentMedia *document_media,
+				  EvPage          *page)
+{
+	EvMapping *mapping;
+
+	if (page->index != 0)
+		return NULL;
+
+	mapping = g_new (EvMapping, 1);
+	mapping->area.x1 = 10;
+	mapping->area.y1 = 100;
+	mapping->area.x2 = 150;
+	mapping->area.y2 = 200;
+	mapping->data = ev_media_new_for_uri (page, "file:///dev/null");
+
+	return ev_mapping_list_new (0, g_list_prepend (NULL, mapping), g_object_unref);
+}
+
+static void
+test_no_render_document_media_init (EvDocumentMediaInterface *iface)
+{
+	iface->get_media_mapping = test_no_render_get_media_mapping;
 }
 
 static EvDocumentModel *
@@ -3602,6 +3631,85 @@ test_view_add_annotation_outside_page (void)
 	g_assert_cmpint (cancelled, ==, 1);
 
 	view_fixture_clear (&f);
+#else
+	g_test_skip ("Built without XTEST");
+#endif
+}
+
+#ifdef EV_TEST_HAVE_XTEST
+static GtkWidget *
+get_media_player (GtkWidget *view)
+{
+	GtkWidget *child;
+
+	for (child = gtk_widget_get_first_child (view);
+	     child != NULL;
+	     child = gtk_widget_get_next_sibling (child)) {
+		if (GTK_IS_VIDEO (child))
+			return child;
+	}
+
+	return NULL;
+}
+#endif
+
+/* Issue #1021: a video stayed over the other pages in non-continuous
+ * mode. In continuous mode it is removed once its page is not visible */
+static void
+test_view_media_page_changed (gconstpointer data)
+{
+#ifdef EV_TEST_HAVE_XTEST
+	gboolean         continuous = GPOINTER_TO_INT (data);
+	EvDocumentModel *model;
+	GtkWidget       *window;
+	GtkWidget       *view;
+	GtkWidget       *player;
+	GtkAdjustment   *vadjustment;
+	GdkRectangle     page_area;
+	GtkBorder        border;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	model = create_no_render_model (FALSE);
+	ev_document_model_set_continuous (model, continuous);
+	window = create_view_window (model, &view);
+
+	if (!xtest_available (view)) {
+		g_test_skip ("Synthesizing input needs X11 with XTEST");
+		gtk_window_destroy (GTK_WINDOW (window));
+		g_object_unref (model);
+		return;
+	}
+
+	g_assert_true (wait_for_page_data (view));
+	g_assert_true (ev_view_get_page_extents (EV_VIEW (view), 0, &page_area, &border));
+
+	xtest_click (view,
+		     page_area.x + border.left + 80,
+		     page_area.y + border.top + 150, 1);
+	ev_test_wait_until ((player = get_media_player (view)) != NULL);
+	g_assert_nonnull (player);
+
+	/* The player stops when it is freed */
+	g_object_add_weak_pointer (G_OBJECT (player), (gpointer *) &player);
+	if (continuous) {
+		vadjustment = gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (view));
+		gtk_adjustment_set_value (vadjustment, 50);
+		run_main_loop_for (100);
+		g_assert_nonnull (player);
+		gtk_adjustment_set_value (vadjustment, page_area.height + 100);
+	} else {
+		ev_document_model_set_page (model, 1);
+	}
+	ev_test_wait_until (player == NULL);
+	g_assert_null (player);
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	process_events ();
+	g_object_unref (model);
 #else
 	g_test_skip ("Built without XTEST");
 #endif
@@ -4626,6 +4734,12 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/view/home-end", test_view_home_end);
 	g_test_add_func ("/libview/view/add-annotation-outside-page",
 			 test_view_add_annotation_outside_page);
+	g_test_add_data_func ("/libview/view/media-page-changed",
+			      GINT_TO_POINTER (FALSE),
+			      test_view_media_page_changed);
+	g_test_add_data_func ("/libview/view/media-page-scrolled",
+			      GINT_TO_POINTER (TRUE),
+			      test_view_media_page_changed);
 	g_test_add_func ("/libview/view/rotation-before-document",
 			 test_view_rotation_before_document);
 	g_test_add_func ("/libview/view/link-before-layout",
