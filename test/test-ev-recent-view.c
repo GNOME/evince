@@ -405,99 +405,6 @@ assert_thumbnails_size (ScaleFixture *f,
 	}
 }
 
-static gboolean
-is_whole (gfloat value)
-{
-	return fabs (value - round (value)) < 0.01;
-}
-
-/* Counts the textures drawn as they are: neither scaled nor between two
- * device pixels */
-static guint
-count_unscaled_textures (GskRenderNode *node,
-			 GskTransform  *transform)
-{
-	guint count = 0;
-
-	switch (gsk_render_node_get_node_type (node)) {
-	case GSK_CONTAINER_NODE:
-		for (guint i = 0; i < gsk_container_node_get_n_children (node); i++)
-			count += count_unscaled_textures (gsk_container_node_get_child (node, i), transform);
-		return count;
-	case GSK_CLIP_NODE:
-		return count_unscaled_textures (gsk_clip_node_get_child (node), transform);
-	case GSK_SHADOW_NODE:
-		return count_unscaled_textures (gsk_shadow_node_get_child (node), transform);
-	case GSK_TRANSFORM_NODE: {
-		GskTransform *child;
-
-		child = gsk_transform_transform (gsk_transform_ref (transform),
-						 gsk_transform_node_get_transform (node));
-		count = count_unscaled_textures (gsk_transform_node_get_child (node), child);
-		gsk_transform_unref (child);
-		return count;
-	}
-	case GSK_TEXTURE_NODE:
-	case GSK_TEXTURE_SCALE_NODE: {
-		GdkTexture     *texture;
-		graphene_rect_t rect;
-
-		texture = gsk_render_node_get_node_type (node) == GSK_TEXTURE_NODE ?
-			gsk_texture_node_get_texture (node) :
-			gsk_texture_scale_node_get_texture (node);
-		gsk_render_node_get_bounds (node, &rect);
-		gsk_transform_transform_bounds (transform, &rect, &rect);
-		g_test_message ("Texture of %dx%d drawn at %g,%g %gx%g",
-				gdk_texture_get_width (texture),
-				gdk_texture_get_height (texture),
-				rect.origin.x, rect.origin.y,
-				rect.size.width, rect.size.height);
-
-		return fabs (rect.size.width - gdk_texture_get_width (texture)) < 0.01 &&
-			fabs (rect.size.height - gdk_texture_get_height (texture)) < 0.01 &&
-			is_whole (rect.origin.x) && is_whole (rect.origin.y);
-	}
-	default:
-		return 0;
-	}
-}
-
-static guint
-count_unscaled_thumbnails (ScaleFixture *f)
-{
-	gdouble           scale = get_surface_scale (f);
-	GdkPaintable     *paintable;
-	GtkSnapshot      *snapshot;
-	GskRenderNode    *node;
-	GskTransform     *transform;
-	graphene_point_t  origin;
-	double            x, y;
-	guint             count = 0;
-
-	/* From the grid to the surface, in device pixels */
-	g_assert_true (gtk_widget_compute_point (f->grid, f->window,
-						 &GRAPHENE_POINT_INIT (0, 0), &origin));
-	gtk_native_get_surface_transform (GTK_NATIVE (f->window), &x, &y);
-	transform = gsk_transform_scale (NULL, scale, scale);
-	transform = gsk_transform_translate (transform,
-					     &GRAPHENE_POINT_INIT (origin.x + x, origin.y + y));
-
-	paintable = gtk_widget_paintable_new (f->grid);
-	snapshot = gtk_snapshot_new ();
-	gdk_paintable_snapshot (paintable, snapshot,
-				gtk_widget_get_width (f->grid),
-				gtk_widget_get_height (f->grid));
-	node = gtk_snapshot_free_to_node (snapshot);
-	if (node != NULL) {
-		count = count_unscaled_textures (node, transform);
-		gsk_render_node_unref (node);
-	}
-	gsk_transform_unref (transform);
-	g_object_unref (paintable);
-
-	return count;
-}
-
 /* Waits until the first row of thumbnails, all that is shown entirely, is
  * drawn unscaled */
 static void
@@ -505,9 +412,9 @@ assert_thumbnails_drawn_unscaled (ScaleFixture *f)
 {
 	gint64 end = g_get_monotonic_time () + WAIT_USEC;
 
-	while (count_unscaled_thumbnails (f) < 4 && g_get_monotonic_time () < end)
+	while (ev_test_count_unscaled_textures (f->grid) < 4 && g_get_monotonic_time () < end)
 		run_main_loop (50);
-	g_assert_cmpuint (count_unscaled_thumbnails (f), >=, 4);
+	g_assert_cmpuint (ev_test_count_unscaled_textures (f->grid), >=, 4);
 }
 
 /* gdk-pixbuf can use glycin, which needs bwrap to save an image, and bwrap

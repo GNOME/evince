@@ -16,6 +16,8 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
  */
 
+#include <math.h>
+
 #include "ev-test-utils.h"
 
 #define PIXEL_TOLERANCE 48
@@ -313,4 +315,97 @@ ev_test_change_monitor_scale (gdouble new_scale)
 	g_object_unref (bus);
 
 	return old_scale;
+}
+
+static gboolean
+is_whole (gfloat value)
+{
+	return fabs (value - round (value)) < 0.01;
+}
+
+static guint
+count_unscaled_textures (GskRenderNode *node,
+			 GskTransform  *transform)
+{
+	guint count = 0;
+
+	switch (gsk_render_node_get_node_type (node)) {
+	case GSK_CONTAINER_NODE:
+		for (guint i = 0; i < gsk_container_node_get_n_children (node); i++)
+			count += count_unscaled_textures (gsk_container_node_get_child (node, i), transform);
+		return count;
+	case GSK_CLIP_NODE:
+		return count_unscaled_textures (gsk_clip_node_get_child (node), transform);
+	case GSK_SHADOW_NODE:
+		return count_unscaled_textures (gsk_shadow_node_get_child (node), transform);
+	case GSK_TRANSFORM_NODE: {
+		GskTransform *child;
+
+		child = gsk_transform_transform (gsk_transform_ref (transform),
+						 gsk_transform_node_get_transform (node));
+		count = count_unscaled_textures (gsk_transform_node_get_child (node), child);
+		gsk_transform_unref (child);
+		return count;
+	}
+	case GSK_TEXTURE_NODE:
+	case GSK_TEXTURE_SCALE_NODE: {
+		GdkTexture     *texture;
+		graphene_rect_t rect;
+
+		texture = gsk_render_node_get_node_type (node) == GSK_TEXTURE_NODE ?
+			gsk_texture_node_get_texture (node) :
+			gsk_texture_scale_node_get_texture (node);
+		gsk_render_node_get_bounds (node, &rect);
+		gsk_transform_transform_bounds (transform, &rect, &rect);
+		g_test_message ("Texture of %dx%d drawn at %g,%g %gx%g",
+				gdk_texture_get_width (texture),
+				gdk_texture_get_height (texture),
+				rect.origin.x, rect.origin.y,
+				rect.size.width, rect.size.height);
+
+		return fabs (rect.size.width - gdk_texture_get_width (texture)) < 0.01 &&
+			fabs (rect.size.height - gdk_texture_get_height (texture)) < 0.01 &&
+			is_whole (rect.origin.x) && is_whole (rect.origin.y);
+	}
+	default:
+		return 0;
+	}
+}
+
+/* Counts the textures that the widget draws as they are: neither scaled nor
+ * between two device pixels */
+guint
+ev_test_count_unscaled_textures (GtkWidget *widget)
+{
+	GtkNative        *native = gtk_widget_get_native (widget);
+	gdouble           scale = gdk_surface_get_scale (gtk_native_get_surface (native));
+	GdkPaintable     *paintable;
+	GtkSnapshot      *snapshot;
+	GskRenderNode    *node;
+	GskTransform     *transform;
+	graphene_rect_t   bounds;
+	double            x, y;
+	guint             count = 0;
+
+	/* From the widget, with its padding, to the surface, in device
+	 * pixels */
+	g_assert_true (gtk_widget_compute_bounds (widget, GTK_WIDGET (native), &bounds));
+	gtk_native_get_surface_transform (native, &x, &y);
+	graphene_rect_offset (&bounds, x, y);
+	transform = gsk_transform_scale (NULL, scale, scale);
+	transform = gsk_transform_translate (transform, &bounds.origin);
+
+	paintable = gtk_widget_paintable_new (widget);
+	snapshot = gtk_snapshot_new ();
+	gdk_paintable_snapshot (paintable, snapshot,
+				bounds.size.width, bounds.size.height);
+	node = gtk_snapshot_free_to_node (snapshot);
+	if (node != NULL) {
+		count = count_unscaled_textures (node, transform);
+		gsk_render_node_unref (node);
+	}
+	gsk_transform_unref (transform);
+	g_object_unref (paintable);
+
+	return count;
 }
