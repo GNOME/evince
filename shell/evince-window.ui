@@ -11,7 +11,7 @@
     <signal name="notify::sizing-mode" handler="sizing_mode_changed_cb" />
     <signal name="notify::rotation" handler="rotation_changed_cb" />
     <signal name="notify::continuous" handler="continuous_changed_cb" />
-    <signal name="notify::dual-page" handler="dual_mode_changed_cb" />
+    <signal name="notify::page-layout" handler="dual_mode_changed_cb" />
     <signal name="notify::dual-odd-left" handler="dual_mode_odd_pages_left_changed_cb" />
     <signal name="notify::rtl" handler="direction_changed_cb" />
     <signal name="notify::inverted-colors" handler="inverted_colors_changed_cb" />
