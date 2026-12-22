@@ -54,6 +54,9 @@ typedef struct {
 static void ev_sidebar_child_change_cb (GObject    *gobject,
 					GParamSpec *pspec,
 					EvSidebar  *ev_sidebar);
+static void ev_sidebar_document_changed_cb (EvDocumentModel *model,
+					    GParamSpec      *pspec,
+					    EvSidebar       *ev_sidebar);
 static void ev_sidebar_buildable_iface_init (GtkBuildableIface *iface);
 static GtkBuildableIface *parent_buildable_iface;
 
@@ -113,11 +116,27 @@ ev_sidebar_get_property (GObject *object,
 }
 
 static void
+ev_sidebar_dispose (GObject *object)
+{
+	EvSidebar *ev_sidebar = EV_SIDEBAR (object);
+	EvSidebarPrivate *priv = GET_PRIVATE (ev_sidebar);
+
+	if (priv->model != NULL) {
+		g_signal_handlers_disconnect_by_func (priv->model,
+			G_CALLBACK (ev_sidebar_document_changed_cb), ev_sidebar);
+		g_clear_object (&priv->model);
+	}
+
+	G_OBJECT_CLASS (ev_sidebar_parent_class)->dispose (object);
+}
+
+static void
 ev_sidebar_class_init (EvSidebarClass *ev_sidebar_class)
 {
         GObjectClass *g_object_class = G_OBJECT_CLASS (ev_sidebar_class);
 	GtkWidgetClass *widget_class = GTK_WIDGET_CLASS (ev_sidebar_class);
 
+	g_object_class->dispose = ev_sidebar_dispose;
 	g_object_class->get_property = ev_sidebar_get_property;
 	g_object_class->set_property = ev_sidebar_set_property;
 
