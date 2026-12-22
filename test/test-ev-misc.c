@@ -389,15 +389,20 @@ test_xmp_pdf_keywords (void)
 	static const gchar xmp_array[] =
 		XMP_HEADER "><pdf:Keywords><rdf:Bag><rdf:li>Item</rdf:li></rdf:Bag></pdf:Keywords>"
 		XMP_FOOTER;
+	static const gchar xmp_empty_items[] =
+		XMP_HEADER "><dc:creator><rdf:Seq><rdf:li/></rdf:Seq></dc:creator>"
+		"<dc:subject><rdf:Bag><rdf:li/><rdf:li> </rdf:li></rdf:Bag></dc:subject>"
+		XMP_FOOTER;
+	static const gchar xmp_empty_items_and_pdf[] =
+		XMP_HEADER " pdf:Keywords=\"GNOME\">"
+		"<dc:subject><rdf:Bag><rdf:li/><rdf:li> </rdf:li></rdf:Bag></dc:subject>"
+		XMP_FOOTER;
 	/* Not well-formed: the element is not closed */
 	static const gchar xmp_unclosed[] =
 		XMP_HEADER "><pdf:Keywords>Unclosed" XMP_FOOTER;
-	const gchar *empty[] = { xmp_empty, xmp_spaces, xmp_empty_array };
+	const gchar *empty[] = { xmp_empty, xmp_spaces, xmp_empty_array, xmp_empty_items };
 	EvDocumentInfo *info;
 	guint i;
-
-	g_test_skip ("Needs the fix of #1224 (!760)");
-	return;
 
 	info = ev_document_info_new ();
 	g_assert_true (ev_document_info_set_from_xmp (info, xmp_element, -1));
@@ -420,13 +425,20 @@ test_xmp_pdf_keywords (void)
 	g_assert_cmpstr (info->keywords, ==, "DC subject");
 	ev_document_info_free (info);
 
-	/* The keywords of the info dictionary are kept */
+	info = ev_document_info_new ();
+	g_assert_true (ev_document_info_set_from_xmp (info, xmp_empty_items_and_pdf, -1));
+	g_assert_cmpstr (info->keywords, ==, "GNOME");
+	ev_document_info_free (info);
+
+	/* The values of the info dictionary are kept */
 	for (i = 0; i < G_N_ELEMENTS (empty); i++) {
 		info = ev_document_info_new ();
 		info->keywords = g_strdup ("Info keywords");
-		info->fields_mask |= EV_DOCUMENT_INFO_KEYWORDS;
+		info->author = g_strdup ("Info author");
+		info->fields_mask |= EV_DOCUMENT_INFO_KEYWORDS | EV_DOCUMENT_INFO_AUTHOR;
 		g_assert_true (ev_document_info_set_from_xmp (info, empty[i], -1));
 		g_assert_cmpstr (info->keywords, ==, "Info keywords");
+		g_assert_cmpstr (info->author, ==, "Info author");
 		ev_document_info_free (info);
 	}
 
