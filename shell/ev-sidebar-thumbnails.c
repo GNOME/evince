@@ -377,13 +377,22 @@ ev_sidebar_thumbnails_get_loading_icon (EvSidebarThumbnails *sidebar_thumbnails,
 	key = g_strdup_printf ("%dx%d", width, height);
 	icon = g_hash_table_lookup (priv->loading_icons, key);
 	if (!icon) {
-		gboolean inverted_colors;
+		cairo_surface_t *page;
+		cairo_t         *cr;
 
-		inverted_colors = ev_document_model_get_inverted_colors (priv->model);
-		icon = ev_document_misc_render_loading_thumbnail_surface (GTK_WIDGET (sidebar_thumbnails),
-									  width,
-									  height,
-									  inverted_colors);
+		/* A blank page, with the same frame as the thumbnails: the
+		 * icon view draws both in logical pixels */
+		page = cairo_image_surface_create (CAIRO_FORMAT_RGB24, width, height);
+		cr = cairo_create (page);
+		cairo_set_source_rgb (cr, 1., 1., 1.);
+		cairo_paint (cr);
+		cairo_destroy (cr);
+
+		icon = ev_document_misc_render_thumbnail_surface_with_frame (GTK_WIDGET (sidebar_thumbnails),
+									     page, -1, -1);
+		if (ev_document_model_get_inverted_colors (priv->model))
+			ev_document_misc_invert_surface (icon);
+		cairo_surface_destroy (page);
 		g_hash_table_insert (priv->loading_icons, key, icon);
 	} else {
 		g_free (key);
