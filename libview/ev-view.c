@@ -7072,6 +7072,44 @@ cursor_clear_selection (EvView  *view,
 }
 
 static gboolean
+ev_view_scroll_to_current_page_edge (EvView   *view,
+				     gboolean  bottom)
+{
+	EvViewPrivate *priv = GET_PRIVATE (view);
+	GtkAdjustment *adjustment = priv->vadjustment;
+	GdkRectangle   page_area;
+	GtkBorder      border;
+	gdouble        value;
+	gdouble        page_size;
+
+	if (priv->document == NULL || priv->current_page < 0 || adjustment == NULL)
+		return FALSE;
+
+	if (!ev_view_get_page_extents (view, priv->current_page, &page_area, &border))
+		return FALSE;
+
+	page_size = gtk_adjustment_get_page_size (adjustment);
+
+	/* When the whole page fits, only make it fully visible: aligning
+	 * it with an edge could show another page fully as well, which
+	 * would become the current page, and the next key press would
+	 * move to that one */
+	if (page_area.height <= page_size)
+		value = CLAMP (gtk_adjustment_get_value (adjustment),
+			       page_area.y + page_area.height - page_size,
+			       page_area.y);
+	else if (bottom)
+		value = page_area.y + page_area.height - page_size;
+	else
+		value = page_area.y;
+
+	priv->jump_to_find_result = FALSE;
+	gtk_adjustment_set_value (adjustment, value);
+
+	return TRUE;
+}
+
+static gboolean
 ev_view_move_cursor (EvView         *view,
 		     GtkMovementStep step,
 		     gint            count,
@@ -7088,6 +7126,9 @@ ev_view_move_cursor (EvView         *view,
 	gboolean        clear_selections = FALSE;
 	const gboolean  forward = count >= 0;
 	EvViewPrivate *priv = GET_PRIVATE (view);
+
+	if (!priv->caret_enabled && step == GTK_MOVEMENT_DISPLAY_LINE_ENDS)
+		return ev_view_scroll_to_current_page_edge (view, forward);
 
 	if (!priv->caret_enabled || priv->rotation != 0)
 		return FALSE;
