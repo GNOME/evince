@@ -29,6 +29,9 @@
 #include <gtk/gtkunixprint.h>
 #endif
 #include <evince-view.h>
+/* Installed, but not included by evince-view.h */
+#define EVINCE_COMPILATION
+#include <libview/ev-view-presentation.h>
 
 #ifdef EV_TEST_HAVE_XTEST
 #include <gdk/x11/gdkx.h>
@@ -3715,46 +3718,113 @@ test_previewer_css (void)
 
 /*** Fractional scales ***/
 
-static GdkTexture *
-find_texture (GskRenderNode *node)
+/* The first node of @type in @node, or NULL. Blend nodes are searched
+ * in their top child, which holds the page. If @transform is not NULL, it
+ * is set to the transform of the node found, NULL if there is none */
+static GskRenderNode *
+find_node (GskRenderNode     *node,
+	   GskRenderNodeType  type,
+	   GskTransform     **transform)
 {
-	GdkTexture *texture = NULL;
+	GskRenderNode *found = NULL;
 	guint i;
 
+	if (gsk_render_node_get_node_type (node) == type)
+		return node;
+
 	switch (gsk_render_node_get_node_type (node)) {
-	case GSK_TEXTURE_NODE:
-		return gsk_texture_node_get_texture (node);
-	case GSK_TEXTURE_SCALE_NODE:
-		return gsk_texture_scale_node_get_texture (node);
 	case GSK_CONTAINER_NODE:
-		for (i = 0; texture == NULL && i < gsk_container_node_get_n_children (node); i++)
-			texture = find_texture (gsk_container_node_get_child (node, i));
-		return texture;
+		for (i = 0; found == NULL && i < gsk_container_node_get_n_children (node); i++)
+			found = find_node (gsk_container_node_get_child (node, i), type, transform);
+		return found;
 	case GSK_TRANSFORM_NODE:
-		return find_texture (gsk_transform_node_get_child (node));
+		found = find_node (gsk_transform_node_get_child (node), type, transform);
+		if (found != NULL && transform != NULL) {
+			GskTransform *inner = *transform;
+
+			*transform = gsk_transform_transform (gsk_transform_ref (gsk_transform_node_get_transform (node)),
+							      inner);
+			gsk_transform_unref (inner);
+		}
+		return found;
 	case GSK_CLIP_NODE:
-		return find_texture (gsk_clip_node_get_child (node));
+		return find_node (gsk_clip_node_get_child (node), type, transform);
 	case GSK_ROUNDED_CLIP_NODE:
-		return find_texture (gsk_rounded_clip_node_get_child (node));
+		return find_node (gsk_rounded_clip_node_get_child (node), type, transform);
 	case GSK_BLEND_NODE:
-		return find_texture (gsk_blend_node_get_top_child (node));
+		return find_node (gsk_blend_node_get_top_child (node), type, transform);
 	case GSK_DEBUG_NODE:
-		return find_texture (gsk_debug_node_get_child (node));
+		return find_node (gsk_debug_node_get_child (node), type, transform);
 	default:
 		return NULL;
 	}
+}
+
+static GdkTexture *
+find_texture (GskRenderNode *node)
+{
+	GskRenderNode *found = find_node (node, GSK_TEXTURE_SCALE_NODE, NULL);
+
+	if (found != NULL)
+		return gsk_texture_scale_node_get_texture (found);
+
+	found = find_node (node, GSK_TEXTURE_NODE, NULL);
+
+	return found != NULL ? gsk_texture_node_get_texture (found) : NULL;
+}
+
+/* What @widget draws, or NULL */
+static GskRenderNode *
+snapshot_widget (GtkWidget *widget)
+{
+	GtkSnapshot *snapshot = gtk_snapshot_new ();
+
+	GTK_WIDGET_GET_CLASS (widget)->snapshot (widget, snapshot);
+
+	return gtk_snapshot_free_to_node (snapshot);
+}
+
+/* Checks that @node, drawn by @widget, has its texture unfiltered and that
+ * each of its pixels is a pixel of the device */
+static void
+assert_texture_at_device_pixels (GtkWidget     *widget,
+				 GskRenderNode *node)
+{
+	GtkNative       *native = gtk_widget_get_native (widget);
+	gdouble          scale = gdk_surface_get_scale (gtk_native_get_surface (native));
+	gdouble          surface_x, surface_y, x, y;
+	GskTransform    *transform = NULL;
+	GdkTexture      *texture;
+	graphene_rect_t  bounds, area;
+	graphene_point_t origin;
+
+	node = find_node (node, GSK_TEXTURE_SCALE_NODE, &transform);
+	g_assert_nonnull (node);
+	g_assert_cmpint (gsk_texture_scale_node_get_filter (node), ==, GSK_SCALING_FILTER_NEAREST);
+
+	gsk_render_node_get_bounds (node, &bounds);
+	gsk_transform_transform_bounds (transform, &bounds, &area);
+	gsk_transform_unref (transform);
+
+	texture = gsk_texture_scale_node_get_texture (node);
+	g_assert_cmpfloat_with_epsilon (area.size.width * scale, gdk_texture_get_width (texture), 0.01);
+	g_assert_cmpfloat_with_epsilon (area.size.height * scale, gdk_texture_get_height (texture), 0.01);
+
+	g_assert_true (gtk_widget_compute_point (widget, GTK_WIDGET (native), &area.origin, &origin));
+	gtk_native_get_surface_transform (native, &surface_x, &surface_y);
+	x = (origin.x + surface_x) * scale;
+	y = (origin.y + surface_y) * scale;
+	g_assert_cmpfloat_with_epsilon (x, round (x), 0.01);
+	g_assert_cmpfloat_with_epsilon (y, round (y), 0.01);
 }
 
 /* The texture of the first page drawn by the view, or NULL */
 static GdkTexture *
 get_page_texture (GtkWidget *view)
 {
-	GtkSnapshot   *snapshot = gtk_snapshot_new ();
-	GskRenderNode *node;
+	GskRenderNode *node = snapshot_widget (view);
 	GdkTexture    *texture = NULL;
 
-	GTK_WIDGET_GET_CLASS (view)->snapshot (view, snapshot);
-	node = gtk_snapshot_free_to_node (snapshot);
 	if (node != NULL) {
 		texture = find_texture (node);
 		if (texture != NULL)
@@ -3834,6 +3904,7 @@ test_view_fractional_scale (void)
 	ViewFixture    f;
 	GtkAdjustment *vadjustment;
 	GdkTexture    *texture, *scrolled;
+	GskRenderNode *node;
 	gint           width;
 	gint           i;
 
@@ -3844,6 +3915,10 @@ test_view_fractional_scale (void)
 	texture = wait_for_page_texture (f.view, width);
 	g_assert_nonnull (texture);
 	g_assert_cmpint (gdk_texture_get_width (texture), ==, width);
+
+	node = snapshot_widget (f.view);
+	assert_texture_at_device_pixels (f.view, node);
+	gsk_render_node_unref (node);
 
 	vadjustment = gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (f.view));
 	for (i = 0; i < 4; i++) {
@@ -4071,6 +4146,147 @@ test_view_space_return_scroll (void)
 	view_fixture_clear (&f);
 }
 
+/* Shows the document of @fixture as a presentation in a new window */
+static GtkWidget *
+present_document (ViewFixture *fixture,
+		  gboolean     inverted)
+{
+	GtkWidget *presentation, *window;
+
+	/* The page fills the height of the window, and its width is not a
+	 * whole number of device pixels at most fractional scales (at 150 %
+	 * under mutter, 375 logical pixels, 562.5 device pixels) */
+	presentation = GTK_WIDGET (ev_view_presentation_new (fixture->document, 0, 0, inverted));
+	window = gtk_window_new ();
+	gtk_window_set_default_size (GTK_WINDOW (window), 500, 601);
+	gtk_window_set_child (GTK_WINDOW (window), presentation);
+	gtk_window_present (GTK_WINDOW (window));
+
+	return presentation;
+}
+
+/* Waits until the presentation draws a page, and returns what it draws */
+static GskRenderNode *
+wait_for_presentation (GtkWidget *presentation)
+{
+	gint64         end = g_get_monotonic_time () + 5 * G_USEC_PER_SEC;
+	GskRenderNode *node = NULL;
+
+	do {
+		process_events ();
+		g_clear_pointer (&node, gsk_render_node_unref);
+		node = snapshot_widget (presentation);
+		if (node != NULL && find_texture (node) != NULL)
+			break;
+		g_usleep (10000);
+	} while (g_get_monotonic_time () < end);
+
+	return node;
+}
+
+static void
+assert_inverted (GskRenderNode *node,
+		 gboolean       inverted)
+{
+	GskRenderNode *blend = find_node (node, GSK_BLEND_NODE, NULL);
+
+	if (inverted) {
+		g_assert_nonnull (blend);
+		g_assert_cmpint (gsk_blend_node_get_blend_mode (blend), ==, GSK_BLEND_MODE_DIFFERENCE);
+	} else {
+		g_assert_null (blend);
+	}
+}
+
+/* The presentation drew its page through a filter at fractional scales,
+ * which blurred it, with and without inverted colors */
+static void
+test_presentation_fractional_scale (gconstpointer data)
+{
+	gboolean       inverted = GPOINTER_TO_INT (data);
+	ViewFixture    f;
+	GtkWidget     *presentation;
+	GskRenderNode *node;
+
+	if (!fractional_fixture_init (&f))
+		return;
+
+	presentation = present_document (&f, inverted);
+	node = wait_for_presentation (presentation);
+	g_assert_nonnull (node);
+	assert_texture_at_device_pixels (presentation, node);
+	assert_inverted (node, inverted);
+
+	gsk_render_node_unref (node);
+	gtk_window_destroy (GTK_WINDOW (gtk_widget_get_root (presentation)));
+	view_fixture_clear (&f);
+}
+
+static void
+count_warning (const gchar    *domain,
+	       GLogLevelFlags  level,
+	       const gchar    *message,
+	       gpointer        data)
+{
+	guint *n_warnings = data;
+
+	g_assert_nonnull (strstr (message, "failed to compile shader"));
+	(*n_warnings)++;
+}
+
+/* GTK's current renderers do not support the shaders of the transitions:
+ * the presentation warns each time it draws one, and draws the page without
+ * it. Counts these warnings, until the handler returned is removed */
+static guint
+count_shader_warnings (guint *n_warnings)
+{
+	g_log_set_always_fatal (G_LOG_FATAL_MASK | G_LOG_LEVEL_CRITICAL);
+
+	return g_log_set_handler ("EvinceView", G_LOG_LEVEL_WARNING, count_warning, n_warnings);
+}
+
+static void
+stop_counting_warnings (guint handler_id)
+{
+	g_log_remove_handler ("EvinceView", handler_id);
+	g_log_set_always_fatal (G_LOG_FATAL_MASK | G_LOG_LEVEL_CRITICAL | G_LOG_LEVEL_WARNING);
+}
+
+/* A finished transition was still drawn through its shader */
+static void
+test_presentation_transition_end (gconstpointer data)
+{
+	gboolean       inverted = GPOINTER_TO_INT (data);
+	ViewFixture    f;
+	GtkWidget     *presentation;
+	GskRenderNode *node;
+	guint          n_warnings = 0, handler_id;
+
+	if (!view_fixture_init (&f, "test-more.pdf"))
+		return;
+
+	handler_id = count_shader_warnings (&n_warnings);
+
+	/* A transition of 1.5 seconds */
+	presentation = present_document (&f, inverted);
+	node = wait_for_presentation (presentation);
+	g_assert_nonnull (node);
+	assert_inverted (node, inverted);
+	gsk_render_node_unref (node);
+
+	run_main_loop_for (2000);
+	n_warnings = 0;
+	node = snapshot_widget (presentation);
+	g_assert_cmpuint (n_warnings, ==, 0);
+	assert_texture_at_device_pixels (presentation, node);
+	assert_inverted (node, inverted);
+
+	gsk_render_node_unref (node);
+	gtk_window_destroy (GTK_WINDOW (gtk_widget_get_root (presentation)));
+	view_fixture_clear (&f);
+	stop_counting_warnings (handler_id);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -4139,6 +4355,20 @@ main (int argc, char *argv[])
 			 test_view_link_before_layout);
 	g_test_add_func ("/libview/view/link-after-document-changed",
 			 test_view_link_after_document_changed);
+	/* Before the print operations: after them, process_events () does
+	 * not return */
+	g_test_add_data_func ("/libview/presentation/fractional-scale",
+			      GINT_TO_POINTER (FALSE),
+			      test_presentation_fractional_scale);
+	g_test_add_data_func ("/libview/presentation/fractional-scale-inverted",
+			      GINT_TO_POINTER (TRUE),
+			      test_presentation_fractional_scale);
+	g_test_add_data_func ("/libview/presentation/transition-end",
+			      GINT_TO_POINTER (FALSE),
+			      test_presentation_transition_end);
+	g_test_add_data_func ("/libview/presentation/transition-end-inverted",
+			      GINT_TO_POINTER (TRUE),
+			      test_presentation_transition_end);
 	g_test_add_func ("/libview/print-operation/properties", test_print_operation);
 #if GTKUNIXPRINT_ENABLED
 	g_test_add_data_func ("/libview/print-operation/export-range-past-end/ps",
