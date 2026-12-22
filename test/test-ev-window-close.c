@@ -117,6 +117,35 @@ test_window_close_destroys_help_overlay (void)
 	g_assert_null (content);
 }
 
+/* The menu shows whether the pages are in the dual layout */
+static void
+test_window_dual_page_state (void)
+{
+	EvWindow  *window;
+	GSettings *settings, *default_settings;
+	GVariant  *state;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	settings = g_settings_new ("org.gnome.Evince");
+	default_settings = g_settings_get_child (settings, "default");
+	g_settings_set_boolean (default_settings, "dual-page", TRUE);
+
+	window = ev_window_new ();
+	state = g_action_group_get_action_state (G_ACTION_GROUP (window), "dual-page");
+	g_assert_true (g_variant_get_boolean (state));
+	g_variant_unref (state);
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	g_settings_reset (default_settings, "dual-page");
+	g_object_unref (default_settings);
+	g_object_unref (settings);
+	run_main_loop (100);
+}
+
 /* Loading a document and rotating it reload the thumbnails, which
  * refreshes them from an idle source. It ran on the sidebar freed
  * before that */
@@ -1039,6 +1068,9 @@ main (int argc, char *argv[])
 	g_test_add_func ("/shell/window/print-settings-reverse",
 			 test_print_settings_reverse);
 #endif
+
+	g_test_add_func ("/shell/window/dual-page-state",
+			 test_window_dual_page_state);
 
 	g_test_add_func ("/shell/sidebar-thumbnails/destroy-with-pending-idle",
 			 test_thumbnails_destroy_with_pending_idle);
