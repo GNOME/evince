@@ -4165,18 +4165,24 @@ present_document (ViewFixture *fixture,
 	return presentation;
 }
 
-/* Waits until the presentation draws a page, and returns what it draws */
+/* Waits until the presentation draws a page of the given height, or of any
+ * height if it is 0, and returns what it draws */
 static GskRenderNode *
-wait_for_presentation (GtkWidget *presentation)
+wait_for_presentation (GtkWidget *presentation,
+		       gint       height)
 {
 	gint64         end = g_get_monotonic_time () + 5 * G_USEC_PER_SEC;
 	GskRenderNode *node = NULL;
 
 	do {
+		GdkTexture *texture;
+
 		process_events ();
 		g_clear_pointer (&node, gsk_render_node_unref);
 		node = snapshot_widget (presentation);
-		if (node != NULL && find_texture (node) != NULL)
+		texture = node != NULL ? find_texture (node) : NULL;
+		if (texture != NULL &&
+		    (height == 0 || gdk_texture_get_height (texture) == height))
 			break;
 		g_usleep (10000);
 	} while (g_get_monotonic_time () < end);
@@ -4212,7 +4218,7 @@ test_presentation_fractional_scale (gconstpointer data)
 		return;
 
 	presentation = present_document (&f, inverted);
-	node = wait_for_presentation (presentation);
+	node = wait_for_presentation (presentation, 0);
 	g_assert_nonnull (node);
 	assert_texture_at_device_pixels (presentation, node);
 	assert_inverted (node, inverted);
@@ -4269,7 +4275,7 @@ test_presentation_transition_end (gconstpointer data)
 
 	/* A transition of 1.5 seconds */
 	presentation = present_document (&f, inverted);
-	node = wait_for_presentation (presentation);
+	node = wait_for_presentation (presentation, 0);
 	g_assert_nonnull (node);
 	assert_inverted (node, inverted);
 	gsk_render_node_unref (node);
@@ -4283,6 +4289,53 @@ test_presentation_transition_end (gconstpointer data)
 
 	gsk_render_node_unref (node);
 	gtk_window_destroy (GTK_WINDOW (gtk_widget_get_root (presentation)));
+	view_fixture_clear (&f);
+	stop_counting_warnings (handler_id);
+}
+
+/* The presentation kept the texture rendered for its first size, e.g. that
+ * of the window before it is fullscreen, and scaled it */
+static void
+test_presentation_resize (void)
+{
+	ViewFixture    f;
+	GtkWidget     *presentation, *window;
+	GskRenderNode *node;
+	gint           height;
+	gint64         end;
+	guint          n_warnings = 0, handler_id;
+
+	if (!view_fixture_init (&f, "test-more.pdf"))
+		return;
+
+	handler_id = count_shader_warnings (&n_warnings);
+
+	presentation = present_document (&f, FALSE);
+	window = GTK_WIDGET (gtk_widget_get_root (presentation));
+	node = wait_for_presentation (presentation, 0);
+	g_assert_nonnull (node);
+	gsk_render_node_unref (node);
+
+	/* Until the transition of the page ends */
+	run_main_loop_for (2000);
+	n_warnings = 0;
+
+	height = gtk_widget_get_height (presentation);
+	gtk_window_set_default_size (GTK_WINDOW (window), 300, 401);
+	end = g_get_monotonic_time () + 5 * G_USEC_PER_SEC;
+	while (gtk_widget_get_height (presentation) == height && g_get_monotonic_time () < end)
+		run_main_loop_for (10);
+	g_assert_cmpint (gtk_widget_get_height (presentation), !=, height);
+
+	height = ceil (gtk_widget_get_height (presentation) *
+		       gdk_surface_get_scale (gtk_native_get_surface (GTK_NATIVE (window))));
+	node = wait_for_presentation (presentation, height);
+	assert_texture_at_device_pixels (presentation, node);
+	/* The transition does not start again */
+	g_assert_cmpuint (n_warnings, ==, 0);
+
+	gsk_render_node_unref (node);
+	gtk_window_destroy (GTK_WINDOW (window));
 	view_fixture_clear (&f);
 	stop_counting_warnings (handler_id);
 }
@@ -4369,6 +4422,7 @@ main (int argc, char *argv[])
 	g_test_add_data_func ("/libview/presentation/transition-end-inverted",
 			      GINT_TO_POINTER (TRUE),
 			      test_presentation_transition_end);
+	g_test_add_func ("/libview/presentation/resize", test_presentation_resize);
 	g_test_add_func ("/libview/print-operation/properties", test_print_operation);
 #if GTKUNIXPRINT_ENABLED
 	g_test_add_data_func ("/libview/print-operation/export-range-past-end/ps",
