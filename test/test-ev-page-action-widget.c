@@ -91,9 +91,6 @@ test_page_label_with_outline (void)
 	GtkWidget *action_widget;
 	gchar *label;
 
-	g_test_skip ("Needs the fix of #2123 (!780)");
-	return;
-
 	if (!ev_test_init_gtk ()) {
 		g_test_skip ("No display available");
 		return;
