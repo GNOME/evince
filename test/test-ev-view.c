@@ -1761,10 +1761,6 @@ test_print_export_range_past_end (gconstpointer data)
 	guint             timeout_id;
 	gchar            *output, *uri;
 
-	/* Without it, the PostScript export crashes */
-	g_test_skip ("Needs the fix of #95 (!773)");
-	return;
-
 	if (!ev_test_init_gtk ()) {
 		g_test_skip ("No display available");
 		return;
