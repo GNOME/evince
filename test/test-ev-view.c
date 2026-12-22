@@ -3081,9 +3081,6 @@ test_view_annotation_popup_visible (void)
 	GtkBorder border;
 	gdouble scale;
 
-	g_test_skip ("Needs the fix of #1731 (!772)");
-	return;
-
 	if (!ev_test_init_gtk ()) {
 		g_test_skip ("No display available");
 		return;
