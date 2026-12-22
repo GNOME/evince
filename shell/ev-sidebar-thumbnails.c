@@ -27,12 +27,11 @@
 #include "config.h"
 #endif
 
+#include <math.h>
 #include <string.h>
 
 #include <glib/gi18n.h>
 #include <gtk/gtk.h>
-
-#include <cairo-gobject.h>
 
 #include "ev-document-misc.h"
 #include "ev-job-scheduler.h"
@@ -40,8 +39,15 @@
 #include "ev-sidebar-page.h"
 #include "ev-sidebar-thumbnails-private.h"
 #include "ev-sidebar-thumbnails.h"
+#include "ev-thumbnail-image.h"
 #include "ev-utils.h"
 #include "ev-window.h"
+
+/* Space for the page labels, when the thumbnails are narrow */
+#define MIN_CELL_WIDTH 100
+
+/* For the thumbnails that are kept: about 600 pages, or 150 at scale 2 */
+#define THUMBNAILS_MEMORY_LIMIT (64 * 1024 * 1024)
 
 typedef struct _EvThumbsSize
 {
@@ -58,35 +64,29 @@ typedef struct _EvThumbsSizeCache {
 
 struct _EvSidebarThumbnailsPrivate {
 	GtkWidget *swindow;
-	GtkWidget *icon_view;
-	GtkAdjustment *hadjustment;
-	GtkAdjustment *vadjustment;
-	GtkListStore *list_store;
+	GtkWidget *grid_view;
+	GtkSingleSelection *selection;
+	GListStore *thumbnails;
 	GHashTable *loading_icons;
 	EvDocument *document;
 	EvDocumentModel *model;
 	EvThumbsSizeCache *size_cache;
-        gint width;
+	gint width;
+	gint cell_width;
+	gdouble scale;
 
-	gint n_pages, pages_done;
+	gint n_pages;
 
 	int rotation;
 	gboolean inverted_colors;
 	gboolean blank_first_dual_mode; /* flag for when we're using a blank first thumbnail
 					 * for dual mode with !odd_left preference. Issue #30 */
-	/* Visible pages */
-	gint start_page, end_page;
+	/* Rows near the visible ones: with a thumbnail, or a job to get it */
+	gint start_row, end_row;
 
-	guint refresh_idle_id;
-	guint check_reset_idle_id;
-};
-
-enum {
-	COLUMN_PAGE_STRING,
-	COLUMN_SURFACE,
-	COLUMN_THUMBNAIL_SET,
-	COLUMN_JOB,
-	NUM_COLUMNS
+	/* Of all the thumbnails, in bytes */
+	gsize memory;
+	gsize memory_limit;
 };
 
 enum {
@@ -95,19 +95,14 @@ enum {
 	PROP_DOCUMENT_MODEL,
 };
 
-static void         ev_sidebar_thumbnails_clear_model      (EvSidebarThumbnails     *sidebar);
+static void         clear_thumbnails                       (EvSidebarThumbnails     *sidebar_thumbnails);
 static gboolean     ev_sidebar_thumbnails_support_document (EvSidebarPage           *sidebar_page,
 							    EvDocument              *document);
 static void         ev_sidebar_thumbnails_set_model	   (EvSidebarPage   *sidebar_page,
 							    EvDocumentModel *model);
 static void         ev_sidebar_thumbnails_page_iface_init  (EvSidebarPageInterface  *iface);
-static void         ev_sidebar_thumbnails_set_current_page (EvSidebarThumbnails *sidebar,
-							    gint     page);
 static void         thumbnail_job_completed_callback       (EvJobThumbnailCairo     *job,
 							    EvSidebarThumbnails     *sidebar_thumbnails);
-static void         ev_sidebar_thumbnails_reload           (EvSidebarThumbnails     *sidebar_thumbnails);
-static void         adjustment_changed_cb                  (EvSidebarThumbnails     *sidebar_thumbnails);
-static void         schedule_adjustment_changed_cb         (EvSidebarThumbnails     *sidebar_thumbnails);
 static void         check_toggle_blank_first_dual_mode     (EvSidebarThumbnails     *sidebar_thumbnails);
 static void         check_toggle_blank_first_dual_mode_real (EvSidebarThumbnails    *sidebar_thumbnails,
 							     gboolean                resize_sidebar);
@@ -119,6 +114,79 @@ G_DEFINE_TYPE_EXTENDED (EvSidebarThumbnails,
                         G_ADD_PRIVATE (EvSidebarThumbnails)
                         G_IMPLEMENT_INTERFACE (EV_TYPE_SIDEBAR_PAGE,
 					       ev_sidebar_thumbnails_page_iface_init))
+
+/* The items of the grid */
+enum {
+	THUMBNAIL_PROP_0,
+	THUMBNAIL_PROP_PAINTABLE,
+	N_THUMBNAIL_PROPS
+};
+
+static GParamSpec *thumbnail_props[N_THUMBNAIL_PROPS];
+
+G_DEFINE_TYPE (EvSidebarThumbnail, ev_sidebar_thumbnail, G_TYPE_OBJECT)
+
+static void
+ev_sidebar_thumbnail_get_property (GObject    *object,
+				   guint       prop_id,
+				   GValue     *value,
+				   GParamSpec *pspec)
+{
+	EvSidebarThumbnail *thumbnail = EV_SIDEBAR_THUMBNAIL (object);
+
+	switch (prop_id) {
+	case THUMBNAIL_PROP_PAINTABLE:
+		g_value_set_object (value, thumbnail->texture != NULL ?
+				    thumbnail->texture : thumbnail->loading_icon);
+		break;
+	default:
+		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+	}
+}
+
+static void
+ev_sidebar_thumbnail_finalize (GObject *object)
+{
+	EvSidebarThumbnail *thumbnail = EV_SIDEBAR_THUMBNAIL (object);
+
+	g_clear_object (&thumbnail->loading_icon);
+	g_clear_object (&thumbnail->texture);
+	g_clear_object (&thumbnail->job);
+	g_free (thumbnail->label);
+
+	G_OBJECT_CLASS (ev_sidebar_thumbnail_parent_class)->finalize (object);
+}
+
+static void
+ev_sidebar_thumbnail_class_init (EvSidebarThumbnailClass *klass)
+{
+	GObjectClass *object_class = G_OBJECT_CLASS (klass);
+
+	object_class->get_property = ev_sidebar_thumbnail_get_property;
+	object_class->finalize = ev_sidebar_thumbnail_finalize;
+
+	thumbnail_props[THUMBNAIL_PROP_PAINTABLE] =
+		g_param_spec_object ("paintable", NULL, NULL,
+				     GDK_TYPE_PAINTABLE,
+				     G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
+	g_object_class_install_properties (object_class, N_THUMBNAIL_PROPS, thumbnail_props);
+}
+
+static void
+ev_sidebar_thumbnail_init (EvSidebarThumbnail *thumbnail)
+{
+	/* The blank cell has no page */
+	thumbnail->page = -1;
+}
+
+static void
+ev_sidebar_thumbnail_set_texture (EvSidebarThumbnail *thumbnail,
+				  GdkTexture         *texture)
+{
+	if (g_set_object (&thumbnail->texture, texture))
+		g_object_notify_by_pspec (G_OBJECT (thumbnail),
+					  thumbnail_props[THUMBNAIL_PROP_PAINTABLE]);
+}
 
 /* Thumbnails dimensions cache */
 #define EV_THUMBNAILS_SIZE_CACHE_KEY "ev-thumbnails-size-cache"
@@ -224,39 +292,58 @@ ev_thumbnails_size_cache_get (EvDocument *document)
 	return cache;
 }
 
-static gboolean
-ev_sidebar_thumbnails_page_is_in_visible_range (EvSidebarThumbnails *sidebar,
-                                                guint                page)
+/* The sidebar keeps the thumbnail alive */
+static EvSidebarThumbnail *
+get_thumbnail (EvSidebarThumbnails *sidebar_thumbnails,
+	       gint                 row)
 {
-        GtkTreePath *path;
-        GtkTreePath *start, *end;
-        gboolean     retval;
-        GList *selection;
+	g_autoptr (EvSidebarThumbnail) thumbnail =
+		g_list_model_get_item (G_LIST_MODEL (sidebar_thumbnails->priv->thumbnails), row);
 
-	if (!sidebar->priv->icon_view)
-		return FALSE;
+	return thumbnail;
+}
 
-        selection = gtk_icon_view_get_selected_items (GTK_ICON_VIEW (sidebar->priv->icon_view));
-        if (!selection)
-                return FALSE;
+static gint
+get_n_rows (EvSidebarThumbnails *sidebar_thumbnails)
+{
+	return g_list_model_get_n_items (G_LIST_MODEL (sidebar_thumbnails->priv->thumbnails));
+}
 
-        path = (GtkTreePath *)selection->data;
+/* GtkGridView does not tell what it shows, so look for the cells that are
+ * inside of it. The ones that it hides keep their old position */
+static gboolean
+get_visible_range (EvSidebarThumbnails *sidebar_thumbnails,
+		   gint                *start_row,
+		   gint                *end_row)
+{
+	GtkWidget *grid_view = sidebar_thumbnails->priv->grid_view;
+	gint       height = gtk_widget_get_height (grid_view);
+	GtkWidget *child;
 
-        /* We don't handle or expect multiple selection. */
-        g_assert (selection->next == NULL);
-        g_list_free (selection);
+	*start_row = G_MAXINT;
+	*end_row = -1;
 
-        if (!gtk_icon_view_get_visible_range (GTK_ICON_VIEW (sidebar->priv->icon_view), &start, &end)) {
-                gtk_tree_path_free (path);
-                return FALSE;
-        }
+	for (child = gtk_widget_get_first_child (grid_view);
+	     child != NULL;
+	     child = gtk_widget_get_next_sibling (child)) {
+		GtkWidget       *cell = gtk_widget_get_first_child (child);
+		graphene_rect_t  bounds;
+		gint             row;
 
-        retval = gtk_tree_path_compare (path, start) >= 0 && gtk_tree_path_compare (path, end) <= 0;
-        gtk_tree_path_free (path);
-        gtk_tree_path_free (start);
-        gtk_tree_path_free (end);
+		if (cell == NULL ||
+		    !gtk_widget_get_child_visible (child) ||
+		    !gtk_widget_compute_bounds (child, grid_view, &bounds) ||
+		    bounds.size.height <= 0 ||
+		    bounds.origin.y >= height ||
+		    bounds.origin.y + bounds.size.height <= 0)
+			continue;
 
-        return retval;
+		row = gtk_list_item_get_position (g_object_get_data (G_OBJECT (cell), "list-item"));
+		*start_row = MIN (*start_row, row);
+		*end_row = MAX (*end_row, row);
+	}
+
+	return *end_row >= 0;
 }
 
 static void
@@ -264,14 +351,11 @@ ev_sidebar_thumbnails_dispose (GObject *object)
 {
 	EvSidebarThumbnails *sidebar_thumbnails = EV_SIDEBAR_THUMBNAILS (object);
 
-	g_clear_handle_id (&sidebar_thumbnails->priv->refresh_idle_id, g_source_remove);
-	g_clear_handle_id (&sidebar_thumbnails->priv->check_reset_idle_id, g_source_remove);
-
 	if (sidebar_thumbnails->priv->model != NULL) {
 		g_signal_handlers_disconnect_by_data (sidebar_thumbnails->priv->model,
 						      sidebar_thumbnails);
 		g_clear_object (&sidebar_thumbnails->priv->model);
-		ev_sidebar_thumbnails_clear_model (sidebar_thumbnails);
+		clear_thumbnails (sidebar_thumbnails);
 	}
 
 	g_clear_pointer (&sidebar_thumbnails->priv->loading_icons,
@@ -290,7 +374,7 @@ ev_sidebar_thumbnails_get_property (GObject    *object,
 
 	switch (prop_id) {
 	case PROP_WIDGET:
-		g_value_set_object (value, sidebar->priv->icon_view);
+		g_value_set_object (value, sidebar->priv->grid_view);
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -319,27 +403,32 @@ ev_sidebar_thumbnails_set_property (GObject      *object,
 }
 
 static void
-ev_sidebar_thumbnails_map (GtkWidget *widget)
+ev_sidebar_thumbnails_set_current_page (EvSidebarThumbnails *sidebar,
+					gint                 page)
 {
-	EvSidebarThumbnails *sidebar;
+	EvSidebarThumbnailsPrivate *priv = sidebar->priv;
+	gint                        row = priv->blank_first_dual_mode ? page + 1 : page;
 
-	sidebar = EV_SIDEBAR_THUMBNAILS (widget);
+	if (row < 0 || row >= get_n_rows (sidebar))
+		return;
 
-	GTK_WIDGET_CLASS (ev_sidebar_thumbnails_parent_class)->map (widget);
-
-	schedule_adjustment_changed_cb (sidebar);
+	gtk_single_selection_set_selected (priv->selection, row);
+	gtk_grid_view_scroll_to (GTK_GRID_VIEW (priv->grid_view), row,
+				 GTK_LIST_SCROLL_NONE, NULL);
 }
 
 static void
 ev_sidebar_check_reset_current_page (EvSidebarThumbnails *sidebar)
 {
-	guint page;
+	gint page, row, start_row, end_row;
 
 	if (!sidebar->priv->model)
 		return;
 
 	page = ev_document_model_get_page (sidebar->priv->model);
-	if (!ev_sidebar_thumbnails_page_is_in_visible_range (sidebar, page))
+	row = sidebar->priv->blank_first_dual_mode ? page + 1 : page;
+	if (!get_visible_range (sidebar, &start_row, &end_row) ||
+	    row < start_row || row > end_row)
 		ev_sidebar_thumbnails_set_current_page (sidebar, page);
 }
 
@@ -349,34 +438,77 @@ ev_sidebar_thumbnails_new (void)
 	return GTK_WIDGET (g_object_new (EV_TYPE_SIDEBAR_THUMBNAILS, NULL));
 }
 
-static cairo_surface_t *
-ev_sidebar_thumbnails_get_loading_icon (EvSidebarThumbnails *sidebar_thumbnails,
-					gint                 width,
-					gint                 height)
+void
+ev_sidebar_thumbnails_set_memory_limit (EvSidebarThumbnails *sidebar_thumbnails,
+					gsize                limit)
+{
+	sidebar_thumbnails->priv->memory_limit = limit;
+}
+
+/* Adds the frame to a page, in device pixels */
+static GdkTexture *
+get_framed_texture (EvSidebarThumbnails *sidebar_thumbnails,
+		    cairo_surface_t     *page)
 {
 	EvSidebarThumbnailsPrivate *priv = sidebar_thumbnails->priv;
-        cairo_surface_t *icon;
-	gchar           *key;
+	cairo_surface_t            *surface;
+	GdkPixbuf                  *pixbuf;
+	GdkTexture                 *texture;
 
+	cairo_surface_set_device_scale (page, priv->scale, priv->scale);
+	surface = ev_document_misc_render_thumbnail_surface_with_frame (GTK_WIDGET (sidebar_thumbnails),
+									page, -1, -1);
+	if (priv->inverted_colors)
+		ev_document_misc_invert_surface (surface);
+
+	pixbuf = ev_sidebar_thumbnails_pixbuf_new_for_surface (surface);
+	texture = gdk_texture_new_for_pixbuf (pixbuf);
+	g_object_unref (pixbuf);
+	cairo_surface_destroy (surface);
+
+	return texture;
+}
+
+/* The size of the thumbnail of a page, in device pixels */
+static void
+get_size_for_page (EvSidebarThumbnails *sidebar_thumbnails,
+		   gint                 page,
+		   gint                *width,
+		   gint                *height)
+{
+	EvSidebarThumbnailsPrivate *priv = sidebar_thumbnails->priv;
+
+	ev_thumbnails_size_cache_get_size (priv->size_cache, page, priv->rotation,
+					   width, height);
+	*width = MAX (round (*width * priv->scale), 1);
+	*height = MAX (round (*height * priv->scale), 1);
+}
+
+static GdkTexture *
+ev_sidebar_thumbnails_get_loading_icon (EvSidebarThumbnails *sidebar_thumbnails,
+					gint                 page)
+{
+	EvSidebarThumbnailsPrivate *priv = sidebar_thumbnails->priv;
+	GdkTexture *icon;
+	gchar      *key;
+	gint        width, height;
+
+	get_size_for_page (sidebar_thumbnails, page, &width, &height);
 	key = g_strdup_printf ("%dx%d", width, height);
 	icon = g_hash_table_lookup (priv->loading_icons, key);
 	if (!icon) {
-		cairo_surface_t *page;
+		cairo_surface_t *surface;
 		cairo_t         *cr;
 
-		/* A blank page, with the same frame as the thumbnails: the
-		 * icon view draws both in logical pixels */
-		page = cairo_image_surface_create (CAIRO_FORMAT_RGB24, width, height);
-		cr = cairo_create (page);
+		/* A blank page, with the same frame as the thumbnails */
+		surface = cairo_image_surface_create (CAIRO_FORMAT_RGB24, width, height);
+		cr = cairo_create (surface);
 		cairo_set_source_rgb (cr, 1., 1., 1.);
 		cairo_paint (cr);
 		cairo_destroy (cr);
 
-		icon = ev_document_misc_render_thumbnail_surface_with_frame (GTK_WIDGET (sidebar_thumbnails),
-									     page, -1, -1);
-		if (ev_document_model_get_inverted_colors (priv->model))
-			ev_document_misc_invert_surface (icon);
-		cairo_surface_destroy (page);
+		icon = get_framed_texture (sidebar_thumbnails, surface);
+		cairo_surface_destroy (surface);
 		g_hash_table_insert (priv->loading_icons, key, icon);
 	} else {
 		g_free (key);
@@ -385,450 +517,372 @@ ev_sidebar_thumbnails_get_loading_icon (EvSidebarThumbnails *sidebar_thumbnails,
 	return icon;
 }
 
-static void
-cancel_running_jobs (EvSidebarThumbnails *sidebar_thumbnails,
-		     gint                 start_page,
-		     gint                 end_page)
+static gsize
+get_texture_memory (GdkTexture *texture)
 {
-	EvSidebarThumbnailsPrivate *priv = sidebar_thumbnails->priv;
-	GtkTreePath *path;
-	GtkTreeIter iter;
-	gboolean result;
+	if (texture == NULL)
+		return 0;
 
-	g_assert (start_page <= end_page);
-
-	path = gtk_tree_path_new_from_indices (start_page, -1);
-	for (result = gtk_tree_model_get_iter (GTK_TREE_MODEL (priv->list_store), &iter, path);
-	     result && start_page <= end_page;
-	     result = gtk_tree_model_iter_next (GTK_TREE_MODEL (priv->list_store), &iter), start_page ++) {
-		EvJobThumbnailCairo *job;
-		gboolean thumbnail_set;
-
-		gtk_tree_model_get (GTK_TREE_MODEL (priv->list_store),
-				    &iter,
-				    COLUMN_JOB, &job,
-				    COLUMN_THUMBNAIL_SET, &thumbnail_set,
-				    -1);
-
-		if (thumbnail_set) {
-			g_assert (job == NULL);
-			continue;
-		}
-
-		if (job) {
-			g_signal_handlers_disconnect_by_func (job, thumbnail_job_completed_callback, sidebar_thumbnails);
-			ev_job_cancel (EV_JOB (job));
-			g_object_unref (job);
-		}
-
-		gtk_list_store_set (priv->list_store, &iter,
-				    COLUMN_JOB, NULL,
-				    COLUMN_THUMBNAIL_SET, FALSE,
-				    -1);
-	}
-	gtk_tree_path_free (path);
+	return (gsize) gdk_texture_get_width (texture) * gdk_texture_get_height (texture) * 4;
 }
 
 static void
-get_size_for_page (EvSidebarThumbnails *sidebar_thumbnails,
-                   gint                 page,
-                   gint                *width_return,
-                   gint                *height_return)
+set_thumbnail_texture (EvSidebarThumbnails *sidebar_thumbnails,
+		       EvSidebarThumbnail  *thumbnail,
+		       GdkTexture          *texture)
 {
 	EvSidebarThumbnailsPrivate *priv = sidebar_thumbnails->priv;
-	gdouble page_width, page_height;
-	gint logical_width = 0;
-	gint logical_height = 0;
 
-	ev_document_get_page_size (priv->document, page, &page_width, &page_height);
-	ev_sidebar_thumbnails_get_target_size (page_width, page_height, priv->rotation,
-					       &logical_width, &logical_height);
+	priv->memory -= get_texture_memory (thumbnail->texture);
+	priv->memory += get_texture_memory (texture);
+	ev_sidebar_thumbnail_set_texture (thumbnail, texture);
+}
 
-	*width_return = logical_width;
-	*height_return = logical_height;
+/* Drops the thumbnails that are farthest from the visible ones, until the
+ * rest fit in the limit */
+static void
+drop_far_thumbnails (EvSidebarThumbnails *sidebar_thumbnails)
+{
+	EvSidebarThumbnailsPrivate *priv = sidebar_thumbnails->priv;
+	gint                        first = 0;
+	gint                        last = get_n_rows (sidebar_thumbnails) - 1;
+
+	while (priv->memory > priv->memory_limit &&
+	       (first < priv->start_row || last > priv->end_row)) {
+		gint row = priv->start_row - first > last - priv->end_row ? first++ : last--;
+
+		set_thumbnail_texture (sidebar_thumbnails,
+				       get_thumbnail (sidebar_thumbnails, row), NULL);
+	}
+}
+
+static void
+cancel_jobs (EvSidebarThumbnails *sidebar_thumbnails,
+	     gint                 start_row,
+	     gint                 end_row)
+{
+	for (gint row = start_row; row <= end_row; row++) {
+		EvSidebarThumbnail *thumbnail = get_thumbnail (sidebar_thumbnails, row);
+
+		if (thumbnail->job != NULL) {
+			g_signal_handlers_disconnect_by_func (thumbnail->job,
+							      thumbnail_job_completed_callback,
+							      sidebar_thumbnails);
+			ev_job_cancel (thumbnail->job);
+			g_clear_object (&thumbnail->job);
+		}
+	}
+}
+
+/* Drops all the thumbnails, and the jobs to get them */
+static void
+clear_thumbnails (EvSidebarThumbnails *sidebar_thumbnails)
+{
+	gint n_rows = get_n_rows (sidebar_thumbnails);
+
+	cancel_jobs (sidebar_thumbnails, 0, n_rows - 1);
+	for (gint row = 0; row < n_rows; row++)
+		set_thumbnail_texture (sidebar_thumbnails,
+				       get_thumbnail (sidebar_thumbnails, row), NULL);
 }
 
 static void
 add_range (EvSidebarThumbnails *sidebar_thumbnails,
-	   gint                 start_page,
-	   gint                 end_page)
+	   gint                 start_row,
+	   gint                 end_row)
 {
 	EvSidebarThumbnailsPrivate *priv = sidebar_thumbnails->priv;
-	GtkTreePath *path;
-	GtkTreeIter iter;
-	gboolean result;
-	gint page = start_page;
 
-	g_assert (start_page <= end_page);
+	for (gint row = start_row; row <= end_row; row++) {
+		EvSidebarThumbnail *thumbnail = get_thumbnail (sidebar_thumbnails, row);
+		gint                width, height;
 
-	if (priv->blank_first_dual_mode)
-		page--;
+		if (thumbnail->page < 0 || thumbnail->job != NULL || thumbnail->texture != NULL)
+			continue;
 
-	path = gtk_tree_path_new_from_indices (start_page, -1);
-	for (result = gtk_tree_model_get_iter (GTK_TREE_MODEL (priv->list_store), &iter, path);
-	     result && page <= end_page;
-	     result = gtk_tree_model_iter_next (GTK_TREE_MODEL (priv->list_store), &iter), page ++) {
-		EvJob *job;
-		gboolean thumbnail_set;
-
-		gtk_tree_model_get (GTK_TREE_MODEL (priv->list_store), &iter,
-				    COLUMN_JOB, &job,
-				    COLUMN_THUMBNAIL_SET, &thumbnail_set,
-				    -1);
-
-		if (job == NULL && !thumbnail_set) {
-			gint thumbnail_width = 0;
-			gint thumbnail_height = 0;
-			get_size_for_page (sidebar_thumbnails, page, &thumbnail_width, &thumbnail_height);
-
-			job = ev_job_thumbnail_cairo_new_with_target_size (priv->document,
-									   page, priv->rotation,
-									   thumbnail_width,
-									   thumbnail_height);
-			g_object_set_data_full (G_OBJECT (job), "tree_iter",
-						gtk_tree_iter_copy (&iter),
-						(GDestroyNotify) gtk_tree_iter_free);
-			g_signal_connect (job, "finished",
-					  G_CALLBACK (thumbnail_job_completed_callback),
-					  sidebar_thumbnails);
-			gtk_list_store_set (priv->list_store, &iter,
-					    COLUMN_JOB, job,
-					    -1);
-			ev_job_scheduler_push_job (EV_JOB (job), EV_JOB_PRIORITY_HIGH);
-
-			/* The queue and the list own a ref to the job now */
-			g_object_unref (job);
-		} else if (job) {
-			g_object_unref (job);
-		}
+		get_size_for_page (sidebar_thumbnails, thumbnail->page, &width, &height);
+		thumbnail->job = ev_job_thumbnail_cairo_new_with_target_size (priv->document,
+									      thumbnail->page,
+									      priv->rotation,
+									      width, height);
+		g_object_set_data (G_OBJECT (thumbnail->job), "thumbnail", thumbnail);
+		g_signal_connect (thumbnail->job, "finished",
+				  G_CALLBACK (thumbnail_job_completed_callback),
+				  sidebar_thumbnails);
+		ev_job_scheduler_push_job (thumbnail->job, EV_JOB_PRIORITY_HIGH);
 	}
-	gtk_tree_path_free (path);
 }
 
-/* This modifies start */
 static void
-update_visible_range (EvSidebarThumbnails *sidebar_thumbnails,
-		      gint                 start_page,
-		      gint                 end_page)
+update_visible_range (EvSidebarThumbnails *sidebar_thumbnails)
 {
 	EvSidebarThumbnailsPrivate *priv = sidebar_thumbnails->priv;
-	int old_start_page, old_end_page;
-	int n_pages_in_visible_range;
-	int last_model_row;
+	gint start_row, end_row, n_visible;
 
-	if (priv->n_pages <= 0)
-		return;
-
-	last_model_row = priv->n_pages - 1;
-	if (priv->blank_first_dual_mode)
-		last_model_row++;
-
-	start_page = CLAMP (start_page, 0, last_model_row);
-	end_page = CLAMP (end_page, 0, last_model_row);
-	if (start_page > end_page)
+	if (!get_visible_range (sidebar_thumbnails, &start_row, &end_row))
 		return;
 
 	/* Preload before and after current visible scrolling range, the same amount of
 	 * thumbs in it, to help prevent thumbnail creation happening in the user's sight.
 	 * https://bugzilla.gnome.org/show_bug.cgi?id=342110#c15 */
-	n_pages_in_visible_range = (end_page - start_page) + 1;
-	start_page = MAX (0, start_page - n_pages_in_visible_range);
-	end_page = MIN (last_model_row, end_page + n_pages_in_visible_range);
+	n_visible = end_row - start_row + 1;
+	start_row = MAX (0, start_row - n_visible);
+	end_row = MIN (get_n_rows (sidebar_thumbnails) - 1, end_row + n_visible);
 
-	old_start_page = priv->start_page;
-	old_end_page = priv->end_page;
-
-	if (start_page == old_start_page &&
-	    end_page == old_end_page)
+	if (start_row == priv->start_row && end_row == priv->end_row)
 		return;
 
-	/* Clear the areas we no longer display */
-	if (old_start_page >= 0 && old_start_page < start_page)
-		cancel_running_jobs (sidebar_thumbnails, old_start_page, MIN (start_page - 1, old_end_page));
-
-	if (old_end_page > 0 && old_end_page > end_page)
-		cancel_running_jobs (sidebar_thumbnails, MAX (end_page + 1, old_start_page), old_end_page);
-
-	add_range (sidebar_thumbnails, start_page, end_page);
-
-	priv->start_page = start_page;
-	priv->end_page = end_page;
-}
-
-static gboolean
-refresh_after_layout (GtkWidget     *widget,
-		      GdkFrameClock *frame_clock,
-		      gpointer       sidebar_thumbnails)
-{
-	/* The idle runs once this frame, with its layout, is done */
-	schedule_adjustment_changed_cb (sidebar_thumbnails);
-
-	return G_SOURCE_REMOVE;
-}
-
-static void
-adjustment_changed_cb (EvSidebarThumbnails *sidebar_thumbnails)
-{
-	EvSidebarThumbnailsPrivate *priv = sidebar_thumbnails->priv;
-	GtkTreePath *path = NULL;
-	GtkTreePath *path2 = NULL;
-	gdouble page_size;
-
-	if (!priv->document || priv->n_pages <= 0)
-		return;
-
-	/* Widget is not currently visible */
-	if (!gtk_widget_get_mapped (GTK_WIDGET (sidebar_thumbnails)))
-		return;
-
-	page_size = gtk_adjustment_get_page_size (priv->vadjustment);
-
-	if (page_size == 0)
-		return;
-
-	if (priv->icon_view) {
-		if (! gtk_widget_get_realized (priv->icon_view))
-			return;
-		if (! gtk_icon_view_get_visible_range (GTK_ICON_VIEW (priv->icon_view), &path, &path2)) {
-			gint page;
-
-			if (!priv->model)
-				return;
-
-			page = ev_document_model_get_page (priv->model);
-			update_visible_range (sidebar_thumbnails, page, page);
-
-			/* The new rows are not laid out yet */
-			gtk_widget_add_tick_callback (GTK_WIDGET (sidebar_thumbnails),
-						      refresh_after_layout,
-						      sidebar_thumbnails, NULL);
-			return;
-		}
-	} else {
-		return;
+	if (priv->start_row >= 0) {
+		cancel_jobs (sidebar_thumbnails, priv->start_row,
+			     MIN (start_row - 1, priv->end_row));
+		cancel_jobs (sidebar_thumbnails, MAX (end_row + 1, priv->start_row),
+			     priv->end_row);
 	}
 
-	if (path && path2) {
-		update_visible_range (sidebar_thumbnails,
-				      gtk_tree_path_get_indices (path)[0],
-				      gtk_tree_path_get_indices (path2)[0]);
-	}
+	add_range (sidebar_thumbnails, start_row, end_row);
 
-	gtk_tree_path_free (path);
-	gtk_tree_path_free (path2);
+	priv->start_row = start_row;
+	priv->end_row = end_row;
 }
 
 static void
 insert_blank_first (EvSidebarThumbnails *sidebar_thumbnails)
 {
-	gtk_list_store_insert_with_values (sidebar_thumbnails->priv->list_store, NULL, 0,
-					   COLUMN_SURFACE, NULL,
-					   COLUMN_THUMBNAIL_SET, TRUE,
-					   COLUMN_JOB, NULL,
-					   -1);
+	EvSidebarThumbnailsPrivate *priv = sidebar_thumbnails->priv;
+	g_autoptr (EvSidebarThumbnail) blank = g_object_new (EV_TYPE_SIDEBAR_THUMBNAIL, NULL);
+
+	g_list_store_insert (priv->thumbnails, 0, blank);
+	if (priv->start_row >= 0) {
+		priv->start_row++;
+		priv->end_row++;
+	}
 }
 
 static void
-ev_sidebar_thumbnails_fill_model (EvSidebarThumbnails *sidebar_thumbnails)
+remove_blank_first (EvSidebarThumbnails *sidebar_thumbnails)
 {
 	EvSidebarThumbnailsPrivate *priv = sidebar_thumbnails->priv;
-	GtkTreeIter iter;
-	int i;
-	gint prev_width = -1;
-	gint prev_height = -1;
 
+	g_list_store_remove (priv->thumbnails, 0);
+	if (priv->start_row >= 0) {
+		priv->start_row = MAX (priv->start_row - 1, 0);
+		priv->end_row--;
+	}
+}
+
+/* Starts again with the thumbnails of the document */
+static void
+ev_sidebar_thumbnails_reload (EvSidebarThumbnails *sidebar_thumbnails)
+{
+	EvSidebarThumbnailsPrivate *priv = sidebar_thumbnails->priv;
+	GPtrArray *thumbnails;
+	gint       max_width = 0;
+
+	if (priv->document == NULL)
+		return;
+
+	clear_thumbnails (sidebar_thumbnails);
+	g_hash_table_remove_all (priv->loading_icons);
+	priv->start_row = -1;
+	priv->end_row = -1;
+
+	thumbnails = g_ptr_array_new_full (priv->n_pages + 1, g_object_unref);
 	if (priv->blank_first_dual_mode)
-		insert_blank_first (sidebar_thumbnails);
+		g_ptr_array_add (thumbnails, g_object_new (EV_TYPE_SIDEBAR_THUMBNAIL, NULL));
 
-	for (i = 0; i < sidebar_thumbnails->priv->n_pages; i++) {
-		gchar     *page_label;
-		gchar     *page_string;
-		cairo_surface_t *loading_icon = NULL;
-		GdkPixbuf *pixbuf;
-		gint       width, height;
+	for (gint i = 0; i < priv->n_pages; i++) {
+		EvSidebarThumbnail *thumbnail = g_object_new (EV_TYPE_SIDEBAR_THUMBNAIL, NULL);
+		GdkTexture         *loading_icon = ev_sidebar_thumbnails_get_loading_icon (sidebar_thumbnails, i);
 
-		page_label = ev_document_get_page_label (priv->document, i);
-		page_string = g_markup_printf_escaped ("<i>%s</i>", page_label);
-		ev_thumbnails_size_cache_get_size (sidebar_thumbnails->priv->size_cache, i,
-						  sidebar_thumbnails->priv->rotation,
-						  &width, &height);
-		if (!loading_icon || width != prev_width || height != prev_height) {
-			loading_icon =
-				ev_sidebar_thumbnails_get_loading_icon (sidebar_thumbnails,
-									width, height);
-		}
-
-		prev_width = width;
-		prev_height = height;
-
-		pixbuf = ev_sidebar_thumbnails_pixbuf_new_for_surface (loading_icon);
-
-		gtk_list_store_append (priv->list_store, &iter);
-		gtk_list_store_set (priv->list_store, &iter,
-				    COLUMN_PAGE_STRING, page_string,
-				    COLUMN_SURFACE, pixbuf,
-				    COLUMN_THUMBNAIL_SET, FALSE,
-				    -1);
-		g_object_unref (pixbuf);
-		g_free (page_label);
-		g_free (page_string);
-	}
-}
-
-static void
-ev_sidebar_icon_selection_changed (GtkIconView         *icon_view,
-				   EvSidebarThumbnails *ev_sidebar_thumbnails)
-{
-	EvSidebarThumbnailsPrivate *priv = ev_sidebar_thumbnails->priv;
-	GtkTreePath *path;
-	GList *selected;
-	int page;
-
-	selected = gtk_icon_view_get_selected_items (icon_view);
-	if (selected == NULL)
-		return;
-
-	/* We don't handle or expect multiple selection. */
-	g_assert (selected->next == NULL);
-
-	path = selected->data;
-	page = gtk_tree_path_get_indices (path)[0];
-
-	if (priv->blank_first_dual_mode) {
-		if (page == 0) {
-			gtk_icon_view_unselect_path (icon_view, path);
-			gtk_tree_path_free (path);
-			g_list_free (selected);
-			return;
-		}
-		page--;
-
+		thumbnail->page = i;
+		thumbnail->label = ev_document_get_page_label (priv->document, i);
+		thumbnail->loading_icon = g_object_ref (loading_icon);
+		max_width = MAX (max_width, gdk_texture_get_width (loading_icon));
+		g_ptr_array_add (thumbnails, thumbnail);
 	}
 
-	gtk_tree_path_free (path);
-	g_list_free (selected);
+	/* The same for all the cells, or the number of columns would depend
+	 * on the ones in sight */
+	priv->cell_width = MAX (ceil (max_width / priv->scale), MIN_CELL_WIDTH);
 
-	ev_document_model_set_page (priv->model, page);
+	g_list_store_splice (priv->thumbnails, 0, get_n_rows (sidebar_thumbnails),
+			     thumbnails->pdata, thumbnails->len);
+	g_ptr_array_unref (thumbnails);
+
+	ev_sidebar_thumbnails_set_current_page (sidebar_thumbnails,
+						ev_document_model_get_page (priv->model));
 }
 
 static void
-ev_sidebar_thumbnails_device_scale_factor_changed_cb (EvSidebarThumbnails *sidebar_thumbnails,
-                                                      GParamSpec          *pspec)
-
-{
-        ev_sidebar_thumbnails_reload (sidebar_thumbnails);
-}
-
-static void
-ev_sidebar_thumbnails_row_changed (GtkTreeModel *model,
-                                   GtkTreePath  *path,
-                                   GtkTreeIter  *iter,
-                                   gpointer      data)
-{
-	guint signal_id;
-
-	signal_id = GPOINTER_TO_UINT (data);
-
-	/* PREVENT GtkIconView "row-changed" handler to be reached, as it will
-	 * perform a full invalidate and relayout of all items, See bug:
-	 * https://bugzilla.gnome.org/show_bug.cgi?id=691448#c9 */
-	g_signal_stop_emission (model, signal_id, 0);
-}
-
-static void
-check_reset_current_page (EvSidebarThumbnails *sidebar_thumbnails)
-{
-	sidebar_thumbnails->priv->check_reset_idle_id = 0;
-	check_toggle_blank_first_dual_mode_real (sidebar_thumbnails, FALSE);
-	schedule_adjustment_changed_cb (sidebar_thumbnails);
-}
-
-static void
-schedule_check_reset_current_page (EvSidebarThumbnails *sidebar_thumbnails)
+ev_sidebar_thumbnails_selection_changed (EvSidebarThumbnails *sidebar_thumbnails)
 {
 	EvSidebarThumbnailsPrivate *priv = sidebar_thumbnails->priv;
+	EvSidebarThumbnail         *thumbnail = gtk_single_selection_get_selected_item (priv->selection);
 
-	if (priv->check_reset_idle_id == 0)
-		priv->check_reset_idle_id =
-			g_idle_add_once ((GSourceOnceFunc)check_reset_current_page, sidebar_thumbnails);
-}
-
-static void
-ev_sidebar_thumbnails_width_changed_cb (EvSidebarThumbnails *sidebar_thumbnails)
-{
-	EvSidebarThumbnailsPrivate *priv = sidebar_thumbnails->priv;
-	gint                        width = gtk_adjustment_get_page_size (priv->hadjustment);
-
-	if (width == priv->width)
+	if (thumbnail == NULL)
 		return;
 
-	priv->width = width;
+	if (thumbnail->page < 0) {
+		gtk_single_selection_set_selected (priv->selection, GTK_INVALID_LIST_POSITION);
+		return;
+	}
 
-	/* Might have a new number of columns, reset current page once the
-	 * icon view is laid out */
-	schedule_check_reset_current_page (sidebar_thumbnails);
+	ev_document_model_set_page (priv->model, thumbnail->page);
+}
+
+static void
+setup_cell (EvSidebarThumbnails *sidebar_thumbnails,
+	    GtkListItem         *list_item)
+{
+	GtkWidget *cell = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
+	GtkWidget *image = g_object_new (EV_TYPE_THUMBNAIL_IMAGE,
+					 "halign", GTK_ALIGN_CENTER,
+					 "valign", GTK_ALIGN_END,
+					 "vexpand", TRUE,
+					 NULL);
+	GtkWidget *label = g_object_new (GTK_TYPE_LABEL,
+					 "justify", GTK_JUSTIFY_CENTER,
+					 "max-width-chars", 1,
+					 "wrap", TRUE,
+					 "wrap-mode", PANGO_WRAP_CHAR,
+					 NULL);
+
+	gtk_box_append (GTK_BOX (cell), image);
+	gtk_box_append (GTK_BOX (cell), label);
+	g_object_set_data (G_OBJECT (cell), "list-item", list_item);
+	gtk_list_item_set_child (list_item, cell);
+}
+
+static void
+bind_cell (EvSidebarThumbnails *sidebar_thumbnails,
+	   GtkListItem         *list_item)
+{
+	EvSidebarThumbnailsPrivate *priv = sidebar_thumbnails->priv;
+	EvSidebarThumbnail *thumbnail = gtk_list_item_get_item (list_item);
+	GtkWidget *cell = gtk_list_item_get_child (list_item);
+	GtkWidget *image = gtk_widget_get_first_child (cell);
+	GtkWidget *label = gtk_widget_get_last_child (cell);
+	gboolean   has_page = thumbnail->page >= 0;
+
+	gtk_widget_set_size_request (cell, priv->cell_width, -1);
+	if (has_page) {
+		g_autofree gchar *markup = g_markup_printf_escaped ("<i>%s</i>", thumbnail->label);
+
+		gtk_widget_set_size_request (image,
+					     ceil (gdk_texture_get_width (thumbnail->loading_icon) / priv->scale),
+					     ceil (gdk_texture_get_height (thumbnail->loading_icon) / priv->scale));
+		gtk_label_set_markup (GTK_LABEL (label), markup);
+	} else {
+		gtk_widget_set_size_request (image, -1, -1);
+		gtk_label_set_text (GTK_LABEL (label), NULL);
+	}
+
+	gtk_list_item_set_selectable (list_item, has_page);
+	gtk_list_item_set_focusable (list_item, has_page);
+	gtk_list_item_set_accessible_label (list_item, has_page ? thumbnail->label : "");
+
+	g_object_set_data (G_OBJECT (cell), "binding",
+			   g_object_bind_property (thumbnail, "paintable",
+						   image, "paintable",
+						   G_BINDING_SYNC_CREATE));
+}
+
+static void
+unbind_cell (EvSidebarThumbnails *sidebar_thumbnails,
+	     GtkListItem         *list_item)
+{
+	GtkWidget *cell = gtk_list_item_get_child (list_item);
+
+	g_binding_unbind (g_object_steal_data (G_OBJECT (cell), "binding"));
+}
+
+/* The grid is laid out: find what it shows */
+static void
+ev_sidebar_thumbnails_after_paint_cb (EvSidebarThumbnails *sidebar_thumbnails)
+{
+	EvSidebarThumbnailsPrivate *priv = sidebar_thumbnails->priv;
+	gint                        width = gtk_widget_get_width (priv->swindow);
+
+	if (width != priv->width) {
+		priv->width = width;
+
+		/* Might have a new number of columns, reset current page */
+		check_toggle_blank_first_dual_mode_real (sidebar_thumbnails, FALSE);
+	}
+
+	update_visible_range (sidebar_thumbnails);
+}
+
+static void
+ev_sidebar_thumbnails_map (GtkWidget *widget)
+{
+	GTK_WIDGET_CLASS (ev_sidebar_thumbnails_parent_class)->map (widget);
+
+	g_signal_connect_object (gtk_widget_get_frame_clock (widget), "after-paint",
+				 G_CALLBACK (ev_sidebar_thumbnails_after_paint_cb),
+				 widget, G_CONNECT_SWAPPED);
+}
+
+static void
+ev_sidebar_thumbnails_unmap (GtkWidget *widget)
+{
+	g_signal_handlers_disconnect_by_func (gtk_widget_get_frame_clock (widget),
+					      ev_sidebar_thumbnails_after_paint_cb,
+					      widget);
+
+	GTK_WIDGET_CLASS (ev_sidebar_thumbnails_parent_class)->unmap (widget);
+}
+
+static void
+ev_sidebar_thumbnails_update_scale (EvSidebarThumbnails *sidebar_thumbnails)
+{
+	gdouble scale = ev_widget_get_surface_scale (GTK_WIDGET (sidebar_thumbnails));
+
+	if (scale == sidebar_thumbnails->priv->scale)
+		return;
+
+	sidebar_thumbnails->priv->scale = scale;
+	ev_sidebar_thumbnails_reload (sidebar_thumbnails);
+}
+
+static void
+ev_sidebar_thumbnails_realize (GtkWidget *widget)
+{
+	GTK_WIDGET_CLASS (ev_sidebar_thumbnails_parent_class)->realize (widget);
+
+	/* The scale of the window was not known until now */
+	ev_sidebar_thumbnails_update_scale (EV_SIDEBAR_THUMBNAILS (widget));
+
+	g_signal_connect_object (gtk_native_get_surface (gtk_widget_get_native (widget)),
+				 "notify::scale",
+				 G_CALLBACK (ev_sidebar_thumbnails_update_scale),
+				 widget, G_CONNECT_SWAPPED);
+}
+
+static void
+ev_sidebar_thumbnails_unrealize (GtkWidget *widget)
+{
+	g_signal_handlers_disconnect_by_func (gtk_native_get_surface (gtk_widget_get_native (widget)),
+					      ev_sidebar_thumbnails_update_scale,
+					      widget);
+
+	GTK_WIDGET_CLASS (ev_sidebar_thumbnails_parent_class)->unrealize (widget);
 }
 
 static void
 ev_sidebar_thumbnails_init (EvSidebarThumbnails *ev_sidebar_thumbnails)
 {
 	EvSidebarThumbnailsPrivate *priv;
-	guint signal_id;
 
 	priv = ev_sidebar_thumbnails->priv = ev_sidebar_thumbnails_get_instance_private (ev_sidebar_thumbnails);
-	priv->blank_first_dual_mode = FALSE;
+	priv->scale = 1;
+	priv->start_row = -1;
+	priv->end_row = -1;
+	priv->memory_limit = THUMBNAILS_MEMORY_LIMIT;
+	priv->loading_icons = g_hash_table_new_full (g_str_hash, g_str_equal,
+						     g_free, g_object_unref);
 
 	gtk_widget_init_template (GTK_WIDGET (ev_sidebar_thumbnails));
-
-	signal_id = g_signal_lookup ("row-changed", GTK_TYPE_TREE_MODEL);
-	g_signal_connect (GTK_TREE_MODEL (priv->list_store), "row-changed",
-			  G_CALLBACK (ev_sidebar_thumbnails_row_changed),
-			  GUINT_TO_POINTER (signal_id));
-
-	/* The width of the sidebar: a GtkBox has a layout manager, so its
-	 * size_allocate is not called */
-	priv->hadjustment = gtk_scrolled_window_get_hadjustment (GTK_SCROLLED_WINDOW (priv->swindow));
-	g_signal_connect_swapped (priv->hadjustment, "notify::page-size",
-				  G_CALLBACK (ev_sidebar_thumbnails_width_changed_cb),
-				  ev_sidebar_thumbnails);
-
-	priv->vadjustment = gtk_scrolled_window_get_vadjustment (GTK_SCROLLED_WINDOW (priv->swindow));
-	g_signal_connect_data (priv->vadjustment, "value-changed",
-			       G_CALLBACK (adjustment_changed_cb),
-			       ev_sidebar_thumbnails, NULL,
-			       G_CONNECT_SWAPPED | G_CONNECT_AFTER);
-
-	g_signal_connect (ev_sidebar_thumbnails, "notify::scale-factor",
-			  G_CALLBACK (ev_sidebar_thumbnails_device_scale_factor_changed_cb), NULL);
-}
-
-static void
-ev_sidebar_thumbnails_set_current_page (EvSidebarThumbnails *sidebar,
-					gint                 page)
-{
-	GtkTreePath *path;
-
-	if (sidebar->priv->blank_first_dual_mode)
-		page++;
-
-	path = gtk_tree_path_new_from_indices (page, -1);
-
-	if (sidebar->priv->icon_view) {
-
-		g_signal_handlers_block_by_func
-			(sidebar->priv->icon_view,
-			 G_CALLBACK (ev_sidebar_icon_selection_changed), sidebar);
-
-		gtk_icon_view_select_path (GTK_ICON_VIEW (sidebar->priv->icon_view), path);
-
-		g_signal_handlers_unblock_by_func
-			(sidebar->priv->icon_view,
-			 G_CALLBACK (ev_sidebar_icon_selection_changed), sidebar);
-
-		gtk_icon_view_scroll_to_path (GTK_ICON_VIEW (sidebar->priv->icon_view), path, FALSE, 0.0, 0.0);
-	}
-
-	gtk_tree_path_free (path);
 }
 
 static void
@@ -837,48 +891,6 @@ page_changed_cb (EvSidebarThumbnails *sidebar,
 		 gint                 new_page)
 {
 	ev_sidebar_thumbnails_set_current_page (sidebar, new_page);
-}
-
-static void
-refresh (EvSidebarThumbnails *sidebar_thumbnails)
-{
-	sidebar_thumbnails->priv->refresh_idle_id = 0;
-	adjustment_changed_cb (sidebar_thumbnails);
-}
-
-static void
-schedule_adjustment_changed_cb (EvSidebarThumbnails *sidebar_thumbnails)
-{
-	if (sidebar_thumbnails->priv->refresh_idle_id != 0)
-		return;
-
-	sidebar_thumbnails->priv->refresh_idle_id =
-		g_idle_add_once ((GSourceOnceFunc)refresh, sidebar_thumbnails);
-}
-
-static void
-ev_sidebar_thumbnails_reload (EvSidebarThumbnails *sidebar_thumbnails)
-{
-	EvDocumentModel *model;
-
-	if (sidebar_thumbnails->priv->loading_icons)
-		g_hash_table_remove_all (sidebar_thumbnails->priv->loading_icons);
-
-	if (sidebar_thumbnails->priv->document == NULL ||
-	    sidebar_thumbnails->priv->n_pages <= 0)
-		return;
-
-	model = sidebar_thumbnails->priv->model;
-
-	ev_sidebar_thumbnails_clear_model (sidebar_thumbnails);
-	ev_sidebar_thumbnails_fill_model (sidebar_thumbnails);
-
-	/* Trigger a redraw */
-	sidebar_thumbnails->priv->start_page = -1;
-	sidebar_thumbnails->priv->end_page = -1;
-	ev_sidebar_thumbnails_set_current_page (sidebar_thumbnails,
-						ev_document_model_get_page (model));
-	schedule_adjustment_changed_cb (sidebar_thumbnails);
 }
 
 static void
@@ -907,35 +919,18 @@ static void
 thumbnail_job_completed_callback (EvJobThumbnailCairo *job,
 				  EvSidebarThumbnails *sidebar_thumbnails)
 {
-        GtkWidget                  *widget = GTK_WIDGET (sidebar_thumbnails);
-	EvSidebarThumbnailsPrivate *priv = sidebar_thumbnails->priv;
-	GtkTreeIter                *iter;
-	cairo_surface_t            *surface;
-	GdkPixbuf                  *pixbuf;
+	EvSidebarThumbnail *thumbnail = g_object_get_data (G_OBJECT (job), "thumbnail");
+	GdkTexture         *texture;
 
+	/* It keeps the job, not to try again while the page is near */
 	if (ev_job_is_failed (EV_JOB (job)))
 		return;
 
-	surface = ev_document_misc_render_thumbnail_surface_with_frame (widget,
-									job->thumbnail_surface,
-									-1, -1);
-
-	iter = (GtkTreeIter *) g_object_get_data (G_OBJECT (job), "tree_iter");
-	if (priv->inverted_colors)
-		ev_document_misc_invert_surface (surface);
-
-	pixbuf = ev_sidebar_thumbnails_pixbuf_new_for_surface (surface);
-
-	gtk_list_store_set (priv->list_store,
-			    iter,
-			    COLUMN_SURFACE, pixbuf,
-			    COLUMN_THUMBNAIL_SET, TRUE,
-			    COLUMN_JOB, NULL,
-			    -1);
-	g_object_unref (pixbuf);
-	cairo_surface_destroy (surface);
-
-	gtk_widget_queue_draw (priv->icon_view);
+	texture = get_framed_texture (sidebar_thumbnails, job->thumbnail_surface);
+	set_thumbnail_texture (sidebar_thumbnails, thumbnail, texture);
+	g_object_unref (texture);
+	g_clear_object (&thumbnail->job);
+	drop_far_thumbnails (sidebar_thumbnails);
 }
 
 static void
@@ -957,26 +952,10 @@ ev_sidebar_thumbnails_document_changed_cb (EvDocumentModel     *model,
 	priv->n_pages = ev_document_get_n_pages (document);
 	priv->rotation = ev_document_model_get_rotation (model);
 	priv->inverted_colors = ev_document_model_get_inverted_colors (model);
-	if (priv->loading_icons) {
-                g_hash_table_remove_all (priv->loading_icons);
-	} else {
-                priv->loading_icons = g_hash_table_new_full (g_str_hash,
-                                                             g_str_equal,
-                                                             (GDestroyNotify)g_free,
-                                                             (GDestroyNotify)cairo_surface_destroy);
-	}
-
-	ev_sidebar_thumbnails_clear_model (sidebar_thumbnails);
-	ev_sidebar_thumbnails_fill_model (sidebar_thumbnails);
+	ev_sidebar_thumbnails_reload (sidebar_thumbnails);
 
 	/* Only the first document makes the sidebar match the page layout */
 	check_toggle_blank_first_dual_mode_real (sidebar_thumbnails, is_first_document);
-
-	sidebar_thumbnails->priv->start_page = -1;
-	sidebar_thumbnails->priv->end_page = -1;
-	ev_sidebar_thumbnails_set_current_page (sidebar_thumbnails,
-						ev_document_model_get_page (model));
-	schedule_adjustment_changed_cb (sidebar_thumbnails);
 }
 
 static void
@@ -1011,34 +990,6 @@ ev_sidebar_thumbnails_set_model (EvSidebarPage   *sidebar_page,
 }
 
 static gboolean
-ev_sidebar_thumbnails_clear_job (GtkTreeModel *model,
-			         GtkTreePath *path,
-			         GtkTreeIter *iter,
-				 gpointer data)
-{
-	EvJob *job;
-
-	gtk_tree_model_get (model, iter, COLUMN_JOB, &job, -1);
-
-	if (job != NULL) {
-		ev_job_cancel (job);
-		g_signal_handlers_disconnect_by_func (job, thumbnail_job_completed_callback, data);
-		g_object_unref (job);
-	}
-
-	return FALSE;
-}
-
-static void
-ev_sidebar_thumbnails_clear_model (EvSidebarThumbnails *sidebar_thumbnails)
-{
-	EvSidebarThumbnailsPrivate *priv = sidebar_thumbnails->priv;
-
-	gtk_tree_model_foreach (GTK_TREE_MODEL (priv->list_store), ev_sidebar_thumbnails_clear_job, sidebar_thumbnails);
-	gtk_list_store_clear (priv->list_store);
-}
-
-static gboolean
 ev_sidebar_thumbnails_support_document (EvSidebarPage   *sidebar_page,
 				        EvDocument *document)
 {
@@ -1050,55 +1001,6 @@ ev_sidebar_thumbnails_page_iface_init (EvSidebarPageInterface *iface)
 {
 	iface->support_document = ev_sidebar_thumbnails_support_document;
 	iface->set_model = ev_sidebar_thumbnails_set_model;
-}
-
-static gboolean
-iter_is_blank_thumbnail (GtkTreeModel *tree_model,
-			 GtkTreeIter  *iter)
-{
-	GdkPixbuf *pixbuf = NULL;
-	EvJob *job = NULL;
-	gboolean thumbnail_set = FALSE;
-	gboolean is_blank_thumbnail;
-
-	gtk_tree_model_get (tree_model, iter,
-			    COLUMN_SURFACE, &pixbuf,
-			    COLUMN_THUMBNAIL_SET, &thumbnail_set,
-			    COLUMN_JOB, &job, -1);
-
-	/* The blank thumbnail item can be distinguished among all
-	 * other items in the GtkIconView as it's the only one which
-	 * has the COLUMN_SURFACE as NULL while COLUMN_THUMBNAIL_SET
-	 * is set to TRUE. */
-	is_blank_thumbnail = pixbuf == NULL && job == NULL && thumbnail_set;
-	g_clear_object (&pixbuf);
-	g_clear_object (&job);
-
-	return is_blank_thumbnail;
-}
-
-/* Returns the total horizontal(left+right) width of thumbnail frames.
- * As it was added in ev_document_misc_render_thumbnail_frame() */
-static gint
-ev_sidebar_thumbnails_frame_horizontal_width (EvSidebarThumbnails *sidebar)
-{
-        GtkWidget *widget;
-        GtkStyleContext *context;
-        GtkBorder border = {0, };
-        gint offset;
-
-        widget = GTK_WIDGET (sidebar);
-        context = gtk_widget_get_style_context (widget);
-
-        gtk_style_context_save (context);
-
-        gtk_style_context_add_class (context, "page-thumbnail");
-        gtk_style_context_get_border (context, &border);
-        offset = border.left + border.right;
-
-        gtk_style_context_restore (context);
-
-        return offset;
 }
 
 static EvWindow *
@@ -1127,44 +1029,28 @@ ev_sidebar_thumbnails_get_column_widths (EvSidebarThumbnails *sidebar,
 					 gint *two_columns_width,
 					 gint *three_columns_width)
 {
-	EvSidebarThumbnailsPrivate *priv;
-	GtkIconView *icon_view;
-	gint margin, column_spacing, item_padding, thumbnail_width;
-	static gint frame_horizontal_width;
+	EvSidebarThumbnailsPrivate *priv = sidebar->priv;
+	GtkWidget *child = gtk_widget_get_first_child (priv->grid_view);
+	gint       column_width, width;
 
-	priv = sidebar->priv;
-	icon_view = GTK_ICON_VIEW (priv->icon_view);
+	/* The grid cannot be narrower than one column */
+	gtk_widget_measure (priv->grid_view, GTK_ORIENTATION_HORIZONTAL, -1,
+			    &width, NULL, NULL, NULL);
+	gtk_widget_measure (child, GTK_ORIENTATION_HORIZONTAL, -1,
+			    &column_width, NULL, NULL, NULL);
 
-	ev_thumbnails_size_cache_get_size (priv->size_cache, 0,
-					   priv->rotation,
-					   &thumbnail_width, NULL);
-
-	margin = gtk_icon_view_get_margin (icon_view);
-	column_spacing = gtk_icon_view_get_column_spacing (icon_view);
-	item_padding = gtk_icon_view_get_item_padding (icon_view);
-	frame_horizontal_width = ev_sidebar_thumbnails_frame_horizontal_width (sidebar);
-
-	if (one_column_width) {
-		*one_column_width = 2 * margin +
-				    2 * item_padding +
-				    1 * frame_horizontal_width +
-				    1 * thumbnail_width +
-				    column_spacing;
+	/* The grid does not fill its cells until it is in a window */
+	if (gtk_widget_get_first_child (child) == NULL) {
+		width += priv->cell_width;
+		column_width += priv->cell_width;
 	}
-	if (two_columns_width) {
-		*two_columns_width = 2 * margin +
-				     4 * item_padding +
-				     2 * frame_horizontal_width +
-				     2 * thumbnail_width +
-				     column_spacing;
-	}
-	if (three_columns_width) {
-		*three_columns_width = 2 * margin +
-				       6 * item_padding +
-				       3 * frame_horizontal_width +
-				       3 * thumbnail_width +
-				       2 * column_spacing;
-	}
+
+	if (one_column_width)
+		*one_column_width = width;
+	if (two_columns_width)
+		*two_columns_width = width + column_width;
+	if (three_columns_width)
+		*three_columns_width = width + 2 * column_width;
 }
 
 static void
@@ -1205,7 +1091,7 @@ ev_sidebar_thumbnails_set_sidebar_width (EvSidebarThumbnails *sidebar,
 		priv = sidebar->priv;
 		priv->width = sidebar_width;
 		ev_window_set_divider_position (ev_window, sidebar_width);
-		schedule_check_reset_current_page (sidebar);
+		ev_sidebar_check_reset_current_page (sidebar);
 	}
 }
 
@@ -1278,9 +1164,7 @@ check_toggle_blank_first_dual_mode_real (EvSidebarThumbnails *sidebar_thumbnails
 					 gboolean resize_sidebar)
 {
 	EvSidebarThumbnailsPrivate *priv;
-	GtkTreeModel *tree_model;
 	EvSidebar *sidebar;
-	GtkTreeIter first;
 	gboolean should_be_enabled, is_two_columns, is_one_column, odd_pages_left, dual_mode;
 
 	priv = sidebar_thumbnails->priv;
@@ -1299,16 +1183,8 @@ check_toggle_blank_first_dual_mode_real (EvSidebarThumbnails *sidebar_thumbnails
 
 	if (should_be_enabled && !priv->blank_first_dual_mode) {
 		/* Do enable it */
-		tree_model = GTK_TREE_MODEL (priv->list_store);
-
-		if (!gtk_tree_model_get_iter_first (tree_model, &first))
-			return;
-
 		if (is_two_columns || is_one_column) {
 			priv->blank_first_dual_mode = TRUE;
-			if (iter_is_blank_thumbnail (tree_model, &first))
-				return; /* extra check */
-
 			insert_blank_first (sidebar_thumbnails);
 		}
 		if (resize_sidebar && is_one_column) {
@@ -1320,16 +1196,8 @@ check_toggle_blank_first_dual_mode_real (EvSidebarThumbnails *sidebar_thumbnails
 		}
 	} else if (!should_be_enabled && priv->blank_first_dual_mode) {
 		/* Do disable it */
-		tree_model = GTK_TREE_MODEL (priv->list_store);
-
-		if (!gtk_tree_model_get_iter_first (tree_model, &first))
-			return;
-
 		priv->blank_first_dual_mode = FALSE;
-		if (!iter_is_blank_thumbnail (tree_model, &first))
-			return; /* extra check */
-
-		gtk_list_store_remove (priv->list_store, &first);
+		remove_blank_first (sidebar_thumbnails);
 
 		if (resize_sidebar && is_two_columns) {
 			sidebar = ev_sidebar_thumbnails_get_ev_sidebar (sidebar_thumbnails);
@@ -1381,16 +1249,25 @@ ev_sidebar_thumbnails_class_init (EvSidebarThumbnailsClass *ev_sidebar_thumbnail
 	g_object_class->get_property = ev_sidebar_thumbnails_get_property;
 	g_object_class->set_property = ev_sidebar_thumbnails_set_property;
 	widget_class->map = ev_sidebar_thumbnails_map;
+	widget_class->unmap = ev_sidebar_thumbnails_unmap;
+	widget_class->realize = ev_sidebar_thumbnails_realize;
+	widget_class->unrealize = ev_sidebar_thumbnails_unrealize;
 
 	gtk_widget_class_set_css_name (widget_class, "evsidebarthumbnails");
 
+	g_type_ensure (EV_TYPE_SIDEBAR_THUMBNAIL);
+
 	gtk_widget_class_set_template_from_resource (widget_class,
 				"/org/gnome/evince/ui/sidebar-thumbnails.ui");
-	gtk_widget_class_bind_template_child_private (widget_class, EvSidebarThumbnails, icon_view);
-	gtk_widget_class_bind_template_child_private (widget_class, EvSidebarThumbnails, list_store);
+	gtk_widget_class_bind_template_child_private (widget_class, EvSidebarThumbnails, grid_view);
+	gtk_widget_class_bind_template_child_private (widget_class, EvSidebarThumbnails, selection);
 	gtk_widget_class_bind_template_child_private (widget_class, EvSidebarThumbnails, swindow);
+	gtk_widget_class_bind_template_child_private (widget_class, EvSidebarThumbnails, thumbnails);
 
-	gtk_widget_class_bind_template_callback (widget_class, ev_sidebar_icon_selection_changed);
+	gtk_widget_class_bind_template_callback (widget_class, ev_sidebar_thumbnails_selection_changed);
+	gtk_widget_class_bind_template_callback (widget_class, setup_cell);
+	gtk_widget_class_bind_template_callback (widget_class, bind_cell);
+	gtk_widget_class_bind_template_callback (widget_class, unbind_cell);
 
 	g_object_class_override_property (g_object_class, PROP_WIDGET, "main-widget");
 	g_object_class_override_property (g_object_class, PROP_DOCUMENT_MODEL, "document-model");

@@ -42,8 +42,13 @@ evsidebarthumbnails.page-thumbnail.inverted {
     background-color: black;
 }
 
-iconview.sidebar-thumbnails.image {
-    -gtk-icon-size: 160px;
+gridview.sidebar-thumbnails {
+    padding: 3px;
+}
+
+gridview.sidebar-thumbnails > child {
+    margin: 3px;
+    padding: 6px;
 }
 
 evpresentationview {

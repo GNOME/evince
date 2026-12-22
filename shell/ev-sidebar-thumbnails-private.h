@@ -11,7 +11,29 @@
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <cairo.h>
 
+#include "ev-sidebar-thumbnails.h"
+
+typedef struct _EvJob EvJob;
+
 #define EV_SIDEBAR_THUMBNAIL_SIZE 160
+
+/* A cell of the sidebar */
+#define EV_TYPE_SIDEBAR_THUMBNAIL (ev_sidebar_thumbnail_get_type ())
+G_DECLARE_FINAL_TYPE (EvSidebarThumbnail, ev_sidebar_thumbnail, EV, SIDEBAR_THUMBNAIL, GObject)
+
+struct _EvSidebarThumbnail {
+	GObject     parent_instance;
+
+	gint        page; /* -1 for the blank cell */
+	gchar      *label;
+	GdkTexture *loading_icon;
+	GdkTexture *texture;
+	EvJob      *job;
+};
+
+/* For the tests */
+void ev_sidebar_thumbnails_set_memory_limit (EvSidebarThumbnails *sidebar_thumbnails,
+					     gsize                limit);
 
 static inline void
 ev_sidebar_thumbnails_get_target_size (gdouble page_width,
@@ -27,8 +49,7 @@ ev_sidebar_thumbnails_get_target_size (gdouble page_width,
 	g_return_if_fail (width != NULL);
 	g_return_if_fail (height != NULL);
 
-	/* GTK draws the thumbnail scaled to fit a square of the icon size
-	 * (-gtk-icon-size in evince.css), so fit the longest side in it */
+	/* All the pages fit in the same square */
 	if (page_width >= page_height) {
 		thumbnail_width = EV_SIDEBAR_THUMBNAIL_SIZE;
 		thumbnail_height = MAX ((gint) (EV_SIDEBAR_THUMBNAIL_SIZE * page_height / page_width + 0.5), 1);

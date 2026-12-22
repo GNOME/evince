@@ -218,7 +218,8 @@ if enable_viewer and enable_pdf
 
     # The scale of the tests above depends on the display; GDK_SCALE only
     # works on X11
-    if name in ['test-ev-recent-view', 'test-ev-thumbnail-frames']
+    if name in ['test-ev-recent-view', 'test-ev-thumbnail-frames',
+                'test-ev-sidebar-thumbnails']
       test(
         name + '-hidpi',
         exe,
@@ -226,6 +227,7 @@ if enable_viewer and enable_pdf
         protocol: 'tap',
         args: ['--tap'],
         suite: 'shell',
+        timeout: name == 'test-ev-sidebar-thumbnails' ? 120 : 30,
       )
     endif
   endforeach

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <interface>
-  <requires lib="gtk" version="4.0"/>
+  <requires lib="gtk" version="4.12"/>
   <template class="EvSidebarThumbnails" parent="GtkBox">
     <property name="orientation">vertical</property>
     <child>
@@ -10,46 +10,33 @@
         <property name="hscrollbar-policy">never</property>
         <property name="vscrollbar-policy">automatic</property>
         <child>
-          <object class="GtkIconView" id="icon_view">
-            <property name="model">list_store</property>
-            <signal name="selection-changed" handler="ev_sidebar_icon_selection_changed" />
+          <object class="GtkGridView" id="grid_view">
+            <property name="tab-behavior">item</property>
+            <property name="model">
+              <object class="GtkSingleSelection" id="selection">
+                <property name="autoselect">False</property>
+                <property name="can-unselect">True</property>
+                <property name="model">
+                  <object class="GListStore" id="thumbnails">
+                    <property name="item-type">EvSidebarThumbnail</property>
+                  </object>
+                </property>
+                <signal name="notify::selected" handler="ev_sidebar_thumbnails_selection_changed" swapped="yes"/>
+              </object>
+            </property>
+            <property name="factory">
+              <object class="GtkSignalListItemFactory">
+                <signal name="setup" handler="setup_cell" swapped="yes"/>
+                <signal name="bind" handler="bind_cell" swapped="yes"/>
+                <signal name="unbind" handler="unbind_cell" swapped="yes"/>
+              </object>
+            </property>
             <style>
               <class name="sidebar-thumbnails"/>
             </style>
-            <child>
-              <object class="GtkCellRendererPixbuf">
-                <property name="xalign">0.5</property>
-                <property name="yalign">1.0</property>
-              </object>
-              <attributes>
-                <attribute name="pixbuf">1</attribute>
-              </attributes>
-            </child>
-            <child>
-              <object class="GtkCellRendererText">
-                <property name="alignment">center</property>
-                <property name="wrap-mode">char</property>
-                <property name="xalign">0.5</property>
-                <property name="yalign">0.5</property>
-                <property name="width">100</property>
-                <property name="wrap-width">100</property>
-              </object>
-              <attributes>
-                <attribute name="markup">0</attribute>
-              </attributes>
-            </child>
           </object>
         </child>
       </object>
     </child>
   </template>
-
-  <object class="GtkListStore" id="list_store">
-    <columns>
-      <column type="gchararray" />
-      <column type="GdkPixbuf" />
-      <column type="gboolean" />
-      <column type="EvJobThumbnailCairo" />
-    </columns>
-  </object>
 </interface>

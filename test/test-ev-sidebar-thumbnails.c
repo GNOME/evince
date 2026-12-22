@@ -17,11 +17,11 @@
  */
 
 /* How the thumbnail sidebar behaves, seen from outside: the rows of its
- * list store (page, thumbnail set, pending job) and the layout of its
- * icon view. They pin the behaviour of the GtkIconView implementation,
- * so a port to another widget can be compared against it. */
+ * items (page, thumbnail, pending job) and the layout of its grid. */
 
 #include <config.h>
+
+#include <math.h>
 
 #include <gtk/gtk.h>
 
@@ -30,25 +30,18 @@
 #include "ev-test-utils.h"
 #include "ev-sidebar-page.h"
 #include "ev-sidebar-thumbnails.h"
-
-/* Columns of the list store, as in ev-sidebar-thumbnails.c */
-enum {
-	COLUMN_PAGE_STRING,
-	COLUMN_SURFACE,
-	COLUMN_THUMBNAIL_SET,
-	COLUMN_JOB,
-};
+#include "ev-sidebar-thumbnails-private.h"
 
 #define WAIT_MS 10000
 
-/* The sidebar cannot be narrower than its icon view (131 pixels) */
-#define MIN_WIDTH 140
+/* One column: the sidebar cannot be narrower than its grid */
+#define MIN_WIDTH 180
 
 typedef struct {
 	GtkWidget       *window;
 	GtkWidget       *sidebar;
-	GtkIconView     *icon_view;
-	GtkTreeModel    *store;
+	GtkWidget       *grid;
+	GListModel      *items;
 	GtkAdjustment   *vadjustment;
 	EvDocument      *document;
 	EvDocumentModel *model;
@@ -93,24 +86,6 @@ settle (void)
 	}
 }
 
-static GtkIconView *
-find_icon_view (GtkWidget *widget)
-{
-	if (GTK_IS_ICON_VIEW (widget))
-		return GTK_ICON_VIEW (widget);
-
-	for (GtkWidget *child = gtk_widget_get_first_child (widget);
-	     child != NULL;
-	     child = gtk_widget_get_next_sibling (child)) {
-		GtkIconView *found = find_icon_view (child);
-
-		if (found != NULL)
-			return found;
-	}
-
-	return NULL;
-}
-
 static GtkScrolledWindow *
 find_scrolled_window (GtkWidget *widget)
 {
@@ -132,38 +107,20 @@ find_scrolled_window (GtkWidget *widget)
 static gint
 n_rows (Fixture *f)
 {
-	return gtk_tree_model_iter_n_children (f->store, NULL);
+	return g_list_model_get_n_items (f->items);
 }
 
-/* Whether the row has its thumbnail, and whether a job is pending */
-static void
-get_row_state (Fixture  *f,
-	       gint      row,
-	       gboolean *thumbnail_set,
-	       gboolean *has_job,
-	       gboolean *has_pixbuf)
+/* The sidebar keeps the item alive */
+static EvSidebarThumbnail *
+get_item (Fixture *f,
+	  gint     row)
 {
-	GtkTreeIter iter;
-	GdkPixbuf  *pixbuf = NULL;
-	GObject    *job = NULL;
-	gboolean    set = FALSE;
+	EvSidebarThumbnail *item = g_list_model_get_item (f->items, row);
 
-	g_assert_true (gtk_tree_model_iter_nth_child (f->store, &iter, NULL, row));
-	gtk_tree_model_get (f->store, &iter,
-			    COLUMN_SURFACE, &pixbuf,
-			    COLUMN_THUMBNAIL_SET, &set,
-			    COLUMN_JOB, &job,
-			    -1);
+	g_assert_nonnull (item);
+	g_object_unref (item);
 
-	if (thumbnail_set != NULL)
-		*thumbnail_set = set;
-	if (has_job != NULL)
-		*has_job = job != NULL;
-	if (has_pixbuf != NULL)
-		*has_pixbuf = pixbuf != NULL;
-
-	g_clear_object (&pixbuf);
-	g_clear_object (&job);
+	return item;
 }
 
 /* A thumbnail was requested for the row: rendered or being rendered */
@@ -171,53 +128,42 @@ static gboolean
 row_requested (Fixture *f,
 	       gint     row)
 {
-	gboolean set, job;
+	EvSidebarThumbnail *item = get_item (f, row);
 
-	get_row_state (f, row, &set, &job, NULL);
-
-	return set || job;
-}
-
-typedef struct {
-	Fixture *f;
-	gint     row;
-} RowArg;
-
-static gboolean
-row_is_set (gpointer data)
-{
-	RowArg   *arg = data;
-	gboolean  set;
-
-	get_row_state (arg->f, arg->row, &set, NULL, NULL);
-
-	return set;
+	return item->texture != NULL || item->job != NULL;
 }
 
 static gboolean
 row_is_blank (Fixture *f,
 	      gint     row)
 {
-	gboolean set, job, pixbuf;
-
-	get_row_state (f, row, &set, &job, &pixbuf);
-
-	return set && !job && !pixbuf;
+	return get_item (f, row)->page == -1;
 }
 
 static gint
 selected_row (Fixture *f)
 {
-	GList *selected = gtk_icon_view_get_selected_items (f->icon_view);
-	gint   row = -1;
+	guint row = gtk_single_selection_get_selected (GTK_SINGLE_SELECTION (f->items));
 
-	if (selected != NULL) {
-		g_assert_null (selected->next);
-		row = gtk_tree_path_get_indices (selected->data)[0];
-	}
-	g_list_free_full (selected, (GDestroyNotify) gtk_tree_path_free);
+	return row == GTK_INVALID_LIST_POSITION ? -1 : (gint) row;
+}
 
-	return row;
+static gboolean
+get_cell (GtkWidget       *child,
+	  gint            *row,
+	  graphene_rect_t *bounds)
+{
+	GtkWidget *cell = gtk_widget_get_first_child (child);
+
+	if (cell == NULL ||
+	    !gtk_widget_get_child_visible (child) ||
+	    !gtk_widget_compute_bounds (child, gtk_widget_get_parent (child), bounds) ||
+	    bounds->size.height <= 0)
+		return FALSE;
+
+	*row = gtk_list_item_get_position (g_object_get_data (G_OBJECT (cell), "list-item"));
+
+	return TRUE;
 }
 
 static gboolean
@@ -225,37 +171,42 @@ get_visible_rows (Fixture *f,
 		  gint    *first,
 		  gint    *last)
 {
-	GtkTreePath *start, *end;
+	graphene_rect_t bounds;
+	gint            row;
 
-	if (!gtk_icon_view_get_visible_range (f->icon_view, &start, &end))
-		return FALSE;
+	*first = G_MAXINT;
+	*last = -1;
+	for (GtkWidget *child = gtk_widget_get_first_child (f->grid);
+	     child != NULL;
+	     child = gtk_widget_get_next_sibling (child)) {
+		if (get_cell (child, &row, &bounds) &&
+		    bounds.origin.y < gtk_widget_get_height (f->grid) &&
+		    bounds.origin.y + bounds.size.height > 0) {
+			*first = MIN (*first, row);
+			*last = MAX (*last, row);
+		}
+	}
 
-	*first = gtk_tree_path_get_indices (start)[0];
-	*last = gtk_tree_path_get_indices (end)[0];
-	gtk_tree_path_free (start);
-	gtk_tree_path_free (end);
-
-	return TRUE;
+	return *last >= 0;
 }
 
-/* Number of items on the first line of the icon view */
+/* Number of items on the first line that the grid shows */
 static gint
 n_columns (Fixture *f)
 {
-	GdkRectangle first, rect;
-	gint         columns = 0;
-	gint         rows = n_rows (f);
+	graphene_rect_t bounds;
+	gint            row, first, last, columns = 0;
+	gfloat          y = 0;
 
-	for (gint i = 0; i < rows; i++) {
-		GtkTreePath *path = gtk_tree_path_new_from_indices (i, -1);
-		gboolean     ok = gtk_icon_view_get_cell_rect (f->icon_view, path, NULL, &rect);
-
-		gtk_tree_path_free (path);
-		if (!ok)
-			return 0;
-		if (i == 0)
-			first = rect;
-		if (rect.y != first.y)
+	g_assert_true (get_visible_rows (f, &first, &last));
+	for (GtkWidget *child = gtk_widget_get_first_child (f->grid);
+	     child != NULL;
+	     child = gtk_widget_get_next_sibling (child)) {
+		if (!get_cell (child, &row, &bounds) || row < first)
+			continue;
+		if (row == first)
+			y = bounds.origin.y;
+		if (bounds.origin.y != y)
 			break;
 		columns++;
 	}
@@ -274,7 +225,7 @@ sidebar_has_width (gpointer data)
 	return gtk_widget_get_width (f->sidebar) == requested;
 }
 
-/* The sidebar is as wide as @width and its icon view has been laid out */
+/* The sidebar is as wide as @width and its grid has been laid out */
 static void
 set_sidebar_width (Fixture *f,
 		   gint     width)
@@ -318,10 +269,7 @@ is_rendered_range_done (gpointer data)
 
 	get_rendered_rows (f, &first, &last);
 	for (gint i = first; i <= last; i++) {
-		gboolean set;
-
-		get_row_state (f, i, &set, NULL, NULL);
-		if (!set)
+		if (!row_is_blank (f, i) && get_item (f, i)->texture == NULL)
 			return FALSE;
 	}
 
@@ -336,16 +284,35 @@ wait_for_thumbnails (Fixture *f)
 }
 
 static void
+find_grid (Fixture *f)
+{
+	g_object_get (f->sidebar, "main-widget", &f->grid, NULL);
+	g_assert_true (GTK_IS_GRID_VIEW (f->grid));
+	g_object_unref (f->grid);
+	f->items = G_LIST_MODEL (gtk_grid_view_get_model (GTK_GRID_VIEW (f->grid)));
+}
+
+static void
 fixture_set_up (Fixture      *f,
 		const gchar  *filename,
 		EvPageLayout  layout,
 		gboolean      odd_left,
 		gint          width)
 {
+	GtkCssProvider *provider;
+
 	f->document = ev_test_load_document_or_fail (filename);
 	f->model = ev_document_model_new ();
 	ev_document_model_set_page_layout (f->model, layout);
 	ev_document_model_set_dual_page_odd_pages_left (f->model, odd_left);
+
+	/* The frame of the thumbnails is in the style sheet */
+	provider = gtk_css_provider_new ();
+	gtk_css_provider_load_from_resource (provider, "/org/gnome/evince/style.css");
+	gtk_style_context_add_provider_for_display (gdk_display_get_default (),
+						    GTK_STYLE_PROVIDER (provider),
+						    GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+	g_object_unref (provider);
 
 	f->sidebar = g_object_ref_sink (ev_sidebar_thumbnails_new ());
 	gtk_widget_set_halign (f->sidebar, GTK_ALIGN_START);
@@ -358,9 +325,7 @@ fixture_set_up (Fixture      *f,
 
 	ev_document_model_set_document (f->model, f->document);
 
-	f->icon_view = find_icon_view (f->sidebar);
-	g_assert_nonnull (f->icon_view);
-	f->store = gtk_icon_view_get_model (f->icon_view);
+	find_grid (f);
 	f->vadjustment = gtk_scrolled_window_get_vadjustment (find_scrolled_window (f->sidebar));
 
 	gtk_window_present (GTK_WINDOW (f->window));
@@ -379,8 +344,8 @@ fixture_tear_down (Fixture *f)
 	settle ();
 }
 
-/* Widths at which the icon view has 1, 2 and 3 columns, found by
- * trying: the sidebar derives them from the style of the icon view */
+/* Widths at which the grid has 1, 2 and 3 columns, found by trying: the
+ * sidebar measures the cells */
 static gint columns_width[4];
 
 static void
@@ -439,10 +404,8 @@ static void
 select_row (Fixture *f,
 	    gint     row)
 {
-	GtkTreePath *path = gtk_tree_path_new_from_indices (row, -1);
-
-	gtk_icon_view_select_path (f->icon_view, path);
-	gtk_tree_path_free (path);
+	g_assert_true (gtk_widget_activate_action (f->grid, "list.select-item", "(ubb)",
+						   row, FALSE, FALSE));
 }
 
 static void
@@ -461,6 +424,7 @@ test_selection_follows_page (void)
 {
 	Fixture  f;
 	gint     changes = 0;
+	gint     first, last;
 	gpointer args[2];
 
 	if (!ev_test_init_gtk ()) {
@@ -486,7 +450,9 @@ test_selection_follows_page (void)
 	args[1] = GINT_TO_POINTER (30);
 	settle ();
 	g_assert_true (wait_for (row_is_selected, args));
-	g_assert_true (gtk_adjustment_get_value (f.vadjustment) > 0);
+	g_assert_true (get_visible_rows (&f, &first, &last));
+	g_assert_cmpint (first, <=, 30);
+	g_assert_cmpint (last, >=, 30);
 	g_assert_cmpint (changes, ==, 2);
 
 	/* Selecting a thumbnail changes the page, once */
@@ -551,15 +517,7 @@ test_blank_first_page_dual (void)
 	g_assert_cmpint (ev_document_model_get_page (f.model), ==, 9);
 
 	/* The page numbers of the cells are still the page labels */
-	{
-		GtkTreeIter iter;
-		gchar      *text;
-
-		g_assert_true (gtk_tree_model_iter_nth_child (f.store, &iter, NULL, 1));
-		gtk_tree_model_get (f.store, &iter, COLUMN_PAGE_STRING, &text, -1);
-		g_assert_cmpstr (text, ==, "<i>1</i>");
-		g_free (text);
-	}
+	g_assert_cmpstr (get_item (&f, 1)->label, ==, "1");
 
 	/* Also after the thumbnails are rendered again */
 	ev_document_model_set_inverted_colors (f.model, TRUE);
@@ -685,6 +643,11 @@ test_blank_first_page_follows_layout (void)
 	fixture_tear_down (&f);
 }
 
+typedef struct {
+	Fixture *f;
+	gint     row;
+} RowArg;
+
 static gboolean
 is_row_visible (gpointer data)
 {
@@ -780,6 +743,7 @@ test_jobs_only_near_visible_rows (void)
 	upper = gtk_adjustment_get_upper (f.vadjustment);
 	page_size = gtk_adjustment_get_page_size (f.vadjustment);
 	gtk_adjustment_set_value (f.vadjustment, upper - page_size);
+	settle ();
 	g_assert_true (get_visible_rows (&f, &first, &last));
 	g_assert_cmpint (last, ==, rows - 1);
 	wait_for_thumbnails (&f);
@@ -787,15 +751,77 @@ test_jobs_only_near_visible_rows (void)
 	get_rendered_rows (&f, &first, &last);
 	bottom_first = first;
 	g_assert_cmpint (bottom_first, >, top_last + 1);
-	for (gint i = 0; i < rows; i++) {
-		/* The rows of the top keep their thumbnails, the ones in
-		 * between never got a job */
-		gboolean expected = i <= top_last || i >= bottom_first;
-
-		g_assert_true (row_requested (&f, i) == expected);
-	}
+	/* Nothing between the top and the bottom */
+	for (gint i = top_last + 1; i < bottom_first; i++)
+		g_assert_false (row_requested (&f, i));
 
 	fixture_tear_down (&f);
+}
+
+/* The thumbnails out of sight are kept, not to render them again when the
+ * user goes back to them */
+static void
+test_thumbnails_kept (void)
+{
+	Fixture     f;
+	GdkTexture *texture;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	fixture_set_up (&f, "test-many-pages.pdf", EV_PAGE_LAYOUT_SINGLE, TRUE, 300);
+	wait_for_thumbnails (&f);
+	texture = g_object_ref (get_item (&f, 0)->texture);
+
+	gtk_adjustment_set_value (f.vadjustment, gtk_adjustment_get_upper (f.vadjustment));
+	settle ();
+	wait_for_thumbnails (&f);
+	g_assert_true (get_item (&f, 0)->texture == texture);
+
+	gtk_adjustment_set_value (f.vadjustment, 0);
+	settle ();
+	g_assert_true (get_item (&f, 0)->texture == texture);
+	g_object_unref (texture);
+
+	fixture_tear_down (&f);
+}
+
+/* Over the limit of memory, the farthest thumbnails are dropped, but never
+ * the ones near the visible rows */
+static void
+test_thumbnails_memory_limit (void)
+{
+	Fixture f;
+	gint    first, last;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	fixture_set_up (&f, "test-many-pages.pdf", EV_PAGE_LAYOUT_SINGLE, TRUE, 300);
+	wait_for_thumbnails (&f);
+	ev_sidebar_thumbnails_set_memory_limit (EV_SIDEBAR_THUMBNAILS (f.sidebar), 1);
+
+	gtk_adjustment_set_value (f.vadjustment, gtk_adjustment_get_upper (f.vadjustment));
+	settle ();
+	wait_for_thumbnails (&f);
+	get_rendered_rows (&f, &first, &last);
+	g_assert_cmpint (first, >, 0);
+	for (gint i = 0; i < n_rows (&f); i++)
+		g_assert_true ((get_item (&f, i)->texture != NULL) == (i >= first));
+
+	fixture_tear_down (&f);
+}
+
+static gboolean
+is_last_row_pending (gpointer data)
+{
+	Fixture *f = data;
+
+	return get_item (f, n_rows (f) - 1)->job != NULL;
 }
 
 /* The sidebar cancels its jobs and stops listening to the model when it
@@ -804,7 +830,7 @@ static void
 test_jobs_cancelled_on_dispose (void)
 {
 	Fixture f;
-	EvJob  *job = NULL;
+	EvJob  *job;
 
 	if (!ev_test_init_gtk ()) {
 		g_test_skip ("No display available");
@@ -815,14 +841,8 @@ test_jobs_cancelled_on_dispose (void)
 
 	/* Get one of the jobs for the pages at the bottom */
 	gtk_adjustment_set_value (f.vadjustment, gtk_adjustment_get_upper (f.vadjustment));
-	while (job == NULL) {
-		GtkTreeIter iter;
-
-		g_assert_true (gtk_tree_model_iter_nth_child (f.store, &iter, NULL, n_rows (&f) - 1));
-		gtk_tree_model_get (f.store, &iter, COLUMN_JOB, &job, -1);
-		if (job == NULL)
-			g_main_context_iteration (NULL, FALSE);
-	}
+	g_assert_true (wait_for (is_last_row_pending, &f));
+	job = g_object_ref (get_item (&f, n_rows (&f) - 1)->job);
 
 	gtk_window_destroy (GTK_WINDOW (f.window));
 	g_object_unref (f.sidebar);
@@ -854,8 +874,7 @@ test_no_jobs_when_not_mapped (void)
 	f.sidebar = g_object_ref_sink (ev_sidebar_thumbnails_new ());
 	ev_sidebar_page_set_model (EV_SIDEBAR_PAGE (f.sidebar), f.model);
 	ev_document_model_set_document (f.model, f.document);
-	f.icon_view = find_icon_view (f.sidebar);
-	f.store = gtk_icon_view_get_model (f.icon_view);
+	find_grid (&f);
 
 	settle ();
 	g_assert_cmpint (n_rows (&f), ==, 40);
@@ -868,33 +887,20 @@ test_no_jobs_when_not_mapped (void)
 	settle ();
 }
 
-static void
-get_row_pixbuf_size (Fixture *f,
-		     gint     row,
-		     gint    *width,
-		     gint    *height)
+static gdouble
+get_surface_scale (Fixture *f)
 {
-	GtkTreeIter iter;
-	GdkPixbuf  *pixbuf;
-
-	g_assert_true (gtk_tree_model_iter_nth_child (f->store, &iter, NULL, row));
-	gtk_tree_model_get (f->store, &iter, COLUMN_SURFACE, &pixbuf, -1);
-	g_assert_nonnull (pixbuf);
-	*width = gdk_pixbuf_get_width (pixbuf);
-	*height = gdk_pixbuf_get_height (pixbuf);
-	g_object_unref (pixbuf);
+	return gdk_surface_get_scale (gtk_native_get_surface (GTK_NATIVE (f->window)));
 }
 
-/* 5. A change of the scale factor of the display starts again: every
- * row loses its thumbnail and the visible ones are rendered again, at
- * the same size in logical pixels. The zoom of the view is not related */
+/* 5. The visible thumbnails are rendered again when the colours change. The
+ * zoom of the view is not related */
 static void
-test_scale_factor_change_renders_again (void)
+test_reload_renders_visible_again (void)
 {
-	Fixture f;
-	gint    width, height, new_width, new_height;
-	gint    first, last;
-	gboolean requested[40];
+	Fixture     f;
+	GdkTexture *texture;
+	gint        first, last;
 
 	if (!ev_test_init_gtk ()) {
 		g_test_skip ("No display available");
@@ -902,39 +908,100 @@ test_scale_factor_change_renders_again (void)
 	}
 
 	fixture_set_up (&f, "test-many-pages.pdf", EV_PAGE_LAYOUT_SINGLE, TRUE, 300);
-	get_row_pixbuf_size (&f, 0, &width, &height);
-	for (gint i = 0; i < 40; i++)
-		requested[i] = row_requested (&f, i);
+	ev_document_model_set_page (f.model, 20);
+	settle ();
+	wait_for_thumbnails (&f);
 
-	/* The zoom of the view does not touch the thumbnails */
+	texture = get_item (&f, 20)->texture;
 	ev_document_model_set_scale (f.model, 2.0);
 	settle ();
-	for (gint i = 0; i < 40; i++)
-		g_assert_true (row_requested (&f, i) == requested[i]);
-	get_row_pixbuf_size (&f, 0, &new_width, &new_height);
-	g_assert_cmpint (new_width, ==, width);
-	g_assert_cmpint (new_height, ==, height);
+	g_assert_true (get_item (&f, 20)->texture == texture);
 
-	/* A new scale factor of the sidebar */
-	g_object_notify (G_OBJECT (f.sidebar), "scale-factor");
+	ev_document_model_set_inverted_colors (f.model, TRUE);
 	for (gint i = 0; i < 40; i++)
 		g_assert_false (row_requested (&f, i));
 
-	/* The current page is rendered again, at the same size */
-	g_assert_true (wait_for (row_is_set, &(RowArg) { &f, 0 }));
 	settle ();
-	g_assert_true (row_requested (&f, 0));
-	get_row_pixbuf_size (&f, 0, &new_width, &new_height);
-	g_assert_cmpint (new_width, ==, width);
-	g_assert_cmpint (new_height, ==, height);
+	wait_for_thumbnails (&f);
+	g_assert_cmpint (selected_row (&f), ==, 20);
+	g_assert_true (get_visible_rows (&f, &first, &last));
+	g_assert_cmpint (first, <=, 20);
+	g_assert_cmpint (last, >=, 20);
 
-	/* The current page is selected again */
-	g_assert_cmpint (selected_row (&f), ==, 0);
+	fixture_tear_down (&f);
+}
 
-	/* The visible thumbnails, as before the change */
-	get_rendered_rows (&f, &first, &last);
-	for (gint i = first; i <= last; i++)
-		g_assert_true (row_requested (&f, i));
+/* A page takes the same space before and after it is rendered, and each
+ * pixel of its thumbnail is a pixel of the display */
+static void
+assert_thumbnails_sharp (Fixture *f)
+{
+	gdouble scale = get_surface_scale (f);
+	gint    border = MAX (floor (scale), 1);
+	gint    first, last;
+	gint64  end = g_get_monotonic_time () + WAIT_MS * 1000;
+
+	g_test_message ("Scale %g", scale);
+	wait_for_thumbnails (f);
+	get_rendered_rows (f, &first, &last);
+	for (gint i = first; i <= last; i++) {
+		EvSidebarThumbnail *item = get_item (f, i);
+		gint                height = gdk_texture_get_height (item->texture);
+
+		g_assert_cmpint (height, ==, round (EV_SIDEBAR_THUMBNAIL_SIZE * scale) + 2 * border);
+		g_assert_cmpint (gdk_texture_get_height (item->loading_icon), ==, height);
+		g_assert_cmpint (gdk_texture_get_width (item->loading_icon), ==,
+				 gdk_texture_get_width (item->texture));
+	}
+
+	/* The shown ones, and nothing else */
+	g_assert_true (get_visible_rows (f, &first, &last));
+	while (ev_test_count_unscaled_textures (f->grid) < (guint) (last - first + 1) &&
+	       g_get_monotonic_time () < end)
+		settle ();
+	g_assert_cmpuint (ev_test_count_unscaled_textures (f->grid), >=, last - first + 1);
+}
+
+static gboolean
+is_scale_new (gpointer data)
+{
+	gpointer *args = data;
+
+	return fabs (get_surface_scale (args[0]) - *(gdouble *) args[1]) > 0.01;
+}
+
+/* 6. The thumbnails are rendered at the scale of the surface, also when it
+ * is fractional, and when it changes */
+static void
+test_thumbnails_at_surface_scale (void)
+{
+	Fixture f;
+	gdouble scale, old_scale;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	fixture_set_up (&f, "test-many-pages.pdf", EV_PAGE_LAYOUT_SINGLE, TRUE, 401);
+	assert_thumbnails_sharp (&f);
+
+	/* One logical pixel can be a fraction of a device pixel */
+	gtk_adjustment_set_value (f.vadjustment, 1);
+	settle ();
+	assert_thumbnails_sharp (&f);
+
+	scale = get_surface_scale (&f);
+	if (scale != floor (scale)) {
+		gpointer args[2] = { &f, &scale };
+
+		old_scale = ev_test_change_monitor_scale (0);
+		g_assert_cmpfloat (old_scale, !=, 0);
+		g_assert_true (wait_for (is_scale_new, args));
+		settle ();
+		assert_thumbnails_sharp (&f);
+		ev_test_change_monitor_scale (old_scale);
+	}
 
 	fixture_tear_down (&f);
 }
@@ -967,12 +1034,18 @@ main (int argc, char *argv[])
 			 test_current_page_visible_after_resize);
 	g_test_add_func ("/shell/sidebar-thumbnails/jobs/only-near-visible-rows",
 			 test_jobs_only_near_visible_rows);
+	g_test_add_func ("/shell/sidebar-thumbnails/kept",
+			 test_thumbnails_kept);
+	g_test_add_func ("/shell/sidebar-thumbnails/memory-limit",
+			 test_thumbnails_memory_limit);
 	g_test_add_func ("/shell/sidebar-thumbnails/jobs/cancelled-on-dispose",
 			 test_jobs_cancelled_on_dispose);
 	g_test_add_func ("/shell/sidebar-thumbnails/jobs/none-when-not-mapped",
 			 test_no_jobs_when_not_mapped);
-	g_test_add_func ("/shell/sidebar-thumbnails/scale-factor-change",
-			 test_scale_factor_change_renders_again);
+	g_test_add_func ("/shell/sidebar-thumbnails/reload",
+			 test_reload_renders_visible_again);
+	g_test_add_func ("/shell/sidebar-thumbnails/surface-scale",
+			 test_thumbnails_at_surface_scale);
 
 	result = g_test_run ();
 

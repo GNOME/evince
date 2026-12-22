@@ -154,72 +154,6 @@ test_frame_at_surface_scale (void)
 	fixture_clear (&f);
 }
 
-static GtkTreeModel *
-find_store (GtkWidget *widget)
-{
-	GtkTreeModel *store = NULL;
-
-	if (GTK_IS_ICON_VIEW (widget))
-		return gtk_icon_view_get_model (GTK_ICON_VIEW (widget));
-
-	for (GtkWidget *child = gtk_widget_get_first_child (widget);
-	     child != NULL && store == NULL;
-	     child = gtk_widget_get_next_sibling (child))
-		store = find_store (child);
-
-	return store;
-}
-
-/* The image of the first page in the sidebar, and whether it is its
- * thumbnail */
-static gboolean
-get_first_image (Fixture    *f,
-		 GdkPixbuf **pixbuf)
-{
-	GtkTreeModel *store = find_store (f->sidebar);
-	GtkTreeIter   iter;
-	gboolean      thumbnail_set;
-
-	g_assert_true (gtk_tree_model_get_iter_first (store, &iter));
-	gtk_tree_model_get (store, &iter, 1, pixbuf, 2, &thumbnail_set, -1);
-
-	return thumbnail_set;
-}
-
-/* A page does not change its size when its thumbnail is rendered */
-static void
-test_sidebar_placeholder_size (void)
-{
-	Fixture     f;
-	EvDocument *document;
-	GdkPixbuf  *placeholder, *thumbnail = NULL;
-	gint64      end = g_get_monotonic_time () + 10 * G_USEC_PER_SEC;
-
-	if (!fixture_init (&f))
-		return;
-
-	document = ev_test_load_document_or_fail ("shapes.pdf");
-	ev_document_model_set_document (f.model, document);
-	g_assert_false (get_first_image (&f, &placeholder));
-
-	while (!get_first_image (&f, &thumbnail)) {
-		g_clear_object (&thumbnail);
-		g_assert_cmpint (g_get_monotonic_time (), <, end);
-		g_main_context_iteration (NULL, FALSE);
-	}
-
-	g_assert_cmpint (gdk_pixbuf_get_width (placeholder), ==,
-			 gdk_pixbuf_get_width (thumbnail));
-	g_assert_cmpint (gdk_pixbuf_get_height (placeholder), ==,
-			 gdk_pixbuf_get_height (thumbnail));
-
-	g_object_unref (placeholder);
-	g_object_unref (thumbnail);
-
-	fixture_clear (&f);
-	g_object_unref (document);
-}
-
 int
 main (int argc, char *argv[])
 {
@@ -232,8 +166,6 @@ main (int argc, char *argv[])
 
 	g_test_add_func ("/shell/thumbnail-frames/surface-scale",
 			 test_frame_at_surface_scale);
-	g_test_add_func ("/shell/thumbnail-frames/sidebar-placeholder-size",
-			 test_sidebar_placeholder_size);
 
 	result = g_test_run ();
 
