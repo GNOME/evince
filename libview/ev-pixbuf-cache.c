@@ -440,11 +440,16 @@ ev_pixbuf_cache_get_page_size (EvPixbufCache *pixbuf_cache,
 			       gdouble        scale,
 			       gint           rotation)
 {
-	gint width, height;
+	gdouble device_scale = get_device_scale (pixbuf_cache);
+	gint    width, height;
 
 	_get_page_size_for_scale_and_rotation (pixbuf_cache->document,
 					       page_index, scale, rotation,
 					       &width, &height);
+	/* The pages are rendered at device pixels */
+	width = get_device_size (width, device_scale);
+	height = get_device_size (height, device_scale);
+
 	return height * cairo_format_stride_for_width (CAIRO_FORMAT_RGB24, width);
 }
 
