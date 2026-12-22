@@ -63,6 +63,8 @@ struct _EvViewPresentation
 	gint64		       start_time;
 	gdouble		       transition_time;
 	gint                   animation_tick_id;
+	/* Whether the transition to the current page started */
+	gboolean               page_shown;
 
 	guint                  current_page;
 	guint                  previous_page;
@@ -302,6 +304,7 @@ ev_view_presentation_animation_start (EvViewPresentation *pview)
 {
 	GtkWidget *widget = GTK_WIDGET (pview);
 
+	pview->page_shown = TRUE;
 	pview->start_time = 0;
 	pview->animation_tick_id = gtk_widget_add_tick_callback (widget,
 			animation_tick_cb, pview, NULL);
@@ -326,10 +329,32 @@ job_finished_cb (EvJob              *job,
 	if (job != pview->curr_job)
 		return;
 
+	if (pview->page_shown) {
+		/* The same page at another size: keep its transition */
+		if (get_texture_from_job (pview, job) != NULL)
+			g_set_object (&pview->current_texture, get_texture_from_job (pview, job));
+		gtk_widget_queue_draw (GTK_WIDGET (pview));
+		return;
+	}
+
 	ev_view_presentation_update_current_texture (pview,
 			get_texture_from_job (pview, job));
 
 	ev_view_presentation_animation_start (pview);
+}
+
+/* The size of the texture of a page, in device pixels */
+static void
+ev_view_presentation_get_texture_size (EvViewPresentation *pview,
+				       gint                page,
+				       gint               *width,
+				       gint               *height)
+{
+	gdouble device_scale = _ev_view_get_device_scale (GTK_WIDGET (pview));
+
+	ev_view_presentation_get_view_size (pview, page, width, height);
+	*width = ceil (*width * device_scale);
+	*height = ceil (*height * device_scale);
 }
 
 static EvJob *
@@ -338,17 +363,14 @@ ev_view_presentation_schedule_new_job (EvViewPresentation *pview,
 				       EvJobPriority       priority)
 {
 	EvJob *job;
-        int    view_width, view_height;
+	gint   width, height;
 
 	if (page < 0 || page >= ev_document_get_n_pages (pview->document))
 		return NULL;
 
-        ev_view_presentation_get_view_size (pview, page, &view_width, &view_height);
-	gdouble device_scale = _ev_view_get_device_scale (GTK_WIDGET (pview));
-	view_width = ceil (view_width * device_scale);
-	view_height = ceil (view_height * device_scale);
+	ev_view_presentation_get_texture_size (pview, page, &width, &height);
 	job = ev_job_render_texture_new (pview->document, page, pview->rotation, 0.,
-				       view_width, view_height);
+				       width, height);
 	g_signal_connect (job, "finished",
 			  G_CALLBACK (job_finished_cb),
 			  pview);
@@ -388,6 +410,44 @@ ev_view_presentation_reset_jobs (EvViewPresentation *pview)
         }
 }
 
+/* Whether @job renders its page at the current size, or there is no job */
+static gboolean
+job_has_current_size (EvViewPresentation *pview,
+		      EvJob              *job)
+{
+	EvJobRenderTexture *render;
+	gint                width, height;
+
+	if (job == NULL)
+		return TRUE;
+
+	render = EV_JOB_RENDER_TEXTURE (job);
+	ev_view_presentation_get_texture_size (pview, render->page, &width, &height);
+
+	return render->target_width == width && render->target_height == height;
+}
+
+/* Renders the current page and the ones around it again, if the size of
+ * the widget or its scale changed. The old texture is shown until then */
+static void
+ev_view_presentation_update_texture_size (EvViewPresentation *pview)
+{
+	/* Without a page rendered, the first snapshot renders it at the
+	 * current size and scale */
+	if (pview->curr_job == NULL)
+		return;
+
+	if (job_has_current_size (pview, pview->curr_job) &&
+	    job_has_current_size (pview, pview->next_job) &&
+	    job_has_current_size (pview, pview->prev_job))
+		return;
+
+	ev_view_presentation_reset_jobs (pview);
+	pview->curr_job = ev_view_presentation_schedule_new_job (pview, pview->current_page, EV_JOB_PRIORITY_URGENT);
+	pview->next_job = ev_view_presentation_schedule_new_job (pview, pview->current_page + 1, EV_JOB_PRIORITY_HIGH);
+	pview->prev_job = ev_view_presentation_schedule_new_job (pview, pview->current_page - 1, EV_JOB_PRIORITY_LOW);
+}
+
 static void
 ev_view_presentation_update_current_texture (EvViewPresentation *pview,
 					     GdkTexture    *texture)
@@ -414,6 +474,7 @@ ev_view_presentation_update_current_page (EvViewPresentation *pview,
 
 	ev_view_presentation_animation_cancel (pview);
 	ev_view_presentation_transition_stop (pview);
+	pview->page_shown = FALSE;
 
 	jump = page - pview->current_page;
 
@@ -1297,13 +1358,8 @@ ev_view_presentation_get_property (GObject    *object,
 static void
 ev_view_presentation_notify_scale_factor (EvViewPresentation *pview)
 {
-        /* Without a page rendered, the first snapshot renders it at the
-         * current scale, once the widget has its size */
-        if (!gtk_widget_get_realized (GTK_WIDGET (pview)) || pview->curr_job == NULL)
-                return;
-
-        ev_view_presentation_reset_jobs (pview);
-        ev_view_presentation_update_current_page (pview, pview->current_page);
+	if (gtk_widget_get_realized (GTK_WIDGET (pview)))
+		ev_view_presentation_update_texture_size (pview);
 }
 
 static void
@@ -1362,6 +1418,8 @@ ev_view_presentation_size_allocate (GtkWidget	*widget,
 	GtkWidgetClass *parent_class = GTK_WIDGET_CLASS (
 		ev_view_presentation_parent_class);
 	parent_class->size_allocate (widget, width, height, baseline);
+
+	ev_view_presentation_update_texture_size (pview);
 
 	if (pview->goto_popup)
 		gtk_popover_present (GTK_POPOVER (pview->goto_popup));
