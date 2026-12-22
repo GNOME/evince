@@ -3527,6 +3527,25 @@ ev_view_create_annotation_window (EvView       *view,
 	return window;
 }
 
+static gboolean
+ev_view_annotation_mapping_is_visible (EvView    *view,
+				       gint       page,
+				       EvMapping *mapping)
+{
+	EvViewPrivate *priv = GET_PRIVATE (view);
+	GdkRectangle   view_rect;
+	GdkRectangle   visible_rect;
+
+	_ev_view_transform_doc_rect_to_view_rect (view, page, &mapping->area, &view_rect);
+
+	visible_rect.x = priv->scroll_x;
+	visible_rect.y = priv->scroll_y;
+	visible_rect.width = gtk_widget_get_width (GTK_WIDGET (view));
+	visible_rect.height = gtk_widget_get_height (GTK_WIDGET (view));
+
+	return gdk_rectangle_intersect (&view_rect, &visible_rect, NULL);
+}
+
 static void
 show_annotation_windows (EvView *view,
 			 gint    page)
@@ -3543,6 +3562,7 @@ show_annotation_windows (EvView *view,
 	for (l = ev_mapping_list_get_list (annots); l && l->data; l = g_list_next (l)) {
 		EvAnnotation      *annot;
 		GtkWidget         *window;
+		gboolean           visible;
 
 		annot = ((EvMapping *)(l->data))->data;
 
@@ -3552,12 +3572,13 @@ show_annotation_windows (EvView *view,
 		if (!ev_annotation_markup_has_popup (EV_ANNOTATION_MARKUP (annot)))
 			continue;
 
+		visible = ev_view_annotation_mapping_is_visible (view, page, l->data);
 		window = get_window_for_annot (view, annot);
 		if (window) {
 			EvViewWindowChild *child;
 			child = ev_view_get_window_child (view, window);
-			gtk_widget_set_visible (window, child->visible);
-		} else {
+			gtk_widget_set_visible (window, visible && child->visible);
+		} else if (visible) {
 			ev_view_create_annotation_window (view, annot, parent);
 		}
 	}
