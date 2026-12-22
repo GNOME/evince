@@ -216,19 +216,40 @@ ev_previewer_window_do_print (EvPreviewerWindow *window)
 	}
 }
 
+/* The printer of the settings, or NULL to use the default one */
+static const gchar *
+ev_previewer_window_get_printer_name (EvPreviewerWindow *window)
+{
+	const gchar *printer_name;
+
+	printer_name = gtk_print_settings_get_printer (window->print_settings);
+	if (printer_name == NULL || printer_name[0] == '\0')
+		return NULL;
+
+	return printer_name;
+}
+
 static void
 ev_previewer_window_enumerate_finished (EvPreviewerWindow *window)
 {
 	if (window->printer) {
 		ev_previewer_window_do_print (window);
 	} else {
+		const gchar *printer_name;
 		GError *error = NULL;
 
-		g_set_error (&error,
-			     GTK_PRINT_ERROR,
-			     GTK_PRINT_ERROR_GENERAL,
-			     _("The selected printer “%s” could not be found"),
-			     gtk_print_settings_get_printer (window->print_settings));
+		printer_name = ev_previewer_window_get_printer_name (window);
+		if (printer_name != NULL)
+			g_set_error (&error,
+				     GTK_PRINT_ERROR,
+				     GTK_PRINT_ERROR_GENERAL,
+				     _("The selected printer “%s” could not be found"),
+				     printer_name);
+		else
+			g_set_error_literal (&error,
+					     GTK_PRINT_ERROR,
+					     GTK_PRINT_ERROR_GENERAL,
+					     _("The default printer could not be found"));
 
 		ev_previewer_window_error_dialog_run (window, error);
 		g_error_free (error);
@@ -241,7 +262,7 @@ ev_previewer_window_enumerate_printers (GtkPrinter        *printer,
 {
 	const gchar *printer_name;
 
-	printer_name = gtk_print_settings_get_printer (window->print_settings);
+	printer_name = ev_previewer_window_get_printer_name (window);
 	if ((printer_name
 	     && strcmp (printer_name, gtk_printer_get_name (printer)) == 0) ||
 	    (!printer_name && gtk_printer_is_default (printer))) {
