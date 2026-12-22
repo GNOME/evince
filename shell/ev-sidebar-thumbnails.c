@@ -264,6 +264,13 @@ ev_sidebar_thumbnails_dispose (GObject *object)
 	g_clear_handle_id (&sidebar_thumbnails->priv->refresh_idle_id, g_source_remove);
 	g_clear_handle_id (&sidebar_thumbnails->priv->check_reset_idle_id, g_source_remove);
 
+	if (sidebar_thumbnails->priv->model != NULL) {
+		g_signal_handlers_disconnect_by_data (sidebar_thumbnails->priv->model,
+						      sidebar_thumbnails);
+		g_clear_object (&sidebar_thumbnails->priv->model);
+		ev_sidebar_thumbnails_clear_model (sidebar_thumbnails);
+	}
+
 	g_clear_pointer (&sidebar_thumbnails->priv->loading_icons,
 			 g_hash_table_destroy);
 
@@ -950,7 +957,7 @@ ev_sidebar_thumbnails_set_model (EvSidebarPage   *sidebar_page,
 	if (priv->model == model)
 		return;
 
-	priv->model = model;
+	g_set_object (&priv->model, model);
 	g_signal_connect (model, "notify::document",
 			  G_CALLBACK (ev_sidebar_thumbnails_document_changed_cb),
 			  sidebar_page);
