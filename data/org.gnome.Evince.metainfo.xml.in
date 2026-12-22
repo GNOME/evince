@@ -58,6 +58,23 @@
   <translation type="gettext">evince</translation>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="48.7" type="stable" date="2026-12-22">
+      <description>
+        <p>This release fixes security issues and some bugs:</p>
+        <ul>
+          <li>DVI documents with crafted fonts no longer crash the viewer</li>
+          <li>Send To always attaches the right document, whatever its name is</li>
+          <li>DVI documents open when the viewer is not in the PATH</li>
+          <li>The menu closes when changing to fullscreen or presentation from it</li>
+        </ul>
+      </description>
+      <issues>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2088">#2088</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2178">#2178</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2179">#2179</issue>
+        <issue url="https://gitlab.gnome.org/GNOME/evince/issues/2181">#2181</issue>
+      </issues>
+    </release>
     <release version="48.6" type="stable" date="2026-12-14">
       <description>
         <p>This release fixes a security issue, improves support for screen readers and fixes many bugs:</p>

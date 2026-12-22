@@ -1,4 +1,28 @@
 =============
+Evince   48.7
+=============
+
+backends:
+  * Fix heap overflow loading DVI PK fonts with large character codes (#2178, Germán Poo-Caamaño)
+  * Reject DVI character codes past 65535 (Germán Poo-Caamaño)
+  * Load DVI documents when evince is not in PATH (Germán Poo-Caamaño)
+
+po:
+  * Remove empty keyword in Belarusian translation (Germán Poo-Caamaño)
+
+shell:
+  * Quote the name of the document for Send To (#2181, Germán Poo-Caamaño)
+  * Fix the action menu staying open when changing to fullscreen or presentation from it (#2088, Nelson Benítez León, Germán Poo-Caamaño)
+  * Fix a leak when the sidebar's document changes (Germán Poo-Caamaño)
+
+tests:
+  * Fix the build with C libraries without __GLIBC_PREREQ, such as musl (Khem Raj)
+  * Fix the build without GTK Unix printing (#2179, Germán Poo-Caamaño)
+
+Developers:
+  * Germán Poo-Caamaño, Khem Raj, Nelson Benítez León
+
+=============
 Evince   48.6
 =============
 

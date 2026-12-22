@@ -1,6 +1,14 @@
 Security fixes
 ==============
 
+* Evince 48.7
+
+    * Fix heap overflow loading PK fonts with large character codes
+      in the DVI backend (#2178). (Germán Poo-Caamaño)
+    * Quote the name of the document passed to nautilus-sendto by
+      Send To (#2181). (Germán Poo-Caamaño; reported in Atril by
+      Aditay Kumar, GHSA-rw4p-c4g2-883g)
+
 * Evince 48.6
 
     * Do not trust the size of comics archive entries (#2176).
