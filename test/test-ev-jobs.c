@@ -777,6 +777,112 @@ test_job_scheduler_main_loop (void)
 	g_object_unref (document);
 }
 
+/* A document with one page that it cannot render: it returns no surface,
+ * or one with an error */
+
+typedef struct {
+	EvDocument       parent_instance;
+	cairo_surface_t *surface;
+} TestSurfaceDocument;
+typedef EvDocumentClass TestSurfaceDocumentClass;
+
+GType test_surface_document_get_type (void);
+G_DEFINE_TYPE (TestSurfaceDocument, test_surface_document, EV_TYPE_DOCUMENT)
+
+static cairo_surface_t *
+test_surface_document_render (EvDocument      *document,
+			      EvRenderContext *rc)
+{
+	return g_steal_pointer (&((TestSurfaceDocument *) document)->surface);
+}
+
+static void
+test_surface_document_class_init (TestSurfaceDocumentClass *klass)
+{
+	klass->render = test_surface_document_render;
+}
+
+static void
+test_surface_document_init (TestSurfaceDocument *document)
+{
+}
+
+static void
+surface_destroyed_cb (gboolean *destroyed)
+{
+	*destroyed = TRUE;
+}
+
+static cairo_surface_t *
+create_surface_with_error (gboolean *destroyed)
+{
+	static const cairo_user_data_key_t key;
+	cairo_surface_t *surface;
+
+	*destroyed = FALSE;
+	surface = cairo_image_surface_create (CAIRO_FORMAT_ARGB32, 10, 10);
+	cairo_surface_set_user_data (surface, &key, destroyed,
+				     (cairo_destroy_func_t) surface_destroyed_cb);
+	/* A finished surface cannot be modified */
+	cairo_surface_finish (surface);
+	cairo_surface_mark_dirty (surface);
+	g_assert_cmpint (cairo_surface_status (surface), ==, CAIRO_STATUS_SURFACE_FINISHED);
+
+	return surface;
+}
+
+static void
+run_job_and_fail (EvJob *job)
+{
+	g_assert_cmpint (run_job (job), ==, 1);
+	g_assert_true (ev_job_is_failed (job));
+	g_assert_error (job->error, EV_DOCUMENT_ERROR, EV_DOCUMENT_ERROR_INVALID);
+}
+
+static void
+test_job_surface_errors (void)
+{
+	TestSurfaceDocument *test_document = g_object_new (test_surface_document_get_type (), NULL);
+	EvDocument *document = EV_DOCUMENT (test_document);
+	gint i;
+
+	/* First without a surface, then with an error */
+	for (i = 0; i < 2; i++) {
+		EvJobRenderTexture *render;
+		EvJobThumbnailTexture *thumbnail;
+		EvJobThumbnailCairo *thumbnail_cairo;
+		gboolean destroyed = TRUE;
+
+		if (i == 1)
+			test_document->surface = create_surface_with_error (&destroyed);
+		render = EV_JOB_RENDER_TEXTURE (ev_job_render_texture_new (document, 0, 0, 1.0, 10, 10));
+		run_job_and_fail (EV_JOB (render));
+		g_assert_null (render->texture);
+		g_assert_true (destroyed);
+		g_object_unref (render);
+
+		if (i == 1)
+			test_document->surface = create_surface_with_error (&destroyed);
+		thumbnail = EV_JOB_THUMBNAIL_TEXTURE (ev_job_thumbnail_texture_new_with_target_size (document, 0, 0, 10, 10));
+		run_job_and_fail (EV_JOB (thumbnail));
+		g_assert_null (ev_job_thumbnail_texture_get_texture (thumbnail));
+		g_assert_true (destroyed);
+		g_object_unref (thumbnail);
+
+		if (i == 1)
+			test_document->surface = create_surface_with_error (&destroyed);
+G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+		thumbnail_cairo = EV_JOB_THUMBNAIL_CAIRO (ev_job_thumbnail_cairo_new_with_target_size (document, 0, 0, 10, 10));
+G_GNUC_END_IGNORE_DEPRECATIONS
+		run_job_and_fail (EV_JOB (thumbnail_cairo));
+		g_assert_null (thumbnail_cairo->thumbnail_surface);
+		g_assert_true (destroyed);
+		g_object_unref (thumbnail_cairo);
+	}
+
+	g_object_unref (document);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -787,6 +893,7 @@ main (int argc, char *argv[])
 	if (!ev_init ())
 		g_error ("No document backends found");
 
+	g_test_add_func ("/libview/jobs/surface-errors", test_job_surface_errors);
 	g_test_add_func ("/libview/jobs/state", test_job_state);
 #if EV_TEST_HAVE_PDF
 	g_test_add_func ("/libview/jobs/render", test_job_render);
