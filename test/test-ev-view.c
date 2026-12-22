@@ -2508,10 +2508,14 @@ test_view_link_preview_destroyed (void)
 	g_object_unref (document);
 }
 
-/* A document of two pages, with a link on the first page to the second
- * one, which cannot be rendered */
+/* More than the pages preloaded after the first one */
+#define TEST_NO_RENDER_N_PAGES 10
+
+/* A document with a link on the first page to the last one, which is
+ * rendered only if @render_last. The pages between them never are */
 typedef struct {
 	EvDocument parent;
+	gboolean   render_last;
 } TestNoRenderDocument;
 
 typedef struct {
@@ -2542,7 +2546,7 @@ test_no_render_load_stream (EvDocument          *document,
 static gint
 test_no_render_get_n_pages (EvDocument *document)
 {
-	return 2;
+	return TEST_NO_RENDER_N_PAGES;
 }
 
 static void
@@ -2563,7 +2567,9 @@ test_no_render_render (EvDocument      *document,
 	cairo_t *cr;
 	gint width, height;
 
-	if (rc->page->index != 0)
+	if (rc->page->index != 0 &&
+	    !(((TestNoRenderDocument *) document)->render_last &&
+	      rc->page->index == TEST_NO_RENDER_N_PAGES - 1))
 		return NULL;
 
 	ev_render_context_compute_transformed_size (rc,
@@ -2606,14 +2612,14 @@ test_no_render_get_links (EvDocumentLinks *links,
 	if (page->index != 0)
 		return ev_mapping_list_new (page->index, NULL, g_object_unref);
 
-	dest = ev_link_dest_new_page (1);
+	dest = ev_link_dest_new_page (TEST_NO_RENDER_N_PAGES - 1);
 	action = ev_link_action_new_dest (dest);
 	mapping = g_new (EvMapping, 1);
 	mapping->area.x1 = 10;
 	mapping->area.y1 = 10;
 	mapping->area.x2 = 100;
 	mapping->area.y2 = 50;
-	mapping->data = ev_link_new ("To page 2", action);
+	mapping->data = ev_link_new ("To the last page", action);
 
 	return ev_mapping_list_new (0, g_list_prepend (NULL, mapping), g_object_unref);
 }
@@ -2624,13 +2630,32 @@ test_no_render_document_links_init (EvDocumentLinksInterface *iface)
 	iface->get_links = test_no_render_get_links;
 }
 
+static EvDocumentModel *
+create_no_render_model (gboolean render_last)
+{
+	g_autoptr(GInputStream) stream = g_memory_input_stream_new ();
+	EvDocument      *document;
+	EvDocumentModel *model;
+
+	document = g_object_new (test_no_render_document_get_type (), NULL);
+	((TestNoRenderDocument *) document)->render_last = render_last;
+	g_assert_true (ev_document_load_stream (document, stream,
+						EV_DOCUMENT_LOAD_FLAG_NONE,
+						NULL, NULL));
+
+	model = ev_document_model_new_with_document (document);
+	ev_document_model_set_sizing_mode (model, EV_SIZING_FREE);
+	ev_document_model_set_scale (model, 1.0);
+	g_object_unref (document);
+
+	return model;
+}
+
 /* When the thumbnail of the link preview failed, the popover was removed
  * but not the delay to show it, which then showed a NULL popover */
 static void
 test_view_link_preview_failed_thumbnail (void)
 {
-	g_autoptr(GInputStream) stream = NULL;
-	EvDocument      *document;
 	EvDocumentModel *model;
 	GtkWidget       *window;
 	GtkWidget       *view;
@@ -2642,15 +2667,7 @@ test_view_link_preview_failed_thumbnail (void)
 		return;
 	}
 
-	document = g_object_new (test_no_render_document_get_type (), NULL);
-	stream = g_memory_input_stream_new ();
-	g_assert_true (ev_document_load_stream (document, stream,
-						EV_DOCUMENT_LOAD_FLAG_NONE,
-						NULL, NULL));
-
-	model = ev_document_model_new_with_document (document);
-	ev_document_model_set_sizing_mode (model, EV_SIZING_FREE);
-	ev_document_model_set_scale (model, 1.0);
+	model = create_no_render_model (FALSE);
 	window = create_view_window (model, &view);
 	g_assert_true (wait_for_page_data (view));
 	g_assert_true (ev_view_get_page_extents (EV_VIEW (view), 0, &page_area, &border));
@@ -2662,7 +2679,6 @@ test_view_link_preview_failed_thumbnail (void)
 	run_main_loop_for (100);
 
 	g_object_unref (model);
-	g_object_unref (document);
 }
 
 /* Resizing after a zoom takes several frames, slower under ASan: wait
@@ -3852,7 +3868,7 @@ assert_texture_at_device_pixels (GtkWidget     *widget,
 	g_assert_cmpfloat_with_epsilon (y, round (y), 0.01);
 }
 
-/* The texture of the first page drawn by the view, or NULL */
+/* The texture of the first page drawn by a widget, or NULL */
 static GdkTexture *
 get_page_texture (GtkWidget *view)
 {
@@ -3888,6 +3904,50 @@ wait_for_page_texture (GtkWidget *view,
 	} while (g_get_monotonic_time () < end);
 
 	return texture;
+}
+
+/* The texture created for the preview of a page that is not in the cache
+ * was leaked */
+static void
+test_view_link_preview_texture_freed (void)
+{
+	EvDocumentModel *model;
+	GtkWidget       *window;
+	GtkWidget       *view;
+	GdkRectangle     page_area;
+	GtkBorder        border;
+	GdkTexture      *texture;
+	gint64           end;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	model = create_no_render_model (TRUE);
+	window = create_view_window (model, &view);
+	g_assert_true (wait_for_page_data (view));
+	g_assert_true (ev_view_get_page_extents (EV_VIEW (view), 0, &page_area, &border));
+
+	motion_at (view, page_area.x + border.left + 50, page_area.y + border.top + 30);
+	g_assert_true (wait_for_link_preview (view, TRUE));
+
+	/* The page replaces a spinner, and is drawn once it has a size */
+	end = g_get_monotonic_time () + 5 * G_USEC_PER_SEC;
+	do {
+		run_main_loop_for (10);
+		texture = get_page_texture (gtk_popover_get_child (GTK_POPOVER (get_link_preview (view))));
+	} while (texture == NULL && g_get_monotonic_time () < end);
+	g_assert_nonnull (texture);
+
+	g_object_add_weak_pointer (G_OBJECT (texture), (gpointer *) &texture);
+	g_object_unref (texture);
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	ev_test_wait_until (texture == NULL);
+	g_assert_null (texture);
+
+	g_object_unref (model);
 }
 
 static gdouble
@@ -4574,6 +4634,8 @@ main (int argc, char *argv[])
 			 test_view_link_preview_destroyed);
 	g_test_add_func ("/libview/view/link-preview-failed-thumbnail",
 			 test_view_link_preview_failed_thumbnail);
+	g_test_add_func ("/libview/view/link-preview-texture-freed",
+			 test_view_link_preview_texture_freed);
 	g_test_add_func ("/libview/view/space-return-scroll",
 			 test_view_space_return_scroll);
 	g_test_add_func ("/libview/view/link-preview-hover",

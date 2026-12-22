@@ -22,6 +22,16 @@
 
 G_BEGIN_DECLS
 
+/* Runs the main loop until @condition, at most 10 seconds */
+#define ev_test_wait_until(condition) \
+	G_STMT_START { \
+		gint64 end_ = g_get_monotonic_time () + 10 * G_USEC_PER_SEC; \
+		while (!(condition) && g_get_monotonic_time () < end_) { \
+			if (!g_main_context_iteration (NULL, FALSE)) \
+				g_usleep (1000); \
+		} \
+	} G_STMT_END
+
 gchar           *ev_test_get_uri                (const gchar     *filename);
 EvDocument      *ev_test_load_document          (const gchar     *filename,
 						 GError         **error);
