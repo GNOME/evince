@@ -2410,33 +2410,16 @@ run_main_loop_for (guint ms)
 		g_main_context_iteration (NULL, TRUE);
 }
 
-/* The link preview is shown after a delay, which was not removed when the
- * view was destroyed */
-static void
-test_view_link_preview_destroyed (void)
+/* The area of the first link of the first page to a destination in the
+ * document, in points */
+static EvRectangle
+find_goto_dest_link (EvDocument *document)
 {
-	EvDocument      *document;
-	EvDocumentModel *model;
-	EvMappingList   *links;
-	EvMapping       *mapping = NULL;
-	EvPage          *page;
-	GtkWidget       *window;
-	GtkWidget       *view;
-	GdkRectangle     page_area;
-	GtkBorder        border;
-	GList           *l;
-
-	if (!ev_test_init_gtk ()) {
-		g_test_skip ("No display available");
-		return;
-	}
-
-#if EV_TEST_HAVE_PDF
-	document = ev_test_load_document_or_fail ("test-links.pdf");
-#else
-	g_test_skip ("PDF backend not built");
-	return;
-#endif
+	EvMappingList *links;
+	EvMapping     *mapping = NULL;
+	EvPage        *page;
+	EvRectangle    area;
+	GList         *l;
 
 	page = ev_document_get_page (document, 0);
 	links = ev_document_links_get_links (EV_DOCUMENT_LINKS (document), page);
@@ -2451,6 +2434,38 @@ test_view_link_preview_destroyed (void)
 		}
 	}
 	g_assert_nonnull (mapping);
+	area = mapping->area;
+	ev_mapping_list_unref (links);
+
+	return area;
+}
+
+/* The link preview is shown after a delay, which was not removed when the
+ * view was destroyed */
+static void
+test_view_link_preview_destroyed (void)
+{
+	EvDocument      *document;
+	EvDocumentModel *model;
+	EvRectangle      area;
+	GtkWidget       *window;
+	GtkWidget       *view;
+	GdkRectangle     page_area;
+	GtkBorder        border;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+#if EV_TEST_HAVE_PDF
+	document = ev_test_load_document_or_fail ("test-links.pdf");
+#else
+	g_test_skip ("PDF backend not built");
+	return;
+#endif
+
+	area = find_goto_dest_link (document);
 
 	model = ev_document_model_new_with_document (document);
 	ev_document_model_set_sizing_mode (model, EV_SIZING_FREE);
@@ -2460,14 +2475,13 @@ test_view_link_preview_destroyed (void)
 	g_assert_true (ev_view_get_page_extents (EV_VIEW (view), 0, &page_area, &border));
 
 	motion_at (view,
-		   page_area.x + border.left + (mapping->area.x1 + mapping->area.x2) / 2,
-		   page_area.y + border.top + (mapping->area.y1 + mapping->area.y2) / 2);
+		   page_area.x + border.left + (area.x1 + area.x2) / 2,
+		   page_area.y + border.top + (area.y1 + area.y2) / 2);
 
 	gtk_window_destroy (GTK_WINDOW (window));
 	run_main_loop_for (500);
 
 	g_object_unref (model);
-	ev_mapping_list_unref (links);
 	g_object_unref (document);
 }
 
@@ -3391,7 +3405,6 @@ test_view_ctrl_wheel_zoom_anchor (void)
 #endif
 }
 
-#ifdef EV_TEST_HAVE_XTEST
 static GtkWidget *
 get_link_preview (GtkWidget *view)
 {
@@ -3429,6 +3442,7 @@ wait_for_link_preview (GtkWidget *view,
 	return !timed_out;
 }
 
+#ifdef EV_TEST_HAVE_XTEST
 /* Moves the pointer to a point of page 1 of test-more.pdf, in points from
  * the bottom left corner */
 static void
@@ -3874,11 +3888,12 @@ get_page_width (ViewFixture *fixture)
 }
 
 static gboolean
-fractional_fixture_init (ViewFixture *fixture)
+fractional_fixture_init (ViewFixture *fixture,
+			 const gchar *filename)
 {
 	gdouble scale;
 
-	if (!view_fixture_init (fixture, "shapes.pdf"))
+	if (!view_fixture_init (fixture, filename))
 		return FALSE;
 
 	scale = get_surface_scale (fixture);
@@ -3908,7 +3923,7 @@ test_view_fractional_scale (void)
 	gint           width;
 	gint           i;
 
-	if (!fractional_fixture_init (&f))
+	if (!fractional_fixture_init (&f, "shapes.pdf"))
 		return;
 
 	width = ceil (get_page_width (&f) * get_surface_scale (&f));
@@ -4039,7 +4054,7 @@ test_view_fractional_scale_change (void)
 	gint64      end;
 	gint        width;
 
-	if (!fractional_fixture_init (&f))
+	if (!fractional_fixture_init (&f, "shapes.pdf"))
 		return;
 
 	width = ceil (get_page_width (&f) * get_surface_scale (&f));
@@ -4214,7 +4229,7 @@ test_presentation_fractional_scale (gconstpointer data)
 	GtkWidget     *presentation;
 	GskRenderNode *node;
 
-	if (!fractional_fixture_init (&f))
+	if (!fractional_fixture_init (&f, "shapes.pdf"))
 		return;
 
 	presentation = present_document (&f, inverted);
@@ -4338,6 +4353,56 @@ test_presentation_resize (void)
 	gtk_window_destroy (GTK_WINDOW (window));
 	view_fixture_clear (&f);
 	stop_counting_warnings (handler_id);
+}
+
+/* The link preview drew the page through a filter at fractional scales,
+ * which blurred it */
+static void
+test_view_link_preview_fractional_scale (void)
+{
+	ViewFixture    f;
+	GdkRectangle   page_area;
+	GtkBorder      border;
+	GtkWidget     *preview;
+	GskRenderNode *node = NULL;
+	EvRectangle    area;
+	gdouble        scale;
+	gint64         end;
+
+	if (!fractional_fixture_init (&f, "test-more.pdf"))
+		return;
+
+	g_assert_true (wait_for_page_data (f.view));
+	g_assert_true (ev_view_get_page_extents (EV_VIEW (f.view), 0, &page_area, &border));
+	scale = ev_document_model_get_scale (f.model);
+
+	/* The links of the page are loaded in a job: move until the
+	 * preview is created */
+	area = find_goto_dest_link (f.document);
+	end = g_get_monotonic_time () + 5 * G_USEC_PER_SEC;
+	while (get_link_preview (f.view) == NULL && g_get_monotonic_time () < end) {
+		motion_at (f.view,
+			   page_area.x + border.left + (area.x1 + area.x2) / 2 * scale -
+			   gtk_adjustment_get_value (gtk_scrollable_get_hadjustment (GTK_SCROLLABLE (f.view))),
+			   page_area.y + border.top + (area.y1 + area.y2) / 2 * scale -
+			   gtk_adjustment_get_value (gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (f.view))));
+		run_main_loop_for (50);
+	}
+	g_assert_true (wait_for_link_preview (f.view, TRUE));
+
+	/* The page replaces a spinner, and is drawn once it has a size */
+	end = g_get_monotonic_time () + 5 * G_USEC_PER_SEC;
+	do {
+		run_main_loop_for (10);
+		preview = gtk_popover_get_child (GTK_POPOVER (get_link_preview (f.view)));
+		g_clear_pointer (&node, gsk_render_node_unref);
+		node = snapshot_widget (preview);
+	} while ((node == NULL || find_texture (node) == NULL) && g_get_monotonic_time () < end);
+	g_assert_nonnull (node);
+	assert_texture_at_device_pixels (preview, node);
+
+	gsk_render_node_unref (node);
+	view_fixture_clear (&f);
 }
 
 int
@@ -4469,6 +4534,8 @@ main (int argc, char *argv[])
 			 test_view_fractional_scale);
 	g_test_add_func ("/libview/view/fractional-scale-change",
 			 test_view_fractional_scale_change);
+	g_test_add_func ("/libview/view/link-preview-fractional-scale",
+			 test_view_link_preview_fractional_scale);
 
 	result = g_test_run ();
 
