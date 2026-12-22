@@ -185,8 +185,11 @@ test(
 )
 
 if enable_viewer and enable_pdf
+  hidpi_env = test_env
+  hidpi_env.set('GDK_SCALE', '2')
+
   shell_tests = ['test-ev-window-close', 'test-ev-recent-view',
-                 'test-ev-properties-fonts']
+                 'test-ev-properties-fonts', 'test-ev-thumbnail-frames']
   # There are no portals without gio-unix
   if gio_unix_dep.found()
     shell_tests += 'test-ev-external-links'
@@ -209,6 +212,19 @@ if enable_viewer and enable_pdf
       args: ['--tap'],
       suite: 'shell',
     )
+
+    # The scale of the tests above depends on the display; GDK_SCALE only
+    # works on X11
+    if name == 'test-ev-thumbnail-frames'
+      test(
+        name + '-hidpi',
+        exe,
+        env: hidpi_env,
+        protocol: 'tap',
+        args: ['--tap'],
+        suite: 'shell',
+      )
+    endif
   endforeach
 endif
 
