@@ -2897,9 +2897,6 @@ test_view_home_end (void)
 	gdouble page_size;
 	gdouble value;
 
-	g_test_skip ("Needs the fix of #1745 (!775)");
-	return;
-
 	if (!view_fixture_init (&f, "shapes.pdf"))
 		return;
 
@@ -2951,6 +2948,39 @@ test_view_home_end (void)
 	g_assert_cmpint (ev_document_model_get_page (f.model), ==, 2);
 	g_assert_cmpfloat (gtk_adjustment_get_value (vadjustment), ==, value);
 
+	view_fixture_clear (&f);
+}
+
+/* With the caret on, Home and End move it along the line instead */
+static void
+test_view_home_end_caret (void)
+{
+	ViewFixture f;
+	GtkAdjustment *vadjustment;
+	Caret caret;
+	gdouble value;
+
+	if (!view_fixture_init (&f, "test-a11y.pdf"))
+		return;
+
+	ev_view_set_caret_navigation_enabled (EV_VIEW (f.view), TRUE);
+	ev_document_model_set_sizing_mode (f.model, EV_SIZING_FREE);
+	ev_document_model_set_scale (f.model, 3.0);
+	vadjustment = gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (f.view));
+	wait_for_adjustment_settled (vadjustment);
+
+	caret_connect (&caret, f.view);
+	ev_view_set_caret_cursor_position (EV_VIEW (f.view), 0, 0);
+
+	g_assert_true (move_to_line_end (f.view, 1));
+	g_assert_cmpint (caret.offset, >, 0);
+	value = gtk_adjustment_get_value (vadjustment);
+
+	g_assert_true (move_to_line_end (f.view, -1));
+	g_assert_cmpint (caret.offset, ==, 0);
+	g_assert_cmpfloat (gtk_adjustment_get_value (vadjustment), ==, value);
+
+	g_signal_handlers_disconnect_by_func (f.view, caret_moved_cb, &caret);
 	view_fixture_clear (&f);
 }
 
@@ -4732,6 +4762,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/view/misc", test_view_misc);
 	g_test_add_func ("/libview/view/dual-page-fit", test_view_dual_page_fit);
 	g_test_add_func ("/libview/view/home-end", test_view_home_end);
+	g_test_add_func ("/libview/view/home-end-caret", test_view_home_end_caret);
 	g_test_add_func ("/libview/view/add-annotation-outside-page",
 			 test_view_add_annotation_outside_page);
 	g_test_add_data_func ("/libview/view/media-page-changed",
