@@ -2253,6 +2253,73 @@ wait_for_adjustment_settled (GtkAdjustment *adjustment)
 	}
 }
 
+static void
+page_scroll (ViewFixture  *f,
+	     GtkScrollType scroll)
+{
+	g_signal_emit_by_name (f->view, "scroll", scroll, GTK_ORIENTATION_VERTICAL);
+	wait_for_adjustment_settled (gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (f->view)));
+}
+
+static gboolean
+page_forward_scrolls (ViewFixture *f)
+{
+	GtkAdjustment *vadjustment = gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (f->view));
+
+	gtk_adjustment_set_value (vadjustment, 0);
+	page_scroll (f, GTK_SCROLL_PAGE_FORWARD);
+
+	return gtk_adjustment_get_value (vadjustment) > 0;
+}
+
+/* The keys that scroll stopped working once a key moved the caret, or
+ * activated a form field */
+static void
+test_view_scroll_after_key_binding (void)
+{
+	ViewFixture    f;
+	GLogLevelFlags fatal_mask;
+	gboolean       handled = FALSE;
+	gint           i;
+
+	if (!view_fixture_init (&f, "4-page.pdf"))
+		return;
+
+	g_assert_true (page_forward_scrolls (&f));
+
+	ev_view_set_caret_navigation_enabled (EV_VIEW (f.view), TRUE);
+	g_signal_emit_by_name (f.view, "move-cursor",
+			       GTK_MOVEMENT_VISUAL_POSITIONS, 1, FALSE, &handled);
+	g_assert_true (handled);
+	ev_view_set_caret_navigation_enabled (EV_VIEW (f.view), FALSE);
+	g_assert_true (page_forward_scrolls (&f));
+
+	view_fixture_clear (&f);
+
+	/* The square annotation of test-features.pdf is not implemented */
+	fatal_mask = g_log_set_always_fatal (G_LOG_FATAL_MASK | G_LOG_LEVEL_CRITICAL);
+
+	if (!view_fixture_init (&f, "test-features.pdf"))
+		return;
+
+	/* So that its only page does not fit in the view */
+	ev_document_model_set_sizing_mode (f.model, EV_SIZING_FREE);
+	ev_document_model_set_scale (f.model, 4.0);
+	wait_for_adjustment_settled (gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (f.view)));
+	g_assert_true (page_forward_scrolls (&f));
+
+	/* A text field, which the key does not activate, and a check box */
+	for (i = 0; i < 2; i++) {
+		g_assert_true (focus_next_form_field (f.view));
+		g_signal_emit_by_name (f.view, "activate");
+		g_assert_true (page_forward_scrolls (&f));
+	}
+
+	view_fixture_clear (&f);
+
+	g_log_set_always_fatal (fatal_mask);
+}
+
 static gboolean
 move_to_line_end (GtkWidget *view,
 		  gint       count)
@@ -3506,6 +3573,8 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/view/layers-link", test_view_layers_link);
 	g_test_add_func ("/libview/view/find", test_view_find);
 	g_test_add_func ("/libview/view/caret", test_view_caret);
+	g_test_add_func ("/libview/view/scroll-after-key-binding",
+			 test_view_scroll_after_key_binding);
 	g_test_add_func ("/libview/view/misc", test_view_misc);
 	g_test_add_func ("/libview/view/dual-page-fit", test_view_dual_page_fit);
 	g_test_add_func ("/libview/view/home-end", test_view_home_end);
