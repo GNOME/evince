@@ -497,7 +497,8 @@ ev_view_presentation_update_current_page (EvViewPresentation *pview,
 		else
 			ev_job_scheduler_update_job (pview->curr_job, EV_JOB_PRIORITY_URGENT);
 		pview->prev_job = ev_view_presentation_schedule_new_job (pview, page - 1, EV_JOB_PRIORITY_HIGH);
-		ev_job_scheduler_update_job (pview->next_job, EV_JOB_PRIORITY_LOW);
+		if (pview->next_job != NULL)
+			ev_job_scheduler_update_job (pview->next_job, EV_JOB_PRIORITY_LOW);
 
 		break;
 	case 1:
