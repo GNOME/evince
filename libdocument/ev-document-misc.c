@@ -27,6 +27,21 @@
 
 #include "ev-document-misc.h"
 
+/* The scale of the surface the widget is drawn on, which can be
+ * fractional, unlike gtk_widget_get_scale_factor().
+ */
+static double
+get_surface_scale (GtkWidget *widget)
+{
+        GtkNative  *native = gtk_widget_get_native (widget);
+        GdkSurface *surface = native != NULL ? gtk_native_get_surface (native) : NULL;
+
+        if (surface != NULL)
+                return gdk_surface_get_scale (surface);
+
+        return gtk_widget_get_scale_factor (widget);
+}
+
 static cairo_surface_t *
 ev_document_misc_render_thumbnail_frame (GtkWidget       *widget,
                                          int              width,
@@ -40,9 +55,12 @@ ev_document_misc_render_thumbnail_frame (GtkWidget       *widget,
         double           width_f, height_f;
         cairo_surface_t *surface;
         cairo_t         *cr;
-        double           device_scale_x = 1;
-        double           device_scale_y = 1;
+        double           device_scale_x;
+        double           device_scale_y;
+        double           frame_scale;
         GtkBorder        border = {0, };
+
+        device_scale_x = device_scale_y = get_surface_scale (widget);
 
         if (source_surface) {
                 width_r = cairo_image_surface_get_width (source_surface);
@@ -53,15 +71,17 @@ ev_document_misc_render_thumbnail_frame (GtkWidget       *widget,
 
                 width_r = gdk_pixbuf_get_width (source_pixbuf);
                 height_r = gdk_pixbuf_get_height (source_pixbuf);
-                device_scale_x = device_scale_y = gtk_widget_get_scale_factor (widget);
         } else {
                 width_r = width;
                 height_r = height;
-                device_scale_x = device_scale_y = gtk_widget_get_scale_factor (widget);
         }
 
         width_r /= device_scale_x;
         height_r /= device_scale_y;
+
+        /* The border takes whole device pixels, or it would be blurred at
+         * fractional scales */
+        frame_scale = MAX (floor (device_scale_x), 1) / device_scale_x;
 
         gtk_style_context_save (context);
 
@@ -70,26 +90,32 @@ ev_document_misc_render_thumbnail_frame (GtkWidget       *widget,
                 gtk_style_context_add_class (context, "inverted");
 
         gtk_style_context_get_border (context, &border);
-        width_f = width_r + border.left + border.right;
-        height_f = height_r + border.top + border.bottom;
+        width_f = width_r + (border.left + border.right) * frame_scale;
+        height_f = height_r + (border.top + border.bottom) * frame_scale;
 
         surface = cairo_image_surface_create (CAIRO_FORMAT_ARGB32,
-                                              device_scale_x * width_f,
-                                              device_scale_y * height_f);
+                                              round (device_scale_x * width_f),
+                                              round (device_scale_y * height_f));
 
         cairo_surface_set_device_scale (surface, device_scale_x, device_scale_y);
 
         cr = cairo_create (surface);
         if (source_surface) {
-                cairo_set_source_surface (cr, source_surface, border.left, border.top);
+                cairo_set_source_surface (cr, source_surface,
+                                          border.left * frame_scale,
+                                          border.top * frame_scale);
                 cairo_paint (cr);
         } else if (source_pixbuf) {
-                gdk_cairo_set_source_pixbuf (cr, source_pixbuf, border.left, border.top);
+                gdk_cairo_set_source_pixbuf (cr, source_pixbuf,
+                                             border.left * frame_scale,
+                                             border.top * frame_scale);
                 cairo_paint (cr);
         } else {
                 gtk_render_background (context, cr, 0, 0, width_f, height_f);
         }
-        gtk_render_frame (context, cr, 0, 0, width_f, height_f);
+        cairo_scale (cr, frame_scale, frame_scale);
+        gtk_render_frame (context, cr, 0, 0,
+                          width_f / frame_scale, height_f / frame_scale);
         cairo_destroy (cr);
 
         gtk_style_context_restore (context);
