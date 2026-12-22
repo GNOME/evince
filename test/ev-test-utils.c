@@ -222,3 +222,95 @@ ev_test_ignore_leaks (gboolean ignore)
 	else if (!ignore && __lsan_enable != NULL)
 		__lsan_enable ();
 }
+
+#define DISPLAY_CONFIG "org.gnome.Mutter.DisplayConfig"
+#define DISPLAY_CONFIG_PATH "/org/gnome/Mutter/DisplayConfig"
+
+/* Sets the scale of the first monitor of a mutter on the session bus to
+ * another supported scale with the same integer scale factor, and returns
+ * the old one, or 0 if it cannot */
+gdouble
+ev_test_change_monitor_scale (gdouble new_scale)
+{
+	GDBusConnection *bus;
+	GVariant        *state, *monitors, *monitor, *modes, *mode = NULL, *props;
+	GVariant        *scales, *logical_monitors, *logical;
+	const gchar     *connector, *mode_id;
+	gdouble          old_scale = 0, scale;
+	guint            serial;
+	gsize            i;
+	GError          *error = NULL;
+
+	bus = g_bus_get_sync (G_BUS_TYPE_SESSION, NULL, NULL);
+	if (bus == NULL)
+		return 0;
+
+	state = g_dbus_connection_call_sync (bus, DISPLAY_CONFIG, DISPLAY_CONFIG_PATH,
+					     DISPLAY_CONFIG, "GetCurrentState",
+					     NULL, NULL, G_DBUS_CALL_FLAGS_NONE,
+					     -1, NULL, NULL);
+	if (state == NULL) {
+		g_object_unref (bus);
+		return 0;
+	}
+
+	g_variant_get_child (state, 0, "u", &serial);
+	monitors = g_variant_get_child_value (state, 1);
+	monitor = g_variant_get_child_value (monitors, 0);
+	g_variant_get_child (monitor, 0, "(&ssss)", &connector, NULL, NULL, NULL);
+	modes = g_variant_get_child_value (monitor, 1);
+
+	logical_monitors = g_variant_get_child_value (state, 2);
+	logical = g_variant_get_child_value (logical_monitors, 0);
+	g_variant_get_child (logical, 2, "d", &old_scale);
+
+	for (i = 0; i < g_variant_n_children (modes); i++) {
+		gboolean current = FALSE;
+
+		mode = g_variant_get_child_value (modes, i);
+		props = g_variant_get_child_value (mode, 6);
+		g_variant_lookup (props, "is-current", "b", &current);
+		g_variant_unref (props);
+		if (current)
+			break;
+		g_clear_pointer (&mode, g_variant_unref);
+	}
+	g_assert_nonnull (mode);
+	g_variant_get_child (mode, 0, "&s", &mode_id);
+
+	/* Pick another supported scale with the same scale factor */
+	scales = g_variant_get_child_value (mode, 5);
+	scale = new_scale;
+	for (i = 0; new_scale == 0 && i < g_variant_n_children (scales); i++) {
+		g_variant_get_child (scales, i, "d", &scale);
+		if (ceil (scale) == ceil (old_scale) && scale != floor (scale) &&
+		    fabs (scale - old_scale) > 0.01)
+			new_scale = scale;
+	}
+
+	if (new_scale != 0) {
+		GVariant *reply;
+
+		reply = g_dbus_connection_call_sync (bus, DISPLAY_CONFIG, DISPLAY_CONFIG_PATH,
+						     DISPLAY_CONFIG, "ApplyMonitorsConfig",
+						     g_variant_new_parsed ("(%u, uint32 1, [(0, 0, %d, uint32 0, true, [(%s, %s, @a{sv} {})])], @a{sv} {})",
+									   serial, new_scale, connector, mode_id),
+						     NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, &error);
+		g_assert_no_error (error);
+		g_variant_unref (reply);
+	} else {
+		old_scale = 0;
+	}
+
+	g_variant_unref (scales);
+	g_variant_unref (mode);
+	g_variant_unref (logical);
+	g_variant_unref (logical_monitors);
+	g_variant_unref (modes);
+	g_variant_unref (monitor);
+	g_variant_unref (monitors);
+	g_variant_unref (state);
+	g_object_unref (bus);
+
+	return old_scale;
+}
