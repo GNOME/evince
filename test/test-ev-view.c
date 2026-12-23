@@ -1989,6 +1989,121 @@ out:
 	g_free (output);
 	g_free (uri);
 }
+
+static gboolean
+get_gtk_operation_cb (GSignalInvocationHint *hint,
+		      guint                  n_params,
+		      const GValue          *params,
+		      gpointer               user_data)
+{
+	g_set_object ((GObject **) user_data, g_value_get_object (&params[0]));
+
+	return FALSE;
+}
+
+static gint
+get_page_scaling (GtkWidget *widget)
+{
+	GtkWidget *child;
+	gint       scaling = -1;
+
+	/* The dialog of GTK does not use this widget */
+	if (GTK_IS_COMBO_BOX_TEXT (widget))
+		return gtk_combo_box_get_active (GTK_COMBO_BOX (widget));
+
+	for (child = gtk_widget_get_first_child (widget);
+	     child != NULL && scaling == -1;
+	     child = gtk_widget_get_next_sibling (child))
+		scaling = get_page_scaling (child);
+
+	return scaling;
+}
+
+static gboolean
+is_option_active (GtkWidget   *widget,
+		  const gchar *label)
+{
+	GtkWidget *child;
+	gboolean   active = FALSE;
+
+	if (GTK_IS_CHECK_BUTTON (widget) &&
+	    g_strcmp0 (gtk_check_button_get_label (GTK_CHECK_BUTTON (widget)), label) == 0)
+		return gtk_check_button_get_active (GTK_CHECK_BUTTON (widget));
+
+	for (child = gtk_widget_get_first_child (widget);
+	     child != NULL && !active;
+	     child = gtk_widget_get_next_sibling (child))
+		active = is_option_active (child, label);
+
+	return active;
+}
+
+/* Issue #2027: the options of Page Handling were taken only when the
+ * dialog applied its widget, which the print portal does not have. Here
+ * the dialog has it, but does not apply it. The paper size and the
+ * borders are only for the dialog, as the portal does not show them */
+static void
+test_print_page_handling_not_applied (gconstpointer data)
+{
+	gboolean           saved = GPOINTER_TO_INT (data);
+#if EV_TEST_HAVE_PDF
+	EvDocument        *document;
+	EvPrintOperation  *op;
+	GtkPrintOperation *gtk_op = NULL;
+	GtkPrintSettings  *settings;
+	PrintDialogs       dialogs = { NULL, NULL };
+	g_autoptr(GtkPageSetup) setup = gtk_page_setup_new ();
+	g_autoptr(GtkPaperSize) paper = gtk_paper_size_copy (gtk_page_setup_get_paper_size (setup));
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	document = ev_test_load_document_or_fail ("test-dual-sizes.pdf");
+	op = ev_print_operation_new (document);
+	settings = gtk_print_settings_new ();
+	if (saved) {
+		gtk_print_settings_set_bool (settings, "evince-print-setting-page-autorotate", FALSE);
+		gtk_print_settings_set_int (settings, "evince-print-setting-page-scale", 2);
+		gtk_print_settings_set_bool (settings, "evince-print-setting-page-size", TRUE);
+		gtk_print_settings_set_bool (settings, "evince-print-setting-page-draw-borders", TRUE);
+	}
+	ev_print_operation_set_print_settings (op, settings);
+	g_object_unref (settings);
+
+	/* The only way to the operation of GTK, as we do not export it */
+	g_signal_add_emission_hook (g_signal_lookup ("create-custom-widget",
+						     GTK_TYPE_PRINT_OPERATION),
+				    0, get_gtk_operation_cb, &gtk_op, NULL);
+	ev_print_operation_run (op, NULL);
+	g_assert_nonnull (gtk_op);
+
+	/* The first page is landscape, the second one portrait */
+	g_signal_emit_by_name (gtk_op, "request-page-setup", NULL, 0, setup);
+	g_assert_cmpint (gtk_page_setup_get_orientation (setup), ==,
+			 saved ? GTK_PAGE_ORIENTATION_PORTRAIT : GTK_PAGE_ORIENTATION_LANDSCAPE);
+	g_signal_emit_by_name (gtk_op, "request-page-setup", NULL, 1, setup);
+	g_assert_cmpint (gtk_page_setup_get_orientation (setup), ==,
+			 GTK_PAGE_ORIENTATION_PORTRAIT);
+	g_assert_true (gtk_paper_size_is_equal (gtk_page_setup_get_paper_size (setup), paper));
+
+	find_print_dialogs (&dialogs);
+	g_assert_nonnull (dialogs.print_dialog);
+	g_assert_cmpint (is_option_active (dialogs.print_dialog,
+					   "Select page size using document page size"), ==, saved);
+	g_assert_cmpint (is_option_active (dialogs.print_dialog,
+					   "Draw border around pages"), ==, saved);
+	/* Shrink by default, or the saved Fit to Printable Area */
+	g_assert_cmpint (get_page_scaling (dialogs.print_dialog), ==, saved ? 2 : 1);
+	gtk_dialog_response (GTK_DIALOG (dialogs.print_dialog), GTK_RESPONSE_CANCEL);
+	g_object_unref (gtk_op);
+	g_object_unref (op);
+	g_object_unref (document);
+#else
+	g_test_skip ("PDF backend not built");
+#endif
+}
 #endif /* GTKUNIXPRINT_ENABLED */
 
 static GtkWidget *
@@ -4998,6 +5113,12 @@ main (int argc, char *argv[])
 			      "shapes.pdf", test_print_export_range_past_end);
 	g_test_add_func ("/libview/print-operation/cancel-running-job-then-finalize",
 			 test_print_cancel_running_job_then_finalize);
+	g_test_add_data_func ("/libview/print-operation/page-handling-not-applied/default",
+			      GINT_TO_POINTER (FALSE),
+			      test_print_page_handling_not_applied);
+	g_test_add_data_func ("/libview/print-operation/page-handling-not-applied/saved",
+			      GINT_TO_POINTER (TRUE),
+			      test_print_page_handling_not_applied);
 #endif
 	g_test_add_func ("/libview/view/focus-document-changed",
 			 test_view_focus_document_changed);
