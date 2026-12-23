@@ -671,6 +671,7 @@ ev_document_factory_add_filters (GtkFileChooser *chooser, EvDocument *document)
 	gtk_file_filter_set_name (filter, _("All Documents"));
 	g_list_foreach (ev_backends_list, (GFunc)file_filter_add_mime_types, filter);
 	gtk_file_chooser_add_filter (chooser, filter);
+	g_object_unref (filter);
 
 	if (document) {
 		EvBackendInfo *info;
@@ -681,6 +682,7 @@ ev_document_factory_add_filters (GtkFileChooser *chooser, EvDocument *document)
 		gtk_file_filter_set_name (filter, info->type_desc);
 		file_filter_add_mime_types (info, filter);
 		gtk_file_chooser_add_filter (chooser, filter);
+		g_object_unref (filter);
 	} else {
 		GList *l;
 
@@ -691,6 +693,7 @@ ev_document_factory_add_filters (GtkFileChooser *chooser, EvDocument *document)
 			gtk_file_filter_set_name (filter, info->type_desc);
 			file_filter_add_mime_types (info, filter);
 			gtk_file_chooser_add_filter (chooser, filter);
+			g_object_unref (filter);
 		}
 	}
 
@@ -698,6 +701,7 @@ ev_document_factory_add_filters (GtkFileChooser *chooser, EvDocument *document)
 	gtk_file_filter_set_name (filter, _("All Files"));
 	gtk_file_filter_add_pattern (filter, "*");
 	gtk_file_chooser_add_filter (chooser, filter);
+	g_object_unref (filter);
 
 	gtk_file_chooser_set_filter (chooser,
 				     document == NULL ? document_filter : default_filter);
