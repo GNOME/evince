@@ -28,6 +28,7 @@
 #include "ev-init.h"
 #include "ev-job-scheduler.h"
 #include "ev-test-utils.h"
+#include "ev-sidebar.h"
 #include "ev-sidebar-annotations.h"
 #include "ev-sidebar-page.h"
 #include "ev-sidebar-thumbnails.h"
@@ -690,6 +691,45 @@ test_window_close_compressed (void)
 	g_unlink (path);
 }
 
+/* The sidebar leaked the list of its pages, and the pages in it, every
+ * time the document changed */
+static void
+test_window_close_frees_sidebar_pages (void)
+{
+	EvDocument *document;
+	EvWindow   *window;
+	GtkWidget  *stack;
+	GListModel *pages;
+	GObject    *page;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	document = ev_test_load_document_or_fail ("shapes.pdf");
+	window = ev_window_new ();
+	g_object_add_weak_pointer (G_OBJECT (window), (gpointer *) &window);
+	ev_window_open_document (window, document, NULL, EV_WINDOW_MODE_NORMAL, NULL);
+
+	stack = find_widget_of_type (find_widget_of_type (GTK_WIDGET (window), EV_TYPE_SIDEBAR),
+				     GTK_TYPE_STACK);
+	pages = G_LIST_MODEL (gtk_stack_get_pages (GTK_STACK (stack)));
+	page = g_list_model_get_item (pages, 0);
+	g_object_add_weak_pointer (G_OBJECT (pages), (gpointer *) &pages);
+	g_object_add_weak_pointer (page, (gpointer *) &page);
+	g_object_unref (page);
+	g_object_unref (pages);
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	ev_test_wait_until (window == NULL);
+	g_assert_null (window);
+	g_assert_null (pages);
+	g_assert_null (page);
+
+	g_object_unref (document);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -746,6 +786,8 @@ main (int argc, char *argv[])
 			 test_window_modified_after_close);
 	g_test_add_func ("/shell/window/close-compressed",
 			 test_window_close_compressed);
+	g_test_add_func ("/shell/window/close-frees-sidebar-pages",
+			 test_window_close_frees_sidebar_pages);
 
 	g_test_add_func ("/shell/sidebar-thumbnails/destroy-with-pending-idle",
 			 test_thumbnails_destroy_with_pending_idle);
