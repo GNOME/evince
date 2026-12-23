@@ -207,3 +207,18 @@ ev_test_init_gtk (void)
 
 	return have_display;
 }
+
+/* Only in the builds with LeakSanitizer */
+extern void __lsan_disable (void) __attribute__ ((weak));
+extern void __lsan_enable (void) __attribute__ ((weak));
+
+/* For the calls to libraries that leak, e.g. GTK leaks the stream of the
+ * files that it prints */
+void
+ev_test_ignore_leaks (gboolean ignore)
+{
+	if (ignore && __lsan_disable != NULL)
+		__lsan_disable ();
+	else if (!ignore && __lsan_enable != NULL)
+		__lsan_enable ();
+}

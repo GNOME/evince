@@ -1744,6 +1744,35 @@ count_status_cb (EvPrintOperation *op,
 	(*n_status)++;
 }
 
+static void
+done_cb (EvPrintOperation       *op,
+	 GtkPrintOperationResult result,
+	 gint                   *done)
+{
+	*done = result;
+}
+
+static gboolean
+has_open_file (const gchar *name)
+{
+	GDir        *dir = g_dir_open ("/proc/self/fd", 0, NULL);
+	const gchar *fd;
+	gboolean     found = FALSE;
+
+	if (dir == NULL)
+		return FALSE;
+
+	while (!found && (fd = g_dir_read_name (dir)) != NULL) {
+		g_autofree gchar *link = g_build_filename ("/proc/self/fd", fd, NULL);
+		g_autofree gchar *path = g_file_read_link (link, NULL);
+
+		found = path != NULL && strstr (path, name) != NULL;
+	}
+	g_dir_close (dir);
+
+	return found;
+}
+
 /* A page range past the last page was accepted, and the export loop then
  * asked for pages past the end of the document: it crashed or never ended,
  * depending on the backend */
@@ -1755,11 +1784,15 @@ test_print_export_range_past_end (gconstpointer data)
 	EvPrintOperation *op;
 	GtkPrintSettings *settings;
 	GtkPageRange      range;
+	GtkPageRange      odd_pages[] = { { 0, 0 }, { 2, 2 }, { 4, 4 } };
 	PrintDialogs      dialogs = { NULL, NULL };
 	gboolean          timed_out = FALSE;
 	gint              n_status = 0;
+	gint              done = -1;
 	guint             timeout_id;
 	gchar            *output, *uri;
+	gint              i;
+	gint              stdin_flags = fcntl (STDIN_FILENO, F_GETFD);
 
 	if (!ev_test_init_gtk ()) {
 		g_test_skip ("No display available");
@@ -1791,9 +1824,9 @@ test_print_export_range_past_end (gconstpointer data)
 	gtk_print_settings_set_print_pages (settings, GTK_PRINT_PAGES_RANGES);
 	gtk_print_settings_set_page_ranges (settings, &range, 1);
 	ev_print_operation_set_print_settings (op, settings);
-	g_object_unref (settings);
 
 	g_signal_connect (op, "status-changed", G_CALLBACK (count_status_cb), &n_status);
+	g_signal_connect (op, "done", G_CALLBACK (done_cb), &done);
 	ev_print_operation_run (op, NULL);
 
 	find_print_dialogs (&dialogs);
@@ -1810,23 +1843,57 @@ test_print_export_range_past_end (gconstpointer data)
 	}
 	g_source_remove (timeout_id);
 
-	gtk_dialog_response (GTK_DIALOG (dialogs.print_dialog), GTK_RESPONSE_OK);
+	/* The selection is rejected with a message, and nothing is exported.
+	 * The dialog stays open to try again */
+	for (i = 0; i < 2; i++) {
+		gtk_dialog_response (GTK_DIALOG (dialogs.print_dialog), GTK_RESPONSE_OK);
 
-	/* The selection is rejected with a message, and nothing is exported */
-	timeout_id = g_timeout_add_seconds (10, timeout_cb, &timed_out);
-	while (!timed_out && dialogs.message_dialog == NULL && n_status < 50) {
-		g_main_context_iteration (NULL, TRUE);
-		find_print_dialogs (&dialogs);
+		dialogs.message_dialog = NULL;
+		timeout_id = g_timeout_add_seconds (10, timeout_cb, &timed_out);
+		while (!timed_out && dialogs.message_dialog == NULL && n_status < 50) {
+			g_main_context_iteration (NULL, TRUE);
+			find_print_dialogs (&dialogs);
+		}
+		if (!timed_out)
+			g_source_remove (timeout_id);
+		g_assert_cmpint (n_status, ==, 0);
+		g_assert_nonnull (dialogs.message_dialog);
+		gtk_window_destroy (GTK_WINDOW (dialogs.message_dialog));
+		g_assert_false (has_open_file ("evince_print."));
+
+		/* Issue #95: only the even pages of "1,3,5" */
+		gtk_print_settings_set_page_ranges (settings, odd_pages, G_N_ELEMENTS (odd_pages));
+		gtk_print_settings_set_page_set (settings, GTK_PAGE_SET_EVEN);
+		gtk_print_unix_dialog_set_settings (GTK_PRINT_UNIX_DIALOG (dialogs.print_dialog), settings);
 	}
-	if (!timed_out)
-		g_source_remove (timeout_id);
-	g_assert_cmpint (n_status, ==, 0);
-	g_assert_nonnull (dialogs.message_dialog);
-	gtk_window_destroy (GTK_WINDOW (dialogs.message_dialog));
+
+	if (g_str_has_suffix (data, ".dvi")) {
+		g_autofree gchar *dvipdfm = g_find_program_in_path ("dvipdfm");
+
+		if (dvipdfm == NULL) {
+			g_test_skip ("Exporting DVI needs dvipdfm");
+			goto out;
+		}
+	}
+
+	/* A valid selection is exported */
+	gtk_print_settings_set_page_set (settings, GTK_PAGE_SET_ALL);
+	gtk_print_unix_dialog_set_settings (GTK_PRINT_UNIX_DIALOG (dialogs.print_dialog), settings);
+	ev_test_ignore_leaks (TRUE);
+	gtk_dialog_response (GTK_DIALOG (dialogs.print_dialog), GTK_RESPONSE_OK);
+	dialogs.print_dialog = NULL;
+	ev_test_wait_until (done != -1);
+	ev_test_ignore_leaks (FALSE);
+	g_assert_cmpint (done, ==, GTK_PRINT_OPERATION_RESULT_APPLY);
+	g_assert_true (g_file_test (output, G_FILE_TEST_EXISTS));
 
 out:
-	gtk_dialog_response (GTK_DIALOG (dialogs.print_dialog), GTK_RESPONSE_CANCEL);
+	if (dialogs.print_dialog != NULL)
+		gtk_dialog_response (GTK_DIALOG (dialogs.print_dialog), GTK_RESPONSE_CANCEL);
+	g_object_unref (settings);
 	g_object_unref (op);
+	/* The descriptor of a file never created is not 0 */
+	g_assert_cmpint (fcntl (STDIN_FILENO, F_GETFD), ==, stdin_flags);
 	g_object_unref (document);
 	g_unlink (output);
 	g_free (output);

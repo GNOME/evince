@@ -48,5 +48,6 @@ void             ev_test_assert_pixel           (cairo_surface_t *surface,
 						 guint32          rgb);
 gboolean         ev_test_can_decode_images      (void);
 gboolean         ev_test_init_gtk               (void);
+void             ev_test_ignore_leaks           (gboolean         ignore);
 
 G_END_DECLS
