@@ -197,8 +197,13 @@ ev_test_init_gtk (void)
 {
 	static gint have_display = -1;
 
-	if (have_display == -1)
+	if (have_display == -1) {
 		have_display = gtk_init_check ();
+		/* Do not look for the printers of the system or the network */
+		if (have_display)
+			g_object_set (gtk_settings_get_default (),
+				      "gtk-print-backends", "file", NULL);
+	}
 
 	return have_display;
 }
