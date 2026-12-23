@@ -190,7 +190,7 @@ find_dialog (EvWindow *window)
 	for (i = 0; i < g_list_model_get_n_items (toplevels); i++) {
 		g_autoptr(GtkWindow) toplevel = g_list_model_get_item (toplevels, i);
 
-		if (GTK_IS_MESSAGE_DIALOG (toplevel) &&
+		if (GTK_IS_DIALOG (toplevel) &&
 		    gtk_window_get_transient_for (toplevel) == GTK_WINDOW (window))
 			return toplevel;
 	}
@@ -289,6 +289,49 @@ test_window_close_editing_form_field (gconstpointer data)
 	g_assert_null (window);
 }
 
+/* The saved copy lacked the edit too */
+static void
+test_window_save_as_editing_form_field (void)
+{
+	EvWindow         *window;
+	EvFormField      *field;
+	GtkWidget        *text_view;
+	GtkWindow        *dialog;
+	g_autofree gchar *uri = NULL;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	uri = ev_test_get_uri ("test-more.pdf");
+	window = ev_window_new ();
+	g_object_add_weak_pointer (G_OBJECT (window), (gpointer *) &window);
+	ev_window_open_uri (window, uri, NULL, EV_WINDOW_MODE_NORMAL, NULL);
+	gtk_window_present (GTK_WINDOW (window));
+
+	text_view = focus_form_field (wait_for_view (window), GTK_TYPE_TEXT_VIEW);
+	field = g_object_get_data (G_OBJECT (text_view), "form-field");
+	gtk_text_buffer_set_text (gtk_text_view_get_buffer (GTK_TEXT_VIEW (text_view)),
+				  "Edited", -1);
+	g_assert_true (field->changed);
+	g_action_group_activate_action (G_ACTION_GROUP (window), "save-as", NULL);
+	g_assert_false (field->changed);
+	dialog = find_dialog (window);
+	g_assert_nonnull (dialog);
+	gtk_dialog_response (GTK_DIALOG (dialog), GTK_RESPONSE_CANCEL);
+	ev_test_wait_until (find_dialog (window) == NULL);
+	g_assert_null (find_dialog (window));
+
+	/* The edit is already in the document, or this would not ask */
+	g_action_group_activate_action (G_ACTION_GROUP (window), "close", NULL);
+	g_assert_nonnull (find_dialog (window));
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	ev_test_wait_until (window == NULL);
+	g_assert_null (window);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -335,6 +378,8 @@ main (int argc, char *argv[])
 	g_test_add_data_func ("/shell/window/close-editing-list-field",
 			      &list_field,
 			      test_window_close_editing_form_field);
+	g_test_add_func ("/shell/window/save-as-editing-field",
+			 test_window_save_as_editing_form_field);
 
 	g_test_add_func ("/shell/sidebar-thumbnails/destroy-with-pending-idle",
 			 test_thumbnails_destroy_with_pending_idle);
