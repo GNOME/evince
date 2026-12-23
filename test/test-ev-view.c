@@ -2026,14 +2026,15 @@ test_view_focus_document_changed (void)
 }
 
 static GtkWidget *
-find_entry (GtkWidget *view)
+find_child (GtkWidget *view,
+	    GType      type)
 {
 	GtkWidget *child;
 
 	for (child = gtk_widget_get_first_child (view);
 	     child != NULL;
 	     child = gtk_widget_get_next_sibling (child)) {
-		if (GTK_IS_ENTRY (child))
+		if (G_TYPE_CHECK_INSTANCE_TYPE (child, type))
 			return child;
 	}
 
@@ -2051,7 +2052,7 @@ focus_text_form_field (GtkWidget *view)
 	for (i = 0; i < 10 && entry == NULL; i++) {
 		if (!focus_next_form_field (view))
 			break;
-		entry = find_entry (view);
+		entry = find_child (view, GTK_TYPE_ENTRY);
 	}
 
 	return entry;
@@ -2196,6 +2197,44 @@ test_view_form_field_text_case (void)
 	g_object_unref (document);
 
 	g_log_set_always_fatal (fatal_mask);
+}
+
+/* The field was shown empty, and its edits were not saved */
+static void
+test_view_form_field_text_multiline (void)
+{
+	ViewFixture    f;
+	EvFormField   *field;
+	GtkWidget     *text_view = NULL;
+	GtkTextBuffer *buffer;
+	gchar         *text;
+	gint           i;
+
+	if (!view_fixture_init (&f, "test-more.pdf"))
+		return;
+
+	for (i = 0; i < 10 && text_view == NULL; i++) {
+		g_assert_true (focus_next_form_field (f.view));
+		text_view = find_child (f.view, GTK_TYPE_TEXT_VIEW);
+	}
+	g_assert_nonnull (text_view);
+	field = g_object_ref (g_object_get_data (G_OBJECT (text_view), "form-field"));
+
+	buffer = gtk_text_view_get_buffer (GTK_TEXT_VIEW (text_view));
+	g_object_get (buffer, "text", &text, NULL);
+	g_assert_cmpstr (text, ==, "Hello");
+	g_free (text);
+
+	/* The field is saved when it loses the focus */
+	gtk_text_buffer_set_text (buffer, "Two\nlines", -1);
+	gtk_window_set_focus (GTK_WINDOW (f.window), NULL);
+	text = ev_document_forms_form_field_text_get_text (EV_DOCUMENT_FORMS (f.document),
+							   field);
+	g_assert_cmpstr (text, ==, "Two\nlines");
+	g_free (text);
+
+	g_object_unref (field);
+	view_fixture_clear (&f);
 }
 
 /* The view keeps the form fields of the document in its page cache. To
@@ -4903,6 +4942,8 @@ main (int argc, char *argv[])
 			 test_view_form_field_text_unchanged);
 	g_test_add_func ("/libview/view/form-field-text-case",
 			 test_view_form_field_text_case);
+	g_test_add_func ("/libview/view/form-field-text-multiline",
+			 test_view_form_field_text_multiline);
 	g_test_add_func ("/libview/view/form-field-radio-checked",
 			 test_view_form_field_radio_checked);
 	g_test_add_func ("/libview/view/link-preview-invalid-dest",
