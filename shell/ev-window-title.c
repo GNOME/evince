@@ -43,6 +43,7 @@ struct _EvWindowTitle
 	EvWindow *window;
 	EvWindowTitleType type;
 	EvDocument *document;
+	gboolean modified;
 	char *filename;
 	char *doc_title;
 	char *dirname;
@@ -142,6 +143,13 @@ ev_window_title_update (EvWindowTitle *window_title)
 		} else if (title) {
 			adw_window_title_set_title (title_widget, title);
 		}
+		if (window_title->modified) {
+			const char *current = adw_window_title_get_title (title_widget);
+			g_autofree char *marked = ltr ? g_strconcat (current, " •", NULL)
+						      : g_strconcat ("• ", current, NULL);
+
+			adw_window_title_set_title (title_widget, marked);
+		}
 		if (window_title->dirname)
 			gtk_widget_set_tooltip_text (GTK_WIDGET (toolbar),
 						     window_title->dirname);
@@ -219,6 +227,7 @@ ev_window_title_set_document (EvWindowTitle *window_title,
 		gchar *filepath;
 		gchar *dirname;
 
+		window_title->modified = ev_document_get_modified (window_title->document);
 		doc_title = g_strdup (ev_document_get_title (window_title->document));
 
 		/* Make sure we get a valid title back */
@@ -256,6 +265,18 @@ ev_window_title_set_filename (EvWindowTitle *window_title,
 
 	g_free (window_title->filename);
 	window_title->filename = g_strdup (filename);
+
+	ev_window_title_update (window_title);
+}
+
+void
+ev_window_title_set_modified (EvWindowTitle *window_title,
+			      gboolean       modified)
+{
+	if (window_title->modified == modified)
+		return;
+
+	window_title->modified = modified;
 
 	ev_window_title_update (window_title);
 }

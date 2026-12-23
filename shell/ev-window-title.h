@@ -40,6 +40,8 @@ void           ev_window_title_set_document (EvWindowTitle     *window_title,
 					     EvDocument        *document);
 void	       ev_window_title_set_filename (EvWindowTitle     *window_title,
 					     const char        *filename);
+void	       ev_window_title_set_modified (EvWindowTitle     *window_title,
+					     gboolean           modified);
 void	       ev_window_title_free         (EvWindowTitle     *window_title);
 
 G_END_DECLS

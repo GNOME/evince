@@ -187,9 +187,7 @@ typedef struct {
 	EvMetadata *metadata;
 	EvBookmarks *bookmarks;
 
-	/* Has the document been modified? */
-	gboolean is_modified;
-	gulong   modified_handler_id;
+	gulong modified_handler_id;
 
 	/* Load params */
 	EvLinkDest       *dest;
@@ -1669,7 +1667,6 @@ ev_window_set_document (EvWindow *ev_window, EvDocument *document)
 		ev_window_run_presentation (ev_window);
 	}
 
-	priv->is_modified = FALSE;
 	priv->modified_handler_id = g_signal_connect (document, "notify::modified", G_CALLBACK (ev_window_document_modified_cb), ev_window);
 
 	g_clear_handle_id (&priv->setup_document_idle, g_source_remove);
@@ -5132,31 +5129,27 @@ document_changed_cb (EvDocumentModel *model,
 				ev_document_model_get_document (model));
 }
 
+static gboolean
+update_modified_title (EvWindow *ev_window)
+{
+	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
+
+	/* Both are NULL when the window was closed */
+	if (priv->title != NULL && priv->document != NULL)
+		ev_window_title_set_modified (priv->title,
+					      ev_document_get_modified (priv->document));
+
+	return G_SOURCE_REMOVE;
+}
+
+/* When saving a copy, this runs in the thread of the job */
 static void
 ev_window_document_modified_cb (EvDocument *document,
                                 GParamSpec *pspec,
                                 EvWindow   *ev_window)
 {
-	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
-	AdwHeaderBar *header_bar = ev_toolbar_get_header_bar (EV_TOOLBAR (priv->toolbar));
-	AdwWindowTitle *window_title = ADW_WINDOW_TITLE (
-		adw_header_bar_get_title_widget (header_bar));
-	const gchar *title = adw_window_title_get_title (window_title);
-	gchar *new_title;
-
-	if (priv->is_modified)
-		return;
-
-	priv->is_modified = TRUE;
-	if (gtk_widget_get_direction (GTK_WIDGET (ev_window)) == GTK_TEXT_DIR_RTL)
-		new_title = g_strconcat ("• ", title, NULL);
-	else
-		new_title = g_strconcat (title, " •", NULL);
-
-	if (new_title) {
-		adw_window_title_set_title (window_title, new_title);
-		g_free (new_title);
-	}
+	g_idle_add_full (G_PRIORITY_DEFAULT, (GSourceFunc) update_modified_title,
+			 g_object_ref (ev_window), g_object_unref);
 }
 
 
