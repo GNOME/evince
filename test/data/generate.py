@@ -15,6 +15,7 @@
 # at the top right and a blue square at the bottom right.  The bottom left
 # quarter is white.  Raster formats use 1 pixel per point (72 dpi).
 
+import codecs
 import io
 import os
 import shutil
@@ -725,7 +726,7 @@ def make_labels_outline_pdf():
     outlines = w.reserve()
     item = w.reserve()
     content = w.stream('', '')
-    kids = [w.reserve() for _ in range(3)]
+    kids = [w.reserve() for _ in range(5)]
     for kid in kids:
         w.set(kid, '<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %d %d] '
                    '/Contents %d 0 R >>' % (pages, WIDTH, HEIGHT, content))
@@ -735,10 +736,14 @@ def make_labels_outline_pdf():
                     % (item, item))
     w.set(pages, '<< /Type /Pages /Kids [%s] /Count %d >>'
                  % (' '.join('%d 0 R' % kid for kid in kids), len(kids)))
-    # Issue #2123: labels that are neither numbers nor Roman numerals
+    # Issue #2123: labels that are neither numbers nor Roman numerals, two
+    # with an accent, composed and decomposed, and markup characters
+    labels = [(codecs.BOM_UTF16_BE + label.encode('utf-16-be')).hex()
+              for label in ('Año <1>', 'An\u0303o <2>')]
     w.set(catalog, '<< /Type /Catalog /Pages %d 0 R /Outlines %d 0 R '
-                   '/PageLabels << /Nums [0 << /S /D /P (6-) /St 131 >>] >> >>'
-                   % (pages, outlines))
+                   '/PageLabels << /Nums [0 << /S /D /P (6-) /St 131 >> '
+                   '3 << /P <%s> >> 4 << /P <%s> >>] >> >>'
+                   % (pages, outlines, *labels))
     w.write(out('test-labels-outline.pdf'), catalog)
 
 

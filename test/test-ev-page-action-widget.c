@@ -117,6 +117,24 @@ test_page_label_with_outline (void)
 	g_assert_cmpstr (label, ==, "6-132");
 	g_free (label);
 
+	/* The accents may be composed or decomposed in the document */
+	label = activate_with_text (action_widget, "Año <1>");
+	g_assert_cmpstr (label, ==, "Año <1>");
+	g_free (label);
+
+	label = activate_with_text (action_widget, "Año <2>");
+	g_assert_cmpstr (label, ==, "An\u0303o <2>");
+	g_free (label);
+
+	label = activate_with_text (action_widget, "An\u0303o <2>");
+	g_assert_cmpstr (label, ==, "An\u0303o <2>");
+	g_free (label);
+
+	/* Issue #1518: fullwidth numbers, and a fullwidth space */
+	label = activate_with_text (action_widget, "２\u3000");
+	g_assert_cmpstr (label, ==, "2");
+	g_free (label);
+
 	/* A page number is still a page */
 	label = activate_with_text (action_widget, "2");
 	g_assert_cmpstr (label, ==, "2");
