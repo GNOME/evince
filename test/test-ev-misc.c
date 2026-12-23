@@ -20,6 +20,10 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <glib/gstdio.h>
+#ifdef G_OS_UNIX
+#include <signal.h>
+#include <sys/resource.h>
+#endif
 
 #include "ev-test-utils.h"
 
@@ -987,6 +991,52 @@ test_uncompress_invalid (void)
 	g_assert_nonnull (error);
 }
 
+#ifdef G_OS_UNIX
+/* As with a full disk: the file was returned as it was, truncated */
+static void
+test_uncompress_truncated (void)
+{
+	const rlim_t limits[] = { 1024, 1500 };
+	g_autofree gchar *source = ev_test_get_uri ("shapes.pdf");
+	g_autofree gchar *compressed = NULL;
+	g_autofree gchar *program = g_find_program_in_path ("gzip");
+	g_autoptr(GError) error = NULL;
+	struct rlimit limit;
+	rlim_t old_limit;
+	void (*old_handler) (int);
+	guint i;
+
+	if (program == NULL) {
+		g_test_skip ("gzip is not installed");
+		return;
+	}
+
+	compressed = ev_file_compress (source, EV_COMPRESSION_GZIP, &error);
+	g_assert_no_error (error);
+
+	old_handler = signal (SIGXFSZ, SIG_IGN);
+	g_assert_cmpint (getrlimit (RLIMIT_FSIZE, &limit), ==, 0);
+	old_limit = limit.rlim_cur;
+
+	for (i = 0; i < G_N_ELEMENTS (limits); i++) {
+		g_autofree gchar *uncompressed = NULL;
+
+		limit.rlim_cur = limits[i];
+		g_assert_cmpint (setrlimit (RLIMIT_FSIZE, &limit), ==, 0);
+		uncompressed = ev_file_uncompress (compressed, EV_COMPRESSION_GZIP, &error);
+		limit.rlim_cur = old_limit;
+		g_assert_cmpint (setrlimit (RLIMIT_FSIZE, &limit), ==, 0);
+
+		g_assert_null (uncompressed);
+		g_assert_nonnull (error);
+		g_clear_error (&error);
+	}
+
+	signal (SIGXFSZ, old_handler);
+	ev_tmp_uri_unlink (compressed);
+}
+#endif
+
 int
 main (int argc, char *argv[])
 {
@@ -1029,6 +1079,9 @@ main (int argc, char *argv[])
 			      GINT_TO_POINTER (EV_COMPRESSION_LZMA), test_compression);
 	g_test_add_func ("/libdocument/file-helpers/compression-none", test_compression_none);
 	g_test_add_func ("/libdocument/file-helpers/uncompress-invalid", test_uncompress_invalid);
+#ifdef G_OS_UNIX
+	g_test_add_func ("/libdocument/file-helpers/uncompress-truncated", test_uncompress_truncated);
+#endif
 
 	result = g_test_run ();
 

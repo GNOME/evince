@@ -678,6 +678,8 @@ compression_run (const gchar       *uri,
 		g_io_channel_set_encoding (in, NULL, NULL);
 		out = g_io_channel_unix_new (fd);
 		g_io_channel_set_encoding (out, NULL, NULL);
+		/* So that no error is left for when the channel is freed */
+		g_io_channel_set_buffered (out, FALSE);
 
 		do {
 			read_st = g_io_channel_read_chars (in, buf,
@@ -689,9 +691,13 @@ compression_run (const gchar       *uri,
 								     bytes_read,
 								     &bytes_written,
 								     error);
-				if (write_st == G_IO_STATUS_ERROR)
+				if (write_st == G_IO_STATUS_ERROR ||
+				    bytes_written < bytes_read) {
+					failed = TRUE;
 					break;
+				}
 			} else if (read_st == G_IO_STATUS_ERROR) {
+				failed = TRUE;
 				break;
 			}
 		} while (bytes_read > 0);
@@ -715,6 +721,7 @@ compression_run (const gchar       *uri,
 
 	if (err) {
 		g_propagate_error (error, err);
+		g_unlink (filename_dst);
 	} else if (failed) {
 		if (error == NULL || *error == NULL)
 			g_set_error (error, G_FILE_ERROR, G_FILE_ERROR_FAILED,
