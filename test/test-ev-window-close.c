@@ -21,6 +21,9 @@
 #include <adwaita.h>
 #include <glib/gstdio.h>
 #include <gtk/gtk.h>
+#if GTKUNIXPRINT_ENABLED
+#include <gtk/gtkunixprint.h>
+#endif
 
 #include "ev-application.h"
 #include "ev-bookmarks.h"
@@ -833,6 +836,86 @@ test_window_close_frees_sidebar_pages (void)
 	g_object_unref (document);
 }
 
+#if GTKUNIXPRINT_ENABLED
+static gboolean
+is_whole_pdf (const gchar *filename)
+{
+	g_autofree gchar *contents = NULL;
+	gsize             length;
+
+	return g_file_get_contents (filename, &contents, &length, NULL) &&
+		length > 6 && memcmp (contents + length - 6, "%%EOF\n", 6) == 0;
+}
+
+/* Issue #196: the reverse order was saved with the document only */
+static void
+test_print_settings_reverse (void)
+{
+	EvWindow           *window;
+	GtkPrintUnixDialog *dialog;
+	GError             *error = NULL;
+	g_autoptr(GKeyFile) settings = g_key_file_new ();
+	g_autofree gchar   *uri = NULL;
+	g_autofree gchar   *filename = NULL;
+	g_autofree gchar   *dir = NULL;
+	g_autofree gchar   *output = NULL;
+	g_autofree gchar   *output_uri = NULL;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	dir = g_dir_make_tmp ("test-ev-window-XXXXXX", &error);
+	g_assert_no_error (error);
+	output = g_build_filename (dir, "output.pdf", NULL);
+	output_uri = g_filename_to_uri (output, NULL, NULL);
+
+	filename = g_build_filename (ev_application_get_dot_dir (EV_APP, TRUE),
+				     "print-settings", NULL);
+	/* The name is translated */
+	g_key_file_set_string (settings, "Print Settings", GTK_PRINT_SETTINGS_PRINTER,
+			       g_dgettext ("gtk40", "Print to File"));
+	g_key_file_set_string (settings, "Print Settings", GTK_PRINT_SETTINGS_OUTPUT_URI,
+			       output_uri);
+	g_key_file_set_string (settings, "Print Settings", GTK_PRINT_SETTINGS_REVERSE, "true");
+	g_key_file_save_to_file (settings, filename, &error);
+	g_assert_no_error (error);
+
+	uri = ev_test_get_uri ("shapes.pdf");
+	window = ev_window_new ();
+	g_object_add_weak_pointer (G_OBJECT (window), (gpointer *) &window);
+	ev_window_open_uri (window, uri, NULL, EV_WINDOW_MODE_NORMAL, NULL);
+	gtk_window_present (GTK_WINDOW (window));
+	wait_for_view (window);
+
+	g_action_group_activate_action (G_ACTION_GROUP (window), "print", NULL);
+	dialog = GTK_PRINT_UNIX_DIALOG (find_dialog (window));
+	ev_test_wait_until (gtk_print_unix_dialog_get_selected_printer (dialog) != NULL);
+	g_assert_nonnull (gtk_print_unix_dialog_get_selected_printer (dialog));
+
+	/* The settings are saved again after printing, and GTK writes the
+	 * file later */
+	g_unlink (filename);
+	ev_test_ignore_leaks (TRUE);
+	gtk_dialog_response (GTK_DIALOG (dialog), GTK_RESPONSE_OK);
+	ev_test_wait_until (is_whole_pdf (output));
+	ev_test_ignore_leaks (FALSE);
+	g_assert_true (is_whole_pdf (output));
+	g_key_file_load_from_file (settings, filename, G_KEY_FILE_NONE, &error);
+	g_assert_no_error (error);
+	g_assert_true (g_key_file_get_boolean (settings, "Print Settings",
+					       GTK_PRINT_SETTINGS_REVERSE, NULL));
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	ev_test_wait_until (window == NULL);
+	g_assert_null (window);
+	g_unlink (filename);
+	g_unlink (output);
+	g_rmdir (dir);
+}
+#endif /* GTKUNIXPRINT_ENABLED */
+
 int
 main (int argc, char *argv[])
 {
@@ -843,9 +926,17 @@ main (int argc, char *argv[])
 	EvApplication *application = NULL;
 	GError        *error = NULL;
 	gchar         *local_uri;
+	gchar         *config_dir;
 	int            result;
 
 	g_test_init (&argc, &argv, NULL);
+
+	/* Do not use the print settings of the user, nor the metadata of
+	 * the documents, where the window saves them too */
+	g_setenv ("GIO_USE_VFS", "local", TRUE);
+	config_dir = g_test_build_filename (G_TEST_BUILT, "config", NULL);
+	g_setenv ("XDG_CONFIG_HOME", config_dir, TRUE);
+	g_free (config_dir);
 
 	if (!ev_init ())
 		g_error ("No document backends found");
@@ -891,6 +982,10 @@ main (int argc, char *argv[])
 			 test_window_close_compressed);
 	g_test_add_func ("/shell/window/close-frees-sidebar-pages",
 			 test_window_close_frees_sidebar_pages);
+#if GTKUNIXPRINT_ENABLED
+	g_test_add_func ("/shell/window/print-settings-reverse",
+			 test_print_settings_reverse);
+#endif
 
 	g_test_add_func ("/shell/sidebar-thumbnails/destroy-with-pending-idle",
 			 test_thumbnails_destroy_with_pending_idle);
