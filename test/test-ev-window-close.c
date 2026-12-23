@@ -23,6 +23,7 @@
 #include "ev-application.h"
 #include "ev-init.h"
 #include "ev-test-utils.h"
+#include "ev-sidebar-annotations.h"
 #include "ev-sidebar-page.h"
 #include "ev-sidebar-thumbnails.h"
 #include "ev-view.h"
@@ -332,6 +333,68 @@ test_window_save_as_editing_form_field (void)
 	g_assert_null (window);
 }
 
+/* Issue #1978: the rows of the sidebar point to the annotations of the
+ * document. They were kept after removing an annotation, until the new
+ * ones were loaded, or for good when it was the last one */
+static void
+test_annotations_remove (void)
+{
+	EvDocument      *document;
+	EvDocumentModel *model;
+	EvPage          *page;
+	EvMappingList   *annots;
+	EvAnnotation    *annot;
+	GtkWidget       *sidebar;
+	GtkWidget       *list_box;
+	GLogLevelFlags   fatal_mask;
+	gboolean         timed_out = FALSE;
+	guint            timeout_id;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	/* The square annotation of test-features.pdf is not implemented */
+	fatal_mask = g_log_set_always_fatal (G_LOG_FATAL_MASK | G_LOG_LEVEL_CRITICAL);
+
+	document = ev_test_load_document_or_fail ("test-features.pdf");
+	model = ev_document_model_new ();
+	sidebar = g_object_new (EV_TYPE_SIDEBAR_ANNOTATIONS,
+				"document-model", model, NULL);
+	g_object_ref_sink (sidebar);
+	ev_document_model_set_document (model, document);
+
+	list_box = find_widget_of_type (sidebar, GTK_TYPE_LIST_BOX);
+	g_assert_nonnull (list_box);
+	timeout_id = g_timeout_add_seconds (10, timeout_cb, &timed_out);
+	while (!timed_out && gtk_list_box_get_row_at_index (GTK_LIST_BOX (list_box), 0) == NULL)
+		g_main_context_iteration (NULL, TRUE);
+	g_assert_false (timed_out);
+	g_source_remove (timeout_id);
+
+	/* The jobs of the sidebar use the document in a thread */
+	ev_document_doc_mutex_lock ();
+	page = ev_document_get_page (document, 0);
+	annots = ev_document_annotations_get_annotations (EV_DOCUMENT_ANNOTATIONS (document), page);
+	g_assert_cmpuint (ev_mapping_list_length (annots), ==, 1);
+	annot = g_object_ref (ev_mapping_list_nth (annots, 0)->data);
+	ev_document_annotations_remove_annotation (EV_DOCUMENT_ANNOTATIONS (document), annot);
+	ev_document_doc_mutex_unlock ();
+	ev_sidebar_annotations_annot_removed (EV_SIDEBAR_ANNOTATIONS (sidebar));
+	g_assert_null (gtk_list_box_get_row_at_index (GTK_LIST_BOX (list_box), 0));
+
+	g_object_unref (annot);
+	ev_mapping_list_unref (annots);
+	g_object_unref (page);
+	run_main_loop (200);
+	g_object_unref (sidebar);
+	g_object_unref (model);
+	g_object_unref (document);
+
+	g_log_set_always_fatal (fatal_mask);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -383,6 +446,8 @@ main (int argc, char *argv[])
 
 	g_test_add_func ("/shell/sidebar-thumbnails/destroy-with-pending-idle",
 			 test_thumbnails_destroy_with_pending_idle);
+	g_test_add_func ("/shell/sidebar-annotations/remove",
+			 test_annotations_remove);
 
 	result = g_test_run ();
 
