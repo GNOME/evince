@@ -3140,7 +3140,7 @@ ev_window_save_as (EvWindow *ev_window)
 	gtk_file_chooser_set_current_name (GTK_FILE_CHOOSER (fc), base_name);
 
 	documents_dir = g_get_user_special_dir (G_USER_DIRECTORY_DOCUMENTS);
-	default_dir = g_file_test (documents_dir, G_FILE_TEST_EXISTS | G_FILE_TEST_IS_DIR) ?
+	default_dir = documents_dir != NULL && g_file_test (documents_dir, G_FILE_TEST_IS_DIR) ?
 	              documents_dir : g_get_home_dir ();
 
 	tmp_dir = g_build_filename ("tmp", NULL);
