@@ -26,6 +26,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef G_OS_UNIX
+#include <signal.h>
+#include <sys/resource.h>
+#endif
+
 #ifdef G_OS_WIN32
 #include <io.h>
 #include <conio.h>
@@ -37,6 +42,7 @@
 
 #define THUMBNAIL_SIZE 128
 #define DEFAULT_SLEEP_TIME (15 * G_USEC_PER_SEC) /* 15 seconds */
+#define FILE_SIZE_LIMIT (256 * 1024 * 1024) /* 256 MiB */
 
 static gboolean finished = TRUE;
 
@@ -93,6 +99,23 @@ time_monitor_stop (void)
         finished = TRUE;
 }
 
+/* A small compressed document can fill the temporary directory */
+static void
+limit_file_size (void)
+{
+#ifdef G_OS_UNIX
+	struct rlimit limit;
+
+	/* Fail to write, rather than end without removing the file */
+	signal (SIGXFSZ, SIG_IGN);
+
+	if (getrlimit (RLIMIT_FSIZE, &limit) == 0 && limit.rlim_cur > FILE_SIZE_LIMIT) {
+		limit.rlim_cur = FILE_SIZE_LIMIT;
+		setrlimit (RLIMIT_FSIZE, &limit);
+	}
+#endif
+}
+
 static void
 delete_temp_file (gpointer data, GObject *object)
 {
@@ -135,6 +158,7 @@ evince_thumbnailer_get_document (GFile *file)
 	GFile      *tmp_file = NULL;
 	GError     *error = NULL;
 
+	limit_file_size ();
 	path = get_local_path (file);
 
 	if (!path) {

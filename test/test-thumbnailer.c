@@ -18,6 +18,9 @@
 
 
 #include <glib/gstdio.h>
+#include <signal.h>
+#include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 
 #include "ev-test-utils.h"
@@ -39,9 +42,24 @@ static const ThumbnailTest thumbnail_tests[] = {
 	{ "xps", "shapes.xps", EV_TEST_HAVE_XPS },
 };
 
+static void
+set_file_size_limit (gpointer data)
+{
+	const rlim_t *size = data;
+	struct rlimit limit;
+
+	/* It can be inherited as ignored, for instance from Python */
+	signal (SIGXFSZ, SIG_DFL);
+	getrlimit (RLIMIT_FSIZE, &limit);
+	limit.rlim_cur = *size;
+	setrlimit (RLIMIT_FSIZE, &limit);
+}
+
 static gboolean
-run_thumbnailer (const gchar *input,
-		 const gchar *output)
+run_thumbnailer_full (const gchar *input,
+		      const gchar *output,
+		      gchar      **envp,
+		      rlim_t      *file_size_limit)
 {
 	g_autoptr(GError) error = NULL;
 	g_autofree gchar *size = g_strdup_printf ("%d", SIZE);
@@ -51,11 +69,19 @@ run_thumbnailer (const gchar *input,
 
 	g_assert_nonnull (thumbnailer);
 
-	g_spawn_sync (NULL, (gchar **) argv, NULL, G_SPAWN_STDOUT_TO_DEV_NULL,
-		      NULL, NULL, NULL, NULL, &status, &error);
+	g_spawn_sync (NULL, (gchar **) argv, envp, G_SPAWN_STDOUT_TO_DEV_NULL,
+		      file_size_limit != NULL ? set_file_size_limit : NULL,
+		      file_size_limit, NULL, NULL, &status, &error);
 	g_assert_no_error (error);
 
 	return g_spawn_check_wait_status (status, NULL);
+}
+
+static gboolean
+run_thumbnailer (const gchar *input,
+		 const gchar *output)
+{
+	return run_thumbnailer_full (input, output, NULL, NULL);
 }
 
 static void
@@ -152,6 +178,79 @@ test_load_time_limit (void)
 	g_rmdir (dir);
 }
 
+/* Issue #467: a small compressed document could fill the temporary directory */
+static void
+test_size_limit (gconstpointer data)
+{
+	const gchar *command = data;
+	static const struct {
+		gsize    size;
+		rlim_t   limit;
+		gboolean thumbnail;
+	} tests[] = {
+		{ 16384, 16384, TRUE },
+		/* The last write is short */
+		{ 16384, 16383, FALSE },
+		/* The last write fails, when the command has already ended */
+		{ 16384, 15360, FALSE },
+		/* A write fails when the command is still writing */
+		{ 1024 * 1024, 8192, FALSE },
+	};
+	g_autofree gchar *program = g_find_program_in_path (command);
+	g_autofree gchar *pdf = NULL;
+	gsize pdf_size;
+	guint i;
+
+	if (!EV_TEST_HAVE_PDF || program == NULL || !ev_test_can_decode_images ()) {
+		g_test_skip ("PDF backend, command or image loaders not available");
+		return;
+	}
+
+	g_file_get_contents (g_test_get_filename (G_TEST_DIST, "data", "shapes.pdf", NULL),
+			     &pdf, &pdf_size, NULL);
+	g_assert_nonnull (pdf);
+	g_assert_cmpint (pdf_size, <, 8192);
+
+	for (i = 0; i < G_N_ELEMENTS (tests); i++) {
+		g_autoptr(GError)  error = NULL;
+		g_autofree gchar  *dir = g_dir_make_tmp ("test-thumbnailer-XXXXXX", &error);
+		g_autofree gchar  *tmp = g_build_filename (dir, "tmp", NULL);
+		g_autofree gchar  *input = g_build_filename (dir, "document.pdf", NULL);
+		g_autofree gchar  *output = g_build_filename (dir, "thumbnail.png", NULL);
+		g_autofree gchar  *compressed = NULL;
+		g_autofree gchar  *contents = NULL;
+		g_auto(GStrv)      envp = g_environ_setenv (g_get_environ (), "TMPDIR", tmp, TRUE);
+		const gchar       *argv[] = { program, input, NULL };
+		rlim_t             limit = tests[i].limit;
+		gint               status;
+
+		g_assert_no_error (error);
+		g_assert_cmpint (g_mkdir (tmp, 0700), ==, 0);
+		contents = g_malloc0 (tests[i].size);
+		memcpy (contents, pdf, pdf_size);
+		g_file_set_contents (input, contents, tests[i].size, &error);
+		g_assert_no_error (error);
+		g_spawn_sync (NULL, (gchar **) argv, NULL, G_SPAWN_DEFAULT, NULL, NULL,
+			      NULL, NULL, &status, &error);
+		g_assert_no_error (error);
+		g_assert_true (g_spawn_check_wait_status (status, NULL));
+		compressed = g_strconcat (input, g_str_equal (command, "gzip") ? ".gz" :
+					  g_str_equal (command, "bzip2") ? ".bz2" : ".xz", NULL);
+
+		g_test_message ("%" G_GSIZE_FORMAT " bytes, limit of %" G_GSIZE_FORMAT,
+				tests[i].size, (gsize) limit);
+		g_assert_cmpint (run_thumbnailer_full (compressed, output, envp, &limit), ==,
+				 tests[i].thumbnail);
+		g_assert_cmpint (g_file_test (output, G_FILE_TEST_EXISTS), ==, tests[i].thumbnail);
+		/* Nothing is left in the temporary directory */
+		g_assert_cmpint (g_rmdir (tmp), ==, 0);
+
+		g_unlink (output);
+		g_unlink (compressed);
+		g_rmdir (dir);
+	}
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -169,6 +268,9 @@ main (int argc, char *argv[])
 
 	g_test_add_func ("/thumbnailer/missing-file", test_missing_file);
 	g_test_add_func ("/thumbnailer/load-time-limit", test_load_time_limit);
+	g_test_add_data_func ("/thumbnailer/size-limit/gzip", "gzip", test_size_limit);
+	g_test_add_data_func ("/thumbnailer/size-limit/bzip2", "bzip2", test_size_limit);
+	g_test_add_data_func ("/thumbnailer/size-limit/xz", "xz", test_size_limit);
 
 	return g_test_run ();
 }
