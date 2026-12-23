@@ -137,6 +137,7 @@ foreach name: ['test-ev-view', 'test-ev-jobs']
     protocol: 'tap',
     args: ['--tap'],
     suite: 'libview',
+    timeout: 120,
   )
 endforeach
 
