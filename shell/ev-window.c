@@ -3121,6 +3121,8 @@ ev_window_save_as (EvWindow *ev_window)
 	GFile *file, *parent, *dest_file;
 	const gchar *default_dir, *dest_dir, *documents_dir;
 
+	ev_window_save_focused_form_field (ev_window);
+
 	fc = gtk_file_chooser_native_new (
 		_("Save As…"),
 		GTK_WINDOW (ev_window), GTK_FILE_CHOOSER_ACTION_SAVE,
@@ -3694,6 +3696,8 @@ ev_window_print_range (EvWindow *ev_window,
 	g_return_if_fail (EV_IS_WINDOW (ev_window));
 	priv = GET_PRIVATE (ev_window);
 	g_return_if_fail (priv->document != NULL);
+
+	ev_window_save_focused_form_field (ev_window);
 
 	if (!priv->print_queue)
 		priv->print_queue = g_queue_new ();
