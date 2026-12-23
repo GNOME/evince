@@ -1,10 +1,9 @@
-previewer_sources = files(
+previewer_window_sources = files(
   'ev-previewer-window.c',
   'ev-previewer-window.h',
-  'ev-previewer.c',
 )
 
-previewer_sources += gnome.compile_resources(
+previewer_window_sources += gnome.compile_resources(
   'ev-previewer-resources',
   'previewer.gresource.xml',
   source_dir: data_dir,
@@ -24,7 +23,7 @@ endif
 
 previewer = executable(
   'evince-previewer',
-  previewer_sources,
+  previewer_window_sources + files('ev-previewer.c'),
   include_directories: top_inc,
   dependencies: previewer_deps,
   link_args: common_ldflags,

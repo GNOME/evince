@@ -205,6 +205,24 @@ if enable_viewer and enable_pdf
   endforeach
 endif
 
+if enable_previewer and enable_gtk_unix_print
+  test_ev_previewer = executable(
+    'test-ev-previewer',
+    sources: previewer_window_sources + files('test-ev-previewer.c'),
+    include_directories: [top_inc, include_directories('../previewer')],
+    dependencies: [libevtest_dep, previewer_deps],
+  )
+
+  test(
+    'test-ev-previewer',
+    test_ev_previewer,
+    env: test_env,
+    protocol: 'tap',
+    args: ['--tap'],
+    suite: 'previewer',
+  )
+endif
+
 if enable_thumbnailer
   thumbnailer_env = test_env
   thumbnailer_env.set('EV_TEST_THUMBNAILER', thumbnailer.full_path())
