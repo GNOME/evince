@@ -184,13 +184,19 @@ test(
 )
 
 if enable_viewer and enable_pdf
-  foreach name: ['test-ev-window-close', 'test-ev-recent-view',
-                'test-ev-properties-fonts']
+  shell_tests = ['test-ev-window-close', 'test-ev-recent-view',
+                 'test-ev-properties-fonts']
+  # There are no portals without gio-unix
+  if gio_unix_dep.found()
+    shell_tests += 'test-ev-external-links'
+  endif
+
+  foreach name: shell_tests
     exe = executable(
       name,
       sources: evince_sources + files(name + '.c'),
       include_directories: [top_inc, include_directories('../shell')],
-      dependencies: [libevtest_dep, evince_deps],
+      dependencies: [libevtest_dep, evince_deps, gio_unix_dep],
       c_args: evince_cflags,
     )
 
