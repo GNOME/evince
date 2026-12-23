@@ -155,8 +155,6 @@ ev_bookmarks_popup_cmd_delete_bookmark (GSimpleAction *action,
         bm.page = page;
         bm.title = NULL;
         ev_bookmarks_delete (priv->bookmarks, &bm);
-	if (gtk_widget_get_sensitive (priv->del_button))
-		gtk_widget_set_sensitive (priv->del_button, FALSE);
 }
 
 static GActionGroup *
@@ -197,8 +195,11 @@ ev_sidebar_bookmarks_update (EvSidebarBookmarks *sidebar_bookmarks)
         GtkTreeIter                iter;
         GtkTreeView               *tree_view = GTK_TREE_VIEW (priv->tree_view);
         GtkTreeSelection          *selection = gtk_tree_view_get_selection (tree_view);
+        GtkTreePath               *cursor;
+        gint                       last_row;
 
         model = GTK_LIST_STORE (gtk_tree_view_get_model (tree_view));
+        gtk_tree_view_get_cursor (tree_view, &cursor, NULL);
 
         g_signal_handlers_block_by_func (selection,
                                          ev_sidebar_bookmarks_selection_changed,
@@ -207,8 +208,10 @@ ev_sidebar_bookmarks_update (EvSidebarBookmarks *sidebar_bookmarks)
         g_signal_handlers_unblock_by_func (selection,
                                          ev_sidebar_bookmarks_selection_changed,
                                          sidebar_bookmarks);
+        gtk_widget_set_sensitive (priv->del_button, FALSE);
 
         if (!priv->bookmarks) {
+                g_clear_pointer (&cursor, gtk_tree_path_free);
                 g_object_set (priv->tree_view, "has-tooltip", FALSE, NULL);
                 return;
         }
@@ -226,6 +229,26 @@ ev_sidebar_bookmarks_update (EvSidebarBookmarks *sidebar_bookmarks)
         }
         g_list_free (items);
         g_object_set (priv->tree_view, "has-tooltip", TRUE, NULL);
+
+        /* Without a cursor, the tree view selects the first row when it gets
+         * the focus, which goes to the page of that bookmark */
+        last_row = gtk_tree_model_iter_n_children (GTK_TREE_MODEL (model), NULL) - 1;
+        if (cursor == NULL) {
+                cursor = gtk_tree_path_new_first ();
+        } else if (gtk_tree_path_get_indices (cursor)[0] > last_row) {
+                gtk_tree_path_free (cursor);
+                cursor = gtk_tree_path_new_from_indices (MAX (last_row, 0), -1);
+        }
+
+        g_signal_handlers_block_by_func (selection,
+                                         ev_sidebar_bookmarks_selection_changed,
+                                         sidebar_bookmarks);
+        gtk_tree_view_set_cursor (tree_view, cursor, NULL, FALSE);
+        gtk_tree_selection_unselect_all (selection);
+        g_signal_handlers_unblock_by_func (selection,
+                                           ev_sidebar_bookmarks_selection_changed,
+                                           sidebar_bookmarks);
+        gtk_tree_path_free (cursor);
 }
 
 static void
@@ -285,8 +308,6 @@ ev_sidebar_bookmarks_del_clicked (GtkWidget          *button,
         bm.page = page;
         bm.title = NULL;
         ev_bookmarks_delete (priv->bookmarks, &bm);
-	if (gtk_widget_get_sensitive (priv->del_button))
-		gtk_widget_set_sensitive (priv->del_button, FALSE);
 }
 
 static void
