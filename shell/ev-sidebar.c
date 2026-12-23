@@ -219,8 +219,10 @@ ev_sidebar_document_changed_cb (EvDocumentModel *model,
 		if (supported && !first_supported_page)
 			first_supported_page = sidebar_page;
 
+		g_object_unref (page);
 		i++;
 	}
+	g_object_unref (list);
 
 	if (first_supported_page != NULL) {
 		if (!ev_sidebar_current_page_support_document (ev_sidebar, document)) {
