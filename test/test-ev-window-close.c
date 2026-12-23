@@ -226,6 +226,18 @@ wait_for_view (EvWindow *window)
 	return view;
 }
 
+static void
+cancel_file_dialog (EvWindow *window)
+{
+	/* GTK leaks an error if it was still listing the folder */
+	ev_test_ignore_leaks (TRUE);
+	gtk_dialog_response (GTK_DIALOG (find_dialog (window)), GTK_RESPONSE_CANCEL);
+	ev_test_wait_until (find_dialog (window) == NULL);
+	run_main_loop (200);
+	ev_test_ignore_leaks (FALSE);
+	g_assert_null (find_dialog (window));
+}
+
 typedef struct {
 	const gchar *filename;
 	GType      (*get_type) (void);
@@ -345,7 +357,6 @@ test_window_save_as_editing_form_field (void)
 	EvWindow         *window;
 	EvFormField      *field;
 	GtkWidget        *text_view;
-	GtkWindow        *dialog;
 	g_autofree gchar *uri = NULL;
 
 	if (!ev_test_init_gtk ()) {
@@ -366,16 +377,56 @@ test_window_save_as_editing_form_field (void)
 	g_assert_true (field->changed);
 	g_action_group_activate_action (G_ACTION_GROUP (window), "save-as", NULL);
 	g_assert_false (field->changed);
-	dialog = find_dialog (window);
-	g_assert_nonnull (dialog);
-	gtk_dialog_response (GTK_DIALOG (dialog), GTK_RESPONSE_CANCEL);
-	ev_test_wait_until (find_dialog (window) == NULL);
-	g_assert_null (find_dialog (window));
+	g_assert_nonnull (find_dialog (window));
+	cancel_file_dialog (window);
 
 	/* The edit is already in the document, or this would not ask */
 	g_action_group_activate_action (G_ACTION_GROUP (window), "close", NULL);
 	g_assert_nonnull (find_dialog (window));
 
+	gtk_window_destroy (GTK_WINDOW (window));
+	ev_test_wait_until (window == NULL);
+	g_assert_null (window);
+}
+
+/* The dialog did not start in the folder of the document */
+static void
+test_window_save_as_folder (void)
+{
+	EvWindow         *window;
+	GtkWindow        *dialog;
+	g_autoptr(GFile)  file = NULL;
+	g_autoptr(GFile)  parent = NULL;
+	g_autoptr(GFile)  folder = NULL;
+	g_autofree gchar *uri = NULL;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	uri = ev_test_get_uri ("shapes.pdf");
+	file = g_file_new_for_uri (uri);
+	parent = g_file_get_parent (file);
+	if (ev_file_is_temp (file)) {
+		g_test_skip ("The dialog does not suggest the temporary directory");
+		return;
+	}
+
+	window = ev_window_new ();
+	g_object_add_weak_pointer (G_OBJECT (window), (gpointer *) &window);
+	ev_window_open_uri (window, uri, NULL, EV_WINDOW_MODE_NORMAL, NULL);
+	gtk_window_present (GTK_WINDOW (window));
+	wait_for_view (window);
+
+	g_action_group_activate_action (G_ACTION_GROUP (window), "save-as", NULL);
+	dialog = find_dialog (window);
+	g_assert_nonnull (dialog);
+	ev_test_wait_until ((folder = gtk_file_chooser_get_current_folder (GTK_FILE_CHOOSER (dialog))) != NULL);
+	g_assert_nonnull (folder);
+	g_assert_cmpstr (g_file_peek_path (folder), ==, g_file_peek_path (parent));
+
+	cancel_file_dialog (window);
 	gtk_window_destroy (GTK_WINDOW (window));
 	ev_test_wait_until (window == NULL);
 	g_assert_null (window);
@@ -974,6 +1025,8 @@ main (int argc, char *argv[])
 			 test_window_close_button_editing_form_field);
 	g_test_add_func ("/shell/window/save-as-editing-field",
 			 test_window_save_as_editing_form_field);
+	g_test_add_func ("/shell/window/save-as-folder",
+			 test_window_save_as_folder);
 	g_test_add_func ("/shell/window/modified-title",
 			 test_window_modified_title);
 	g_test_add_func ("/shell/window/modified-after-close",
