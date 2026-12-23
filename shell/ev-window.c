@@ -6387,27 +6387,44 @@ launch_action (EvWindow *ev_window, EvLinkAction *action)
 }
 
 static void
+launch_external_uri_cb (GObject      *launcher,
+			GAsyncResult *result,
+			EvWindow     *window)
+{
+	EvWindowPrivate *priv = GET_PRIVATE (window);
+	GError *error = NULL;
+	gboolean ret;
+
+	if (launcher != NULL)
+		ret = gtk_uri_launcher_launch_finish (GTK_URI_LAUNCHER (launcher), result, &error);
+	else
+		ret = g_app_info_launch_default_for_uri_finish (result, &error);
+
+	/* The user can dismiss the dialog to choose an application */
+	if (!ret && !priv->closed &&
+	    !g_error_matches (error, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED) &&
+	    !g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+		ev_window_error_message (window, error,
+					 "%s", _("Unable to open external link"));
+
+	g_clear_error (&error);
+	g_object_unref (window);
+}
+
+static void
 launch_external_uri (EvWindow *window, EvLinkAction *action)
 {
 	EvWindowPrivate *priv = GET_PRIVATE (window);
 	const gchar *uri = ev_link_action_get_uri (action);
-	GError *error = NULL;
-	gboolean ret;
-	GdkAppLaunchContext *context;
-	GdkDisplay *display;
 	GFile *file;
 	gchar *uri_scheme;
+	gchar *new_uri = NULL;
 
-	display = gtk_widget_get_display (GTK_WIDGET (window));
-	context = gdk_display_get_app_launch_context (display);
-	gdk_app_launch_context_set_timestamp (context, GDK_CURRENT_TIME);
 	file = g_file_new_for_uri (uri);
 	uri_scheme = g_file_get_uri_scheme (file);
 	g_object_unref (file);
 
 	if (uri_scheme == NULL) {
-		gchar *new_uri;
-
 		/* Not a valid uri, assume http if it starts with www */
 		if (g_str_has_prefix (uri, "www.")) {
 			new_uri = g_strdup_printf ("http://%s", uri);
@@ -6427,19 +6444,30 @@ launch_external_uri (EvWindow *window, EvLinkAction *action)
 				new_uri = g_strdup_printf ("file:///%s", uri);
 			}
 		}
-		ret = g_app_info_launch_default_for_uri (new_uri, G_APP_LAUNCH_CONTEXT (context), &error);
-		g_free (new_uri);
+		uri = new_uri;
+	}
+	g_free (uri_scheme);
+
+	if (g_strcmp0 (g_uri_peek_scheme (uri), "file") == 0) {
+		/* The portal does not open files by their URI, GLib sends it
+		 * the file instead */
+		GdkDisplay *display = gtk_widget_get_display (GTK_WIDGET (window));
+		GdkAppLaunchContext *context = gdk_display_get_app_launch_context (display);
+
+		gdk_app_launch_context_set_timestamp (context, GDK_CURRENT_TIME);
+		g_app_info_launch_default_for_uri_async (uri, G_APP_LAUNCH_CONTEXT (context), NULL,
+							 (GAsyncReadyCallback) launch_external_uri_cb,
+							 g_object_ref (window));
+		g_object_unref (context);
 	} else {
-		ret = g_app_info_launch_default_for_uri (uri, G_APP_LAUNCH_CONTEXT (context), &error);
-	}
+		GtkUriLauncher *launcher = gtk_uri_launcher_new (uri);
 
-  	if (ret == FALSE) {
-		ev_window_error_message (window, error,
-					 "%s", _("Unable to open external link"));
-		g_error_free (error);
+		gtk_uri_launcher_launch (launcher, GTK_WINDOW (window), NULL,
+					 (GAsyncReadyCallback) launch_external_uri_cb,
+					 g_object_ref (window));
+		g_object_unref (launcher);
 	}
-
-        g_object_unref (context);
+	g_free (new_uri);
 }
 
 static void
