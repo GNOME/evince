@@ -356,6 +356,56 @@ test_time_limit_link (void)
 	g_rmdir (dir);
 }
 
+/* Issue #967: file managers launch the thumbnailer on their own, for the
+ * types in this file */
+static void
+test_mime_types (void)
+{
+	static const struct {
+		gboolean     has_backend;
+		const gchar *mime_type;
+	} kept[] = {
+		{ EV_TEST_HAVE_COMICS, "application/vnd.comicbook+zip" },
+		{ EV_TEST_HAVE_DJVU, "image/vnd.djvu" },
+		{ EV_TEST_HAVE_DVI, "application/x-dvi" },
+		{ EV_TEST_HAVE_DVI, "application/x-gzdvi" },
+		{ EV_TEST_HAVE_PDF, "application/pdf" },
+		{ EV_TEST_HAVE_PDF, "application/x-gzpdf" },
+		{ EV_TEST_HAVE_TIFF, "image/tiff" },
+		{ EV_TEST_HAVE_XPS, "application/oxps" },
+	};
+	static const gchar *left_out[] = {
+		"application/postscript", "application/x-ext-ps",
+		"application/x-bzpostscript", "application/x-gzpostscript",
+		"image/x-eps", "application/x-ext-eps",
+		"image/x-bzeps", "image/x-gzeps",
+		"application/illustrator",
+	};
+	const gchar          *entry = g_getenv ("EV_TEST_THUMBNAILER_ENTRY");
+	g_autoptr(GKeyFile)   key_file = g_key_file_new ();
+	g_autoptr(GError)     error = NULL;
+	g_auto(GStrv)         mime_types = NULL;
+	guint                 i;
+
+	g_assert_nonnull (entry);
+	g_key_file_load_from_file (key_file, entry, G_KEY_FILE_NONE, &error);
+	g_assert_no_error (error);
+	mime_types = g_key_file_get_string_list (key_file, "Thumbnailer Entry", "MimeType",
+						 NULL, &error);
+	g_assert_no_error (error);
+
+	for (i = 0; i < G_N_ELEMENTS (left_out); i++) {
+		if (g_strv_contains ((const gchar * const *) mime_types, left_out[i]))
+			g_error ("The thumbnailer is registered for %s", left_out[i]);
+	}
+
+	for (i = 0; i < G_N_ELEMENTS (kept); i++) {
+		if (kept[i].has_backend &&
+		    !g_strv_contains ((const gchar * const *) mime_types, kept[i].mime_type))
+			g_error ("The thumbnailer is not registered for %s", kept[i].mime_type);
+	}
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -371,6 +421,7 @@ main (int argc, char *argv[])
 		g_test_add_data_func (path, test, test_thumbnail);
 	}
 
+	g_test_add_func ("/thumbnailer/mime-types", test_mime_types);
 	g_test_add_func ("/thumbnailer/missing-file", test_missing_file);
 	g_test_add_func ("/thumbnailer/load-time-limit", test_load_time_limit);
 	g_test_add_func ("/thumbnailer/time-limit-files", test_time_limit_files);

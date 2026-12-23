@@ -232,6 +232,7 @@ endif
 if enable_thumbnailer
   thumbnailer_env = test_env
   thumbnailer_env.set('EV_TEST_THUMBNAILER', thumbnailer.full_path())
+  thumbnailer_env.set('EV_TEST_THUMBNAILER_ENTRY', meson.project_build_root() / 'thumbnailer' / 'evince.thumbnailer')
 
   test_thumbnailer = executable(
     'test-thumbnailer',
