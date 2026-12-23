@@ -23,10 +23,12 @@
 
 #include "ev-application.h"
 #include "ev-init.h"
+#include "ev-job-scheduler.h"
 #include "ev-test-utils.h"
 #include "ev-sidebar-annotations.h"
 #include "ev-sidebar-page.h"
 #include "ev-sidebar-thumbnails.h"
+#include "ev-toolbar.h"
 #include "ev-view.h"
 #include "ev-window.h"
 
@@ -495,6 +497,94 @@ test_annotations_page_labels (void)
 	g_object_unref (document);
 }
 
+#define assert_title(title, expected) \
+	G_STMT_START { \
+		ev_test_wait_until (g_strcmp0 (adw_window_title_get_title (title), expected) == 0); \
+		g_assert_cmpstr (adw_window_title_get_title (title), ==, expected); \
+	} G_STMT_END
+
+static void
+remove_note (EvDocument   *document,
+	     EvAnnotation *annot)
+{
+	ev_document_doc_mutex_lock ();
+	ev_document_annotations_remove_annotation (EV_DOCUMENT_ANNOTATIONS (document), annot);
+	ev_document_doc_mutex_unlock ();
+}
+
+/* The mark of a modified document stayed in the title when the document
+ * was not modified any more */
+static void
+test_window_modified_title (void)
+{
+	EvDocument       *document;
+	EvAnnotation     *annot;
+	EvWindow         *window;
+	EvJob            *job;
+	AdwWindowTitle   *title;
+	GtkWidget        *toolbar;
+	GtkWindow        *dialog;
+	GFile            *copy;
+	GFileIOStream    *stream;
+	GError           *error = NULL;
+	g_autofree gchar *unmodified = NULL;
+	g_autofree gchar *modified = NULL;
+	g_autofree gchar *uri = NULL;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	document = ev_test_load_document_or_fail ("shapes.pdf");
+	window = ev_window_new ();
+	g_object_add_weak_pointer (G_OBJECT (window), (gpointer *) &window);
+	ev_window_open_document (window, document, NULL, EV_WINDOW_MODE_NORMAL, NULL);
+	gtk_window_present (GTK_WINDOW (window));
+	wait_for_view (window);
+
+	toolbar = find_widget_of_type (GTK_WIDGET (window), EV_TYPE_TOOLBAR);
+	title = ADW_WINDOW_TITLE (adw_header_bar_get_title_widget (ev_toolbar_get_header_bar (EV_TOOLBAR (toolbar))));
+	unmodified = g_strdup (adw_window_title_get_title (title));
+	modified = g_strconcat (unmodified, " •", NULL);
+
+	annot = add_note (document, 0);
+	assert_title (title, modified);
+	remove_note (document, annot);
+	assert_title (title, unmodified);
+
+	/* The title is still updated after cancelling the close */
+	annot = add_note (document, 0);
+	assert_title (title, modified);
+	g_action_group_activate_action (G_ACTION_GROUP (window), "close", NULL);
+	dialog = find_dialog (window);
+	g_assert_nonnull (dialog);
+	gtk_dialog_response (GTK_DIALOG (dialog), GTK_RESPONSE_CANCEL);
+	remove_note (document, annot);
+	assert_title (title, unmodified);
+
+	/* The job saves the document in a thread */
+	add_note (document, 0);
+	assert_title (title, modified);
+	copy = g_file_new_tmp ("test-ev-window-close-XXXXXX.pdf", &stream, &error);
+	g_assert_no_error (error);
+	uri = g_file_get_uri (copy);
+	job = ev_job_save_new (document, uri, ev_document_get_uri (document));
+	ev_job_scheduler_push_job (job, EV_JOB_PRIORITY_NONE);
+	assert_title (title, unmodified);
+	ev_test_wait_until (ev_job_is_finished (job));
+	g_assert_false (ev_job_is_failed (job));
+	g_object_unref (job);
+	g_file_delete (copy, NULL, NULL);
+	g_object_unref (stream);
+	g_object_unref (copy);
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	ev_test_wait_until (window == NULL);
+	g_assert_null (window);
+	g_object_unref (document);
+}
+
 /* Issue #1660: a document may outlive the window, or be replaced in it.
  * Modifying it then updated the title of a freed window */
 static void
@@ -577,6 +667,8 @@ main (int argc, char *argv[])
 			 test_window_close_button_editing_form_field);
 	g_test_add_func ("/shell/window/save-as-editing-field",
 			 test_window_save_as_editing_form_field);
+	g_test_add_func ("/shell/window/modified-title",
+			 test_window_modified_title);
 	g_test_add_func ("/shell/window/modified-after-close",
 			 test_window_modified_after_close);
 
