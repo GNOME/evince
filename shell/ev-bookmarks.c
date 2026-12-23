@@ -142,6 +142,8 @@ ev_bookmarks_constructed (GObject *object)
                 g_variant_get (child, "(us)", &bm->page, &bm->title);
                 if (bm->title && strlen (bm->title) > 0)
                         bookmarks->items = g_list_prepend (bookmarks->items, bm);
+                else
+                        ev_bookmark_free (bm);
                 g_variant_unref (child);
         }
         g_variant_unref (bm_list);
@@ -238,8 +240,10 @@ ev_bookmarks_add (EvBookmarks *bookmarks,
         g_return_if_fail (EV_IS_BOOKMARKS (bookmarks));
         g_return_if_fail (bookmark->title != NULL);
 
-        if (g_list_find_custom (bookmarks->items, bookmark, (GCompareFunc)ev_bookmark_compare))
+        if (g_list_find_custom (bookmarks->items, bookmark, (GCompareFunc)ev_bookmark_compare)) {
+                g_free (bookmark->title);
                 return;
+        }
 
         bm = g_slice_new (EvBookmark);
         *bm = *bookmark;
@@ -260,6 +264,7 @@ ev_bookmarks_delete (EvBookmarks *bookmarks,
         if (!bm_link)
                 return;
 
+        ev_bookmark_free (bm_link->data);
         bookmarks->items = g_list_delete_link (bookmarks->items, bm_link);
         g_signal_emit (bookmarks, signals[CHANGED], 0);
         ev_bookmarks_save (bookmarks);
@@ -276,13 +281,17 @@ ev_bookmarks_update (EvBookmarks *bookmarks,
         g_return_if_fail (bookmark->title != NULL);
 
         bm_link = g_list_find_custom (bookmarks->items, bookmark, (GCompareFunc)ev_bookmark_compare);
-        if (!bm_link)
+        if (!bm_link) {
+                g_free (bookmark->title);
                 return;
+        }
 
         bm = (EvBookmark *)bm_link->data;
 
-        if (strcmp (bookmark->title, bm->title) == 0)
+        if (strcmp (bookmark->title, bm->title) == 0) {
+                g_free (bookmark->title);
                 return;
+        }
 
         g_free (bm->title);
         *bm = *bookmark;

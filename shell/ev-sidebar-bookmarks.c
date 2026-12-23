@@ -317,7 +317,6 @@ ev_sidebar_bookmarks_bookmark_renamed (GtkCellRendererText *renderer,
                                        EvSidebarBookmarks  *sidebar_bookmarks)
 {
         EvSidebarBookmarksPrivate *priv = GET_PRIVATE (sidebar_bookmarks);
-        GtkTreePath               *path = gtk_tree_path_new_from_string (path_string);
         GtkTreeModel              *model;
         GtkTreeIter                iter;
         guint                      page;
@@ -327,11 +326,10 @@ ev_sidebar_bookmarks_bookmark_renamed (GtkCellRendererText *renderer,
                 return;
 
         model = gtk_tree_view_get_model (GTK_TREE_VIEW (priv->tree_view));
-        gtk_tree_model_get_iter (model, &iter, path);
+        gtk_tree_model_get_iter_from_string (model, &iter, path_string);
         gtk_tree_model_get (model, &iter,
                             COLUMN_PAGE, &page,
                             -1);
-        gtk_tree_path_free (path);
 
         bm.page = page;
         bm.title = g_markup_escape_text (new_text, -1);
