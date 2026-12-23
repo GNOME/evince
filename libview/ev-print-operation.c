@@ -2256,6 +2256,14 @@ ev_print_operation_print_set_print_settings (EvPrintOperation *op,
 	EvPrintOperationPrint *print = EV_PRINT_OPERATION_PRINT (op);
 
 	gtk_print_operation_set_print_settings (print->op, print_settings);
+
+	/* With the portal there is no custom widget to set them. The paper size
+	 * and the borders are only for the dialog, where they can be changed */
+	print->page_scale = gtk_print_settings_get_int_with_default (print_settings,
+								     EV_PRINT_SETTING_PAGE_SCALE,
+								     print->page_scale);
+	if (gtk_print_settings_has_key (print_settings, EV_PRINT_SETTING_AUTOROTATE))
+		print->autorotate = gtk_print_settings_get_bool (print_settings, EV_PRINT_SETTING_AUTOROTATE);
 }
 
 static GtkPrintSettings *
@@ -2615,20 +2623,8 @@ ev_print_operation_print_create_custom_widget (EvPrintOperationPrint *print,
 	GtkPrintSettings *settings;
 	GtkWidget        *label;
 	GtkWidget        *grid;
-	EvPrintScale      page_scale;
-	gboolean          autorotate;
-	gboolean          use_source_size;
-	gboolean          draw_borders;
 
 	settings = gtk_print_operation_get_print_settings (print->op);
-	page_scale = gtk_print_settings_get_int_with_default (settings, EV_PRINT_SETTING_PAGE_SCALE, 1);
-	autorotate = gtk_print_settings_has_key (settings, EV_PRINT_SETTING_AUTOROTATE) ?
-		gtk_print_settings_get_bool (settings, EV_PRINT_SETTING_AUTOROTATE) :
-		TRUE;
-	use_source_size = gtk_print_settings_get_bool (settings, EV_PRINT_SETTING_PAGE_SIZE);
-	draw_borders = gtk_print_settings_has_key (settings, EV_PRINT_SETTING_DRAW_BORDERS) ?
-		gtk_print_settings_get_bool (settings, EV_PRINT_SETTING_DRAW_BORDERS) :
-		FALSE;
 
 	grid = gtk_grid_new ();
 	gtk_grid_set_row_spacing (GTK_GRID (grid), 6);
@@ -2647,7 +2643,7 @@ ev_print_operation_print_create_custom_widget (EvPrintOperationPrint *print,
 	gtk_combo_box_text_append_text (GTK_COMBO_BOX_TEXT (print->scale_combo), _("None"));
 	gtk_combo_box_text_append_text (GTK_COMBO_BOX_TEXT (print->scale_combo), _("Shrink to Printable Area"));
 	gtk_combo_box_text_append_text (GTK_COMBO_BOX_TEXT (print->scale_combo), _("Fit to Printable Area"));
-	gtk_combo_box_set_active (GTK_COMBO_BOX (print->scale_combo), page_scale);
+	gtk_combo_box_set_active (GTK_COMBO_BOX (print->scale_combo), print->page_scale);
 	gtk_widget_set_tooltip_text (print->scale_combo,
 		_("Scale document pages to fit the selected printer page. Select from one of the following:\n"
 		  "\n"
@@ -2662,7 +2658,7 @@ ev_print_operation_print_create_custom_widget (EvPrintOperationPrint *print,
 	gtk_widget_set_visible (print->scale_combo, TRUE);
 
 	print->autorotate_button = gtk_check_button_new_with_label (_("Auto Rotate and Center"));
-	gtk_check_button_set_active (GTK_CHECK_BUTTON (print->autorotate_button), autorotate);
+	gtk_check_button_set_active (GTK_CHECK_BUTTON (print->autorotate_button), print->autorotate);
 	gtk_widget_set_tooltip_text (print->autorotate_button,
 		_("Rotate printer page orientation of each page to match orientation of each document page. "
 		  "Document pages will be centered within the printer page."));
@@ -2670,14 +2666,16 @@ ev_print_operation_print_create_custom_widget (EvPrintOperationPrint *print,
 	gtk_widget_set_visible (print->autorotate_button, TRUE);
 
 	print->source_button = gtk_check_button_new_with_label (_("Select page size using document page size"));
-	gtk_check_button_set_active (GTK_CHECK_BUTTON (print->source_button), use_source_size);
+	gtk_check_button_set_active (GTK_CHECK_BUTTON (print->source_button),
+				     gtk_print_settings_get_bool (settings, EV_PRINT_SETTING_PAGE_SIZE));
 	gtk_widget_set_tooltip_text (print->source_button, _("When enabled, each page will be printed on "
 							     "the same size paper as the document page."));
 	gtk_grid_attach (GTK_GRID (grid), print->source_button, 0, 2, 2, 1);
 	gtk_widget_set_visible (print->source_button, TRUE);
 
 	print->borders_button = gtk_check_button_new_with_label (_("Draw border around pages"));
-	gtk_check_button_set_active (GTK_CHECK_BUTTON (print->borders_button), draw_borders);
+	gtk_check_button_set_active (GTK_CHECK_BUTTON (print->borders_button),
+				     gtk_print_settings_get_bool (settings, EV_PRINT_SETTING_DRAW_BORDERS));
 	gtk_widget_set_tooltip_text (print->borders_button, _("When enabled, a border will be drawn "
 							     "around each page."));
 	gtk_grid_attach (GTK_GRID (grid), print->borders_button, 0, 3, 2, 1);
@@ -2746,6 +2744,9 @@ static void
 ev_print_operation_print_init (EvPrintOperationPrint *print)
 {
 	GApplication *application;
+
+	print->page_scale = EV_SCALE_SHRINK_TO_PRINTABLE_AREA;
+	print->autorotate = TRUE;
 
 	print->op = gtk_print_operation_new ();
 	g_signal_connect_swapped (print->op, "begin_print",
