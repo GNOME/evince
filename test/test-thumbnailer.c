@@ -251,6 +251,111 @@ test_size_limit (gconstpointer data)
 	}
 }
 
+/* The time limit ended the thumbnailer without removing its files */
+static void
+test_time_limit_files (void)
+{
+	const gchar script[] = "#!/bin/sh\necho partial\nexec sleep 20\n";
+	g_autoptr(GError)  error = NULL;
+	g_autofree gchar  *dir = NULL;
+	g_autofree gchar  *tmp = NULL;
+	g_autofree gchar  *gzip = NULL;
+	g_autofree gchar  *input = NULL;
+	g_autofree gchar  *output = NULL;
+	g_autofree gchar  *path = NULL;
+	g_auto(GStrv)      envp = g_get_environ ();
+	gint64             start;
+
+	if (!g_test_slow () || !EV_TEST_HAVE_PDF) {
+		g_test_skip ("Waits for the time limit of 15 seconds; use -m slow");
+		return;
+	}
+
+	dir = g_dir_make_tmp ("test-thumbnailer-XXXXXX", &error);
+	g_assert_no_error (error);
+	tmp = g_build_filename (dir, "tmp", NULL);
+	g_assert_cmpint (g_mkdir (tmp, 0700), ==, 0);
+	input = g_build_filename (dir, "document.pdf.gz", NULL);
+	output = g_build_filename (dir, "thumbnail.png", NULL);
+	g_file_set_contents (input, "compressed", -1, &error);
+	g_assert_no_error (error);
+
+	/* A command that does not end in time */
+	gzip = g_build_filename (dir, "gzip", NULL);
+	g_file_set_contents_full (gzip, script, -1, G_FILE_SET_CONTENTS_NONE, 0700, &error);
+	g_assert_no_error (error);
+	path = g_strconcat (dir, ":", g_getenv ("PATH"), NULL);
+	envp = g_environ_setenv (envp, "PATH", path, TRUE);
+	envp = g_environ_setenv (envp, "TMPDIR", tmp, TRUE);
+
+	start = g_get_monotonic_time ();
+	g_assert_false (run_thumbnailer_full (input, output, envp, NULL));
+	g_assert_cmpint (g_get_monotonic_time () - start, >, 10 * G_USEC_PER_SEC);
+	g_assert_cmpint (g_rmdir (tmp), ==, 0);
+
+	g_unlink (gzip);
+	g_unlink (input);
+	g_rmdir (dir);
+}
+
+/* The files at the time limit are only removed from its own directory */
+static void
+test_time_limit_link (void)
+{
+	const gchar script[] = "#!/bin/sh\n"
+			       "ln -s .. \"$TMPDIR/evince-thumbnailer-$$\"\n"
+			       "exec \"$THUMBNAILER\" \"$@\"\n";
+	g_autoptr(GError)  error = NULL;
+	g_autofree gchar  *dir = NULL;
+	g_autofree gchar  *tmp = NULL;
+	g_autofree gchar  *link = NULL;
+	g_autofree gchar  *wrapper = NULL;
+	g_autofree gchar  *input = NULL;
+	g_autofree gchar  *output = NULL;
+	g_autofree gchar  *thumbnailer = g_strdup (g_getenv ("EV_TEST_THUMBNAILER"));
+	g_auto(GStrv)      envp = g_get_environ ();
+	const gchar       *name;
+	GDir              *files;
+
+	if (!g_test_slow ()) {
+		g_test_skip ("Waits for the time limit of 15 seconds; use -m slow");
+		return;
+	}
+
+	dir = g_dir_make_tmp ("test-thumbnailer-XXXXXX", &error);
+	g_assert_no_error (error);
+	input = g_build_filename (dir, "document.pdf", NULL);
+	output = g_build_filename (dir, "thumbnail.png", NULL);
+	g_assert_cmpint (mkfifo (input, 0600), ==, 0);
+	wrapper = g_build_filename (dir, "wrapper", NULL);
+	g_file_set_contents_full (wrapper, script, -1, G_FILE_SET_CONTENTS_NONE, 0700, &error);
+	g_assert_no_error (error);
+	tmp = g_build_filename (dir, "tmp", NULL);
+	g_assert_cmpint (g_mkdir (tmp, 0700), ==, 0);
+	envp = g_environ_setenv (envp, "TMPDIR", tmp, TRUE);
+	envp = g_environ_setenv (envp, "THUMBNAILER", thumbnailer, TRUE);
+
+	g_setenv ("EV_TEST_THUMBNAILER", wrapper, TRUE);
+	g_assert_false (run_thumbnailer_full (input, output, envp, NULL));
+	g_setenv ("EV_TEST_THUMBNAILER", thumbnailer, TRUE);
+
+	g_assert_true (g_file_test (input, G_FILE_TEST_EXISTS));
+	g_assert_true (g_file_test (wrapper, G_FILE_TEST_EXISTS));
+
+	files = g_dir_open (tmp, 0, &error);
+	g_assert_no_error (error);
+	name = g_dir_read_name (files);
+	g_assert_nonnull (name);
+	link = g_build_filename (tmp, name, NULL);
+	g_dir_close (files);
+
+	g_unlink (link);
+	g_rmdir (tmp);
+	g_unlink (wrapper);
+	g_unlink (input);
+	g_rmdir (dir);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -268,6 +373,8 @@ main (int argc, char *argv[])
 
 	g_test_add_func ("/thumbnailer/missing-file", test_missing_file);
 	g_test_add_func ("/thumbnailer/load-time-limit", test_load_time_limit);
+	g_test_add_func ("/thumbnailer/time-limit-files", test_time_limit_files);
+	g_test_add_func ("/thumbnailer/time-limit-link", test_time_limit_link);
 	g_test_add_data_func ("/thumbnailer/size-limit/gzip", "gzip", test_size_limit);
 	g_test_add_data_func ("/thumbnailer/size-limit/bzip2", "bzip2", test_size_limit);
 	g_test_add_data_func ("/thumbnailer/size-limit/xz", "xz", test_size_limit);

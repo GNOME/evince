@@ -21,14 +21,17 @@
 #include <evince-document.h>
 
 #include <gio/gio.h>
+#include <glib/gstdio.h>
 
 #include <locale.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #ifdef G_OS_UNIX
 #include <signal.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #endif
 
 #ifdef G_OS_WIN32
@@ -63,6 +66,39 @@ thumbnailer_timeout_exit_status (void)
 	return EXIT_FAILURE;
 }
 
+/* The document is still in use when the time is over */
+static void
+remove_temp_files (void)
+{
+	g_autofree char *name = NULL;
+	g_autofree char *path = NULL;
+	const char      *file;
+	GDir            *dir;
+#ifdef G_OS_UNIX
+	GStatBuf         info;
+#endif
+
+	/* The directory of ev_mkstemp () */
+	name = g_strdup_printf ("%s-%u", g_get_prgname (), getpid ());
+	path = g_build_filename (g_get_tmp_dir (), name, NULL);
+#ifdef G_OS_UNIX
+	/* The name is predictable: it may be a link, or belong to another user */
+	if (g_lstat (path, &info) != 0 || !S_ISDIR (info.st_mode) || info.st_uid != getuid ())
+		return;
+#endif
+	dir = g_dir_open (path, 0, NULL);
+	if (dir == NULL)
+		return;
+
+	while ((file = g_dir_read_name (dir)) != NULL) {
+		g_autofree char *filename = g_build_filename (path, file, NULL);
+
+		g_unlink (filename);
+	}
+	g_dir_close (dir);
+	g_rmdir (path);
+}
+
 /* Time monitor: copied from totem */
 G_GNUC_NORETURN static gpointer
 time_monitor (gpointer data)
@@ -82,6 +118,7 @@ time_monitor (gpointer data)
                     app_name,
                     (const char *) data);
 
+        remove_temp_files ();
         exit (thumbnailer_timeout_exit_status ());
 }
 
