@@ -2923,21 +2923,31 @@ ev_view_form_field_text_create_widget (EvView      *view,
 			g_signal_connect_after (text, "activate",
 						G_CALLBACK (ev_view_form_field_destroy),
 						view);
+
+			if (txt != NULL)
+				gtk_editable_set_text (GTK_EDITABLE (text), txt);
+
+			g_signal_connect (text, "changed",
+					  G_CALLBACK (ev_view_form_field_text_changed),
+					  field);
 			break;
 	        case EV_FORM_FIELD_TEXT_MULTILINE: {
+			GtkTextBuffer *buffer;
+
 			text = gtk_text_view_new ();
+			buffer = gtk_text_view_get_buffer (GTK_TEXT_VIEW (text));
+
+			if (txt != NULL)
+				gtk_text_buffer_set_text (buffer, txt, -1);
+
+			g_signal_connect (buffer, "changed",
+					  G_CALLBACK (ev_view_form_field_text_changed),
+					  field);
 		}
 			break;
 	}
 
-	if (txt) {
-		gtk_editable_set_text (GTK_EDITABLE (text), txt);
-		g_free (txt);
-	}
-
-	g_signal_connect (text, "changed",
-				G_CALLBACK (ev_view_form_field_text_changed),
-				field);
+	g_free (txt);
 
 	controller = GTK_EVENT_CONTROLLER (gtk_event_controller_focus_new ());
 	g_signal_connect (controller, "leave",
