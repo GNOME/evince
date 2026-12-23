@@ -1090,11 +1090,21 @@ ev_print_operation_export_mkstemp (EvPrintOperationExport *export,
         return TRUE;
 }
 
+static void
+clear_ranges (EvPrintOperationExport *export)
+{
+	if (export->ranges != &export->one_range)
+		g_free (export->ranges);
+	export->ranges = NULL;
+	export->n_ranges = 0;
+}
+
 static gboolean
 ev_print_operation_export_update_ranges (EvPrintOperationExport *export)
 {
         GtkPrintPages print_pages;
 
+        clear_ranges (export);
         export->page_set = gtk_print_settings_get_page_set (export->print_settings);
         print_pages = gtk_print_settings_get_print_pages (export->print_settings);
 
@@ -1215,13 +1225,7 @@ ev_print_operation_export_finalize (GObject *object)
 		export->fd = -1;
 	}
 
-	if (export->ranges) {
-		if (export->ranges != &export->one_range)
-			g_free (export->ranges);
-		export->ranges = NULL;
-		export->n_ranges = 0;
-	}
-
+	clear_ranges (export);
 	g_clear_pointer (&export->temp_file, g_free);
 	g_clear_pointer (&export->job_name, g_free);
 
@@ -1247,6 +1251,7 @@ ev_print_operation_export_finalize (GObject *object)
 static void
 ev_print_operation_export_init (EvPrintOperationExport *export)
 {
+	export->fd = -1;
 	/* sheets are counted from 1 to be physical */
 	export->sheet = 1;
 }
@@ -1950,13 +1955,6 @@ export_unix_print_dialog_response_cb (GtkDialog              *dialog,
 		return;
 	}
 
-        if (!ev_print_operation_export_mkstemp (export, format)) {
-		gtk_window_destroy (GTK_WINDOW (dialog));
-
-		g_signal_emit (op, signals[DONE], 0, GTK_PRINT_OPERATION_RESULT_ERROR);
-		return;
-	}
-
         /* FIXMEchpe (why) is this necessary? */
 	export->current_page = gtk_print_unix_dialog_get_current_page (GTK_PRINT_UNIX_DIALOG (dialog));
 
@@ -1976,6 +1974,13 @@ export_unix_print_dialog_response_cb (GtkDialog              *dialog,
 				  NULL);
 		gtk_widget_set_visible (message_dialog, TRUE);
 
+		return;
+	}
+
+        if (!ev_print_operation_export_mkstemp (export, format)) {
+		gtk_window_destroy (GTK_WINDOW (dialog));
+
+		g_signal_emit (op, signals[DONE], 0, GTK_PRINT_OPERATION_RESULT_ERROR);
 		return;
 	}
 
