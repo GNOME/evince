@@ -216,40 +216,42 @@ static void
 activate_cb (EvPageActionWidget *action_widget)
 {
 	EvDocumentModel *model;
-	const char *text;
 	EvLinkDest *link_dest;
 	EvLinkAction *link_action;
 	EvLink *link;
 	gchar *link_text;
-	gchar *new_text;
 	g_autofree gchar *label = NULL;
 	gint current_page;
 	gboolean has_sidebar_links;
+	gboolean is_page_label;
 	gint page;
+
+	if (action_widget->document == NULL)
+		return;
 
 	model = action_widget->doc_model;
 	current_page = ev_document_model_get_page (model);
 
-	text = gtk_editable_get_text (GTK_EDITABLE (action_widget->entry));
+	/* Do not write into the buffer of the entry */
+	label = g_strstrip (g_strdup (gtk_editable_get_text (GTK_EDITABLE (action_widget->entry))));
+	is_page_label = ev_document_find_page_by_label (action_widget->document, label, &page);
 
 	/* If we are not in search mode, i.e. we are entering a page number */
-	if (!ev_page_action_widget_completion_search_is_enabled (action_widget)) {
+	if (!is_page_label && !ev_page_action_widget_completion_search_is_enabled (action_widget)) {
 		/* Convert utf8 fullwidth numbers (eg. japanese) to halfwidth - fixes #1518 */
-		new_text = g_utf8_normalize (text, -1, G_NORMALIZE_ALL);
-		gtk_editable_set_text (GTK_EDITABLE (action_widget->entry), new_text);
-		text = gtk_editable_get_text (GTK_EDITABLE (action_widget->entry));
-		g_free (new_text);
-	}
+		gchar *new_text = g_strstrip (g_utf8_normalize (label, -1, G_NORMALIZE_ALL));
 
-	/* Do not write into the buffer of the entry */
-	label = g_strstrip (g_strdup (text));
+		g_free (label);
+		label = new_text;
+		gtk_editable_set_text (GTK_EDITABLE (action_widget->entry), label);
+		is_page_label = ev_document_find_page_by_label (action_widget->document, label, &page);
+	}
 
 	has_sidebar_links = EV_IS_DOCUMENT_LINKS (action_widget->document) &&
 		ev_document_links_has_document_links (EV_DOCUMENT_LINKS (action_widget->document));
 
 	/* Labels such as 6-133 are not numbers, but they are pages */
-	if (has_sidebar_links && !is_roman_numeral_or_number (label) &&
-	    !ev_document_find_page_by_label (action_widget->document, label, &page)) {
+	if (has_sidebar_links && !is_page_label && !is_roman_numeral_or_number (label)) {
 		/* Change to search-outline mode */
 		ev_page_action_widget_set_temporary_entry_width (action_widget, 15);
 		ev_page_action_widget_enable_completion_search (action_widget, TRUE);
