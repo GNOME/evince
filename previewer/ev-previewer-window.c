@@ -78,6 +78,10 @@ ev_previewer_window_error_dialog_run (EvPreviewerWindow *window,
 					 "%s", _("Failed to print document"));
 	gtk_message_dialog_format_secondary_text (GTK_MESSAGE_DIALOG (dialog),
 						  "%s", error->message);
+	g_signal_connect (dialog, "response",
+			  G_CALLBACK (gtk_window_destroy),
+			  NULL);
+	gtk_window_present (GTK_WINDOW (dialog));
 }
 
 static void
@@ -167,12 +171,15 @@ ev_previewer_window_print_finished (GtkPrintJob       *print_job,
 				    EvPreviewerWindow *window,
 				    GError            *error)
 {
-	if (error) {
-		ev_previewer_window_error_dialog_run (window, error);
-	}
-
 	g_object_unref (print_job);
-	gtk_window_destroy (GTK_WINDOW (window));
+
+	if (error != NULL) {
+		/* The dialog would be destroyed with the window */
+		gtk_widget_set_visible (GTK_WIDGET (window), TRUE);
+		ev_previewer_window_error_dialog_run (window, error);
+	} else {
+		gtk_window_destroy (GTK_WINDOW (window));
+	}
 }
 
 static void
@@ -198,15 +205,15 @@ ev_previewer_window_do_print (EvPreviewerWindow *window)
                                      "Neither file nor FD to print.");
 
         if (rv) {
+		gtk_widget_set_visible (GTK_WIDGET (window), FALSE);
 		gtk_print_job_send (job,
 				    (GtkPrintJobCompleteFunc)ev_previewer_window_print_finished,
 				    window, NULL);
 	} else {
 		ev_previewer_window_error_dialog_run (window, error);
 		g_error_free (error);
+		g_object_unref (job);
 	}
-
-	gtk_widget_set_visible (GTK_WIDGET (window), FALSE);
 }
 
 static void
@@ -259,6 +266,8 @@ ev_previewer_window_print (GSimpleAction *action,
 		window->print_settings = gtk_print_settings_new ();
 	if (!window->print_page_setup)
 		window->print_page_setup = gtk_page_setup_new ();
+	/* After an error, the window can print again */
+	g_clear_object (&window->printer);
 	gtk_enumerate_printers ((GtkPrinterFunc)ev_previewer_window_enumerate_printers,
 				window,
 				(GDestroyNotify)ev_previewer_window_enumerate_finished,
