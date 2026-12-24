@@ -2762,6 +2762,8 @@ ev_print_operation_print_finalize (GObject *object)
 	GApplication *application;
 
 	g_clear_handle_id (&print->draw_page_finish_idle_id, g_source_remove);
+	/* With the print portal, GTK still uses its operation after "done" */
+	g_signal_handlers_disconnect_by_data (print->op, print);
 	g_clear_object (&print->op);
 	g_clear_pointer (&print->job_name, g_free);
 
