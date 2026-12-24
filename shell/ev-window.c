@@ -7277,13 +7277,25 @@ ev_window_init (EvWindow *ev_window)
 	ev_window_update_actions_sensitivity (ev_window);
 }
 
+static gboolean
+ev_window_close_request (GtkWindow *window)
+{
+	if (!ev_window_close (EV_WINDOW (window)))
+		return TRUE;
+
+	return GTK_WINDOW_CLASS (ev_window_parent_class)->close_request (window);
+}
+
 static void
 ev_window_class_init (EvWindowClass *ev_window_class)
 {
 	GObjectClass *g_object_class = G_OBJECT_CLASS (ev_window_class);
 	GtkWidgetClass *widget_class = GTK_WIDGET_CLASS (ev_window_class);
+	GtkWindowClass *window_class = GTK_WINDOW_CLASS (ev_window_class);
 
 	g_object_class->dispose = ev_window_dispose;
+
+	window_class->close_request = ev_window_close_request;
 
 	nautilus_sendto = g_find_program_in_path ("nautilus-sendto");
 
