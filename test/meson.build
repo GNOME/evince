@@ -11,6 +11,8 @@ test_env.set('GTK_A11Y', 'none')
 test_env.set('GDK_DEBUG', 'no-portals')
 test_env.set('GIO_USE_VFS', 'local')
 test_env.set('GSETTINGS_BACKEND', 'memory')
+# GTK adds the files it prints to the recent files of the user
+test_env.set('XDG_DATA_HOME', meson.current_build_dir() / 'data-home')
 # GTK aborts if GStreamer lacks an element it needs
 test_env.set('GTK_MEDIA', 'none')
 test_env.set('GSETTINGS_SCHEMA_DIR', meson.project_build_root() / 'data')
@@ -144,6 +146,25 @@ foreach name: ['test-ev-view', 'test-ev-jobs']
     is_parallel: name != 'test-ev-view',
   )
 endforeach
+
+# GTK only uses the print portal with gio-unix
+if enable_pdf and gio_unix_dep.found()
+  test_ev_print_portal = executable(
+    'test-ev-print-portal',
+    'test-ev-print-portal.c',
+    include_directories: top_inc,
+    dependencies: [libevtest_dep, libevview_dep],
+  )
+
+  test(
+    'test-ev-print-portal',
+    test_ev_print_portal,
+    env: test_env,
+    protocol: 'tap',
+    args: ['--tap'],
+    suite: 'libview',
+  )
+endif
 
 test_ev_page_action_widget = executable(
   'test-ev-page-action-widget',
