@@ -290,6 +290,41 @@ test_window_close_editing_form_field (gconstpointer data)
 	g_assert_null (window);
 }
 
+/* The button of the window closed it without asking */
+static void
+test_window_close_button_editing_form_field (void)
+{
+	EvWindow         *window;
+	GtkWidget        *entry;
+	GtkWindow        *dialog;
+	g_autofree gchar *uri = NULL;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	uri = ev_test_get_uri ("test-more.pdf");
+	window = ev_window_new ();
+	g_object_add_weak_pointer (G_OBJECT (window), (gpointer *) &window);
+	ev_window_open_uri (window, uri, NULL, EV_WINDOW_MODE_NORMAL, NULL);
+	gtk_window_present (GTK_WINDOW (window));
+
+	entry = focus_form_field (wait_for_view (window), GTK_TYPE_ENTRY);
+	gtk_editable_set_text (GTK_EDITABLE (entry), "Edited");
+
+	/* As the button does */
+	gtk_window_close (GTK_WINDOW (window));
+	g_assert_nonnull (window);
+	dialog = find_dialog (window);
+	g_assert_nonnull (dialog);
+
+	/* Close without saving */
+	gtk_dialog_response (GTK_DIALOG (dialog), GTK_RESPONSE_NO);
+	ev_test_wait_until (window == NULL);
+	g_assert_null (window);
+}
+
 /* The saved copy lacked the edit too */
 static void
 test_window_save_as_editing_form_field (void)
@@ -441,6 +476,8 @@ main (int argc, char *argv[])
 	g_test_add_data_func ("/shell/window/close-editing-list-field",
 			      &list_field,
 			      test_window_close_editing_form_field);
+	g_test_add_func ("/shell/window/close-button-editing-field",
+			 test_window_close_button_editing_form_field);
 	g_test_add_func ("/shell/window/save-as-editing-field",
 			 test_window_save_as_editing_form_field);
 
