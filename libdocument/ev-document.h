@@ -121,6 +121,7 @@ struct _EvDocumentClass
 						     EvDocumentLoadFlags  flags,
 						     GCancellable        *cancellable,
 						     GError             **error);
+        void              (* discard_save)          (EvDocument          *document);
 };
 
 EV_PUBLIC
@@ -183,6 +184,8 @@ EV_PUBLIC
 gboolean         ev_document_save                 (EvDocument      *document,
 						   const char      *uri,
 						   GError         **error);
+EV_PUBLIC
+void             ev_document_discard_save         (EvDocument      *document);
 EV_PUBLIC
 gint             ev_document_get_n_pages          (EvDocument      *document);
 EV_PUBLIC

@@ -99,6 +99,9 @@ struct _PdfDocument
 	gboolean forms_modified;
 	gboolean annots_modified; /* other than adding annotations */
 	GHashTable *unsaved_annots; /* added since the last save; not owned */
+	/* What the last save wrote, in case it is discarded */
+	gboolean saved_forms;
+	gboolean saved_annots;
 
 	PopplerFontsIter *fonts_iter;
 	gboolean missing_fonts;
@@ -134,6 +137,7 @@ static gboolean    attachment_save_to_buffer (PopplerAttachment *attachment,
 					      gchar            **buffer,
 					      gsize             *buffer_size,
 					      GError           **error);
+static gboolean    pdf_document_annotations_document_is_modified (EvDocumentAnnotations *document_annotations);
 
 G_DEFINE_TYPE_WITH_CODE (PdfDocument,
 			 pdf_document,
@@ -239,6 +243,8 @@ pdf_document_save (EvDocument  *document,
 	retval = poppler_document_save (pdf_document->document,
 					uri, &poppler_error);
 	if (retval) {
+		pdf_document->saved_forms = pdf_document->forms_modified;
+		pdf_document->saved_annots = pdf_document_annotations_document_is_modified (EV_DOCUMENT_ANNOTATIONS (document));
 		pdf_document->forms_modified = FALSE;
 		pdf_document->annots_modified = FALSE;
 		g_hash_table_remove_all (pdf_document->unsaved_annots);
@@ -248,6 +254,21 @@ pdf_document_save (EvDocument  *document,
 	}
 
 	return retval;
+}
+
+static void
+pdf_document_discard_save (EvDocument *document)
+{
+	PdfDocument *pdf_document = PDF_DOCUMENT (document);
+
+	if (!pdf_document->saved_forms && !pdf_document->saved_annots)
+		return;
+
+	pdf_document->forms_modified |= pdf_document->saved_forms;
+	pdf_document->annots_modified |= pdf_document->saved_annots;
+	pdf_document->saved_forms = FALSE;
+	pdf_document->saved_annots = FALSE;
+	ev_document_set_modified (document, TRUE);
 }
 
 static gboolean
@@ -778,6 +799,7 @@ pdf_document_class_init (PdfDocumentClass *klass)
 	g_object_class->dispose = pdf_document_dispose;
 
 	ev_document_class->save = pdf_document_save;
+	ev_document_class->discard_save = pdf_document_discard_save;
 	ev_document_class->load = pdf_document_load;
         ev_document_class->load_stream = pdf_document_load_stream;
         ev_document_class->load_gfile = pdf_document_load_gfile;

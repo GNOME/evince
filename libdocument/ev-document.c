@@ -673,6 +673,29 @@ ev_document_save (EvDocument  *document,
 }
 
 /**
+ * ev_document_discard_save:
+ * @document: a #EvDocument
+ *
+ * Tells @document that the file written by the last successful call to
+ * ev_document_save() was not kept, for example because it could not be
+ * copied to its destination. If @document was modified before saving it,
+ * it is modified again.
+ *
+ * Since: 49.0
+ */
+void
+ev_document_discard_save (EvDocument *document)
+{
+	EvDocumentClass *klass;
+
+	g_return_if_fail (EV_IS_DOCUMENT (document));
+
+	klass = EV_DOCUMENT_GET_CLASS (document);
+	if (klass->discard_save != NULL)
+		klass->discard_save (document);
+}
+
+/**
  * ev_document_get_page:
  * @document: a #EvDocument
  * @index: index of page
