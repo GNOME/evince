@@ -21,6 +21,7 @@ RUN apt-get -yqq update \
     git ccache systemd ninja-build meson \
     desktop-file-utils gi-docgen \
     dbus mutter xvfb xauth libxtst-dev \
+    texlive-binaries \
 && apt-get clean \
 && useradd -u 1984 -ms /bin/sh user
 
