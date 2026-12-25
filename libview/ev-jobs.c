@@ -2072,6 +2072,15 @@ get_compression_from_uri (const gchar *uri)
 	return EV_COMPRESSION_NONE;
 }
 
+/* The document was saved, but only to a temporary file */
+static void
+ev_job_save_discard (EvJob *job)
+{
+	ev_document_doc_mutex_lock ();
+	ev_document_discard_save (job->document);
+	ev_document_doc_mutex_unlock ();
+}
+
 static gboolean
 ev_job_save_run (EvJob *job)
 {
@@ -2136,6 +2145,7 @@ ev_job_save_run (EvJob *job)
 
 	if (error) {
 		g_free (local_uri);
+		ev_job_save_discard (job);
 		ev_job_failed_from_error (job, error);
 		g_error_free (error);
 
@@ -2154,6 +2164,7 @@ ev_job_save_run (EvJob *job)
         }
 
 	if (error) {
+		ev_job_save_discard (job);
 		ev_job_failed_from_error (job, error);
 		g_error_free (error);
 	} else {
