@@ -553,6 +553,101 @@ test_job_save (void)
 	g_object_unref (document);
 }
 
+static EvAnnotation *
+add_note (EvDocument *document)
+{
+	EvAnnotation *annot;
+	EvPage       *page;
+	EvRectangle   area = { 20, 100, 44, 124 };
+
+	ev_document_doc_mutex_lock ();
+	page = ev_document_get_page (document, 0);
+	annot = ev_annotation_text_new (page);
+	g_object_unref (page);
+	ev_annotation_set_area (annot, &area);
+	/* The document takes the reference */
+	ev_document_annotations_add_annotation (EV_DOCUMENT_ANNOTATIONS (document), annot, NULL);
+	ev_document_doc_mutex_unlock ();
+
+	return annot;
+}
+
+static void
+fill_text_field (EvDocument *document)
+{
+	EvDocumentForms *forms = EV_DOCUMENT_FORMS (document);
+	EvMappingList   *fields;
+	EvPage          *page;
+	GList           *l;
+
+	ev_document_doc_mutex_lock ();
+	page = ev_document_get_page (document, 0);
+	fields = ev_document_forms_get_form_fields (forms, page);
+	g_object_unref (page);
+	for (l = ev_mapping_list_get_list (fields); l != NULL; l = l->next) {
+		EvFormField *field = ((EvMapping *) l->data)->data;
+
+		if (EV_IS_FORM_FIELD_TEXT (field)) {
+			ev_document_forms_form_field_text_set_text (forms, field, "Changed");
+			break;
+		}
+	}
+	g_assert_nonnull (l);
+	ev_mapping_list_unref (fields);
+	ev_document_doc_mutex_unlock ();
+}
+
+static void
+save_and_fail (EvDocument *document)
+{
+	EvJob *job;
+
+	job = ev_job_save_new (document, "file:///nonexistent-evince-test-dir/a.pdf",
+			       ev_document_get_uri (document));
+	g_assert_cmpint (run_job (job), ==, 1);
+	g_assert_true (ev_job_is_failed (job));
+	g_object_unref (job);
+}
+
+/* The document is written to a temporary file first. When it could not be
+ * copied to its destination, the window closed without asking */
+static void
+test_job_save_failed_modified (void)
+{
+	EvDocument            *document = load_document ("test-features.pdf");
+	EvDocumentAnnotations *annots = EV_DOCUMENT_ANNOTATIONS (document);
+	EvDocumentForms       *forms = EV_DOCUMENT_FORMS (document);
+	EvAnnotation          *annot;
+
+	/* Without changes, there is nothing to save after the failure either */
+	save_and_fail (document);
+	g_assert_false (ev_document_get_modified (document));
+	g_assert_false (ev_document_annotations_document_is_modified (annots));
+	g_assert_false (ev_document_forms_document_is_modified (forms));
+
+	add_note (document);
+	save_and_fail (document);
+	g_assert_true (ev_document_get_modified (document));
+	g_assert_true (ev_document_annotations_document_is_modified (annots));
+	g_assert_false (ev_document_forms_document_is_modified (forms));
+
+	/* Undoing a later change does not discard the ones not saved */
+	annot = add_note (document);
+	ev_document_doc_mutex_lock ();
+	ev_document_annotations_remove_annotation (annots, annot);
+	ev_document_doc_mutex_unlock ();
+	g_assert_true (ev_document_get_modified (document));
+	g_assert_true (ev_document_annotations_document_is_modified (annots));
+	g_object_unref (document);
+
+	document = load_document ("test-features.pdf");
+	fill_text_field (document);
+	save_and_fail (document);
+	g_assert_true (ev_document_get_modified (document));
+	g_assert_true (ev_document_forms_document_is_modified (EV_DOCUMENT_FORMS (document)));
+	g_object_unref (document);
+}
+
 static gchar *
 compressed_copy (const gchar       *filename,
 		 EvCompressionType  type,
@@ -910,6 +1005,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/jobs/load-gfile-stream-fd", test_job_load_gfile_stream_fd);
 	g_test_add_func ("/libview/jobs/load-gfile-password", test_job_load_gfile_password);
 	g_test_add_func ("/libview/jobs/save", test_job_save);
+	g_test_add_func ("/libview/jobs/save-failed-modified", test_job_save_failed_modified);
 	g_test_add_data_func ("/libview/jobs/save-compressed/bzip2",
 			      GINT_TO_POINTER (EV_COMPRESSION_BZIP2), test_job_save_compressed);
 	g_test_add_func ("/libview/jobs/layers", test_job_layers);

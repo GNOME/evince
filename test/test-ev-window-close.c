@@ -579,6 +579,20 @@ test_window_modified_title (void)
 	g_object_unref (stream);
 	g_object_unref (copy);
 
+	/* When it cannot be saved, closing still asks */
+	add_note (document, 0);
+	job = ev_job_save_new (document, "file:///nonexistent-evince-test-dir/a.pdf",
+			       ev_document_get_uri (document));
+	ev_job_scheduler_push_job (job, EV_JOB_PRIORITY_NONE);
+	ev_test_wait_until (ev_job_is_finished (job));
+	g_assert_true (ev_job_is_failed (job));
+	g_object_unref (job);
+	assert_title (title, modified);
+	g_action_group_activate_action (G_ACTION_GROUP (window), "close", NULL);
+	dialog = find_dialog (window);
+	g_assert_nonnull (dialog);
+	gtk_dialog_response (GTK_DIALOG (dialog), GTK_RESPONSE_CANCEL);
+
 	gtk_window_destroy (GTK_WINDOW (window));
 	ev_test_wait_until (window == NULL);
 	g_assert_null (window);

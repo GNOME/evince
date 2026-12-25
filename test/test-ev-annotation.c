@@ -749,6 +749,42 @@ test_pdf_remove_saved_annotation (Fixture       *fixture,
 	assert_modified (document, TRUE, TRUE);
 }
 
+/* The changes of a discarded save are unsaved again, also when the document
+ * has changed in the meantime */
+static void
+test_pdf_discard_save (Fixture       *fixture,
+		       gconstpointer  data)
+{
+	EvDocument *document = fixture->document;
+	EvAnnotation *annot;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GFile) copy = NULL;
+	g_autoptr(GFileIOStream) stream = NULL;
+	g_autofree gchar *uri = NULL;
+
+	copy = g_file_new_tmp ("test-ev-annotation-XXXXXX.pdf", &stream, &error);
+	g_assert_no_error (error);
+	uri = g_file_get_uri (copy);
+
+	/* There was nothing to save */
+	g_assert_true (ev_document_save (document, uri, &error));
+	g_assert_no_error (error);
+	ev_document_discard_save (document);
+	assert_modified (document, FALSE, FALSE);
+
+	add_note (document);
+	g_assert_true (ev_document_save (document, uri, &error));
+	g_assert_no_error (error);
+	assert_modified (document, FALSE, FALSE);
+	annot = add_note (document);
+	ev_document_discard_save (document);
+	assert_modified (document, TRUE, TRUE);
+	ev_document_annotations_remove_annotation (EV_DOCUMENT_ANNOTATIONS (document), annot);
+	assert_modified (document, TRUE, TRUE);
+
+	g_file_delete (copy, NULL, NULL);
+}
+
 /* Removing a new annotation does not discard the other changes */
 static void
 test_pdf_remove_unsaved_annotation_keeps_changes (Fixture       *fixture,
@@ -897,6 +933,8 @@ main (int argc, char *argv[])
 		    fixture_set_up, test_pdf_remove_unsaved_annotation, fixture_tear_down);
 	g_test_add ("/libdocument/pdf/annotations/remove-saved", Fixture, "test-features.pdf",
 		    fixture_set_up, test_pdf_remove_saved_annotation, fixture_tear_down);
+	g_test_add ("/libdocument/pdf/annotations/discard-save", Fixture, "test-features.pdf",
+		    fixture_set_up, test_pdf_discard_save, fixture_tear_down);
 	g_test_add ("/libdocument/pdf/annotations/remove-unsaved-keeps-changes", Fixture, "test-features.pdf",
 		    fixture_set_up, test_pdf_remove_unsaved_annotation_keeps_changes, fixture_tear_down);
 	g_test_add ("/libdocument/pdf/annotations/highlight", Fixture, "shapes.pdf",
