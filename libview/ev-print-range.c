@@ -21,15 +21,61 @@
 
 #include "ev-print-range-private.h"
 
+/* The pages in the even sheets, when the first page is in the first sheet */
+static gint
+count_pages_in_even_sheets (gint n_pages,
+			    gint pages_per_sheet)
+{
+	gint pages_per_pair = 2 * pages_per_sheet;
+
+	return n_pages / pages_per_pair * pages_per_sheet +
+		MAX (0, n_pages % pages_per_pair - pages_per_sheet);
+}
+
+/* Even and odd are the printed sheets, counted from the first copy to the
+ * last, as GTK does, and not the pages of the document */
+static gint
+count_pages_to_print (gint       n_pages,
+		      GtkPageSet page_set,
+		      gint       pages_per_sheet,
+		      gint       copies,
+		      gboolean   collate)
+{
+	gint n_even;
+
+	if (page_set == GTK_PAGE_SET_ALL)
+		return n_pages * copies;
+
+	if (collate) {
+		gint n_sheets = (n_pages + pages_per_sheet - 1) / pages_per_sheet;
+
+		/* Each copy starts in a new sheet, which is an even one for
+		 * every other copy if they have an odd number of sheets */
+		n_even = count_pages_in_even_sheets (n_pages, pages_per_sheet);
+		if (n_sheets % 2 == 0)
+			n_even *= copies;
+		else
+			n_even = (copies - copies / 2) * n_even +
+				copies / 2 * (n_pages - n_even);
+	} else {
+		n_even = count_pages_in_even_sheets (n_pages * copies, pages_per_sheet);
+	}
+
+	return page_set == GTK_PAGE_SET_EVEN ? n_even : n_pages * copies - n_even;
+}
+
 gboolean
 ev_print_range_clamp (GtkPageRange *ranges,
 		      gint         *n_ranges,
 		      gint          n_pages,
 		      GtkPageSet    page_set,
+		      gint          pages_per_sheet,
+		      gint          copies,
+		      gboolean      collate,
 		      gint         *n_pages_to_print)
 {
 	gint num_of_correct_ranges = 0;
-	gint num_of_printable_pages = 0;
+	gint num_of_selected_pages = 0;
 	gint i;
 
 	g_return_val_if_fail (ranges != NULL, FALSE);
@@ -38,7 +84,6 @@ ev_print_range_clamp (GtkPageRange *ranges,
 
 	for (i = 0; i < *n_ranges; i++) {
 		GtkPageRange range = ranges[i];
-		gint range_pages;
 
 		if (range.start < 0)
 			range.start = 0;
@@ -52,23 +97,12 @@ ev_print_range_clamp (GtkPageRange *ranges,
 
 		ranges[num_of_correct_ranges] = range;
 		num_of_correct_ranges++;
-
-		range_pages = range.end - range.start + 1;
-		if (page_set == GTK_PAGE_SET_ALL) {
-			num_of_printable_pages += range_pages;
-		} else if (range_pages % 2 == 0) {
-			num_of_printable_pages += range_pages / 2;
-		} else if (page_set == GTK_PAGE_SET_EVEN) {
-			num_of_printable_pages += range.start % 2 == 0 ?
-				range_pages / 2 : (range_pages / 2) + 1;
-		} else if (page_set == GTK_PAGE_SET_ODD) {
-			num_of_printable_pages += range.start % 2 == 0 ?
-				(range_pages / 2) + 1 : range_pages / 2;
-		}
+		num_of_selected_pages += range.end - range.start + 1;
 	}
 
 	*n_ranges = num_of_correct_ranges;
-	*n_pages_to_print = num_of_printable_pages;
+	*n_pages_to_print = count_pages_to_print (num_of_selected_pages, page_set,
+						  pages_per_sheet, copies, collate);
 
-	return num_of_printable_pages > 0;
+	return *n_pages_to_print > 0;
 }

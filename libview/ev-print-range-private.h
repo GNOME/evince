@@ -25,4 +25,7 @@ gboolean ev_print_range_clamp (GtkPageRange *ranges,
 			       gint         *n_ranges,
 			       gint          n_pages,
 			       GtkPageSet    page_set,
+			       gint          pages_per_sheet,
+			       gint          copies,
+			       gboolean      collate,
 			       gint         *n_pages_to_print);

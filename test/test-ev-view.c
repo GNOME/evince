@@ -1784,7 +1784,7 @@ test_print_export_range_past_end (gconstpointer data)
 	EvPrintOperation *op;
 	GtkPrintSettings *settings;
 	GtkPageRange      range;
-	GtkPageRange      odd_pages[] = { { 0, 0 }, { 2, 2 }, { 4, 4 } };
+	GtkPageRange      second_page = { 1, 1 };
 	PrintDialogs      dialogs = { NULL, NULL };
 	gboolean          timed_out = FALSE;
 	gint              n_status = 0;
@@ -1861,8 +1861,8 @@ test_print_export_range_past_end (gconstpointer data)
 		gtk_window_destroy (GTK_WINDOW (dialogs.message_dialog));
 		g_assert_false (has_open_file ("evince_print."));
 
-		/* Issue #95: only the even pages of "1,3,5" */
-		gtk_print_settings_set_page_ranges (settings, odd_pages, G_N_ELEMENTS (odd_pages));
+		/* Issue #95: a single page has no even sheets */
+		gtk_print_settings_set_page_ranges (settings, &second_page, 1);
 		gtk_print_settings_set_page_set (settings, GTK_PAGE_SET_EVEN);
 		gtk_print_unix_dialog_set_settings (GTK_PRINT_UNIX_DIALOG (dialogs.print_dialog), settings);
 	}
@@ -1876,8 +1876,8 @@ test_print_export_range_past_end (gconstpointer data)
 		}
 	}
 
-	/* A valid selection is exported */
-	gtk_print_settings_set_page_set (settings, GTK_PAGE_SET_ALL);
+	/* A valid selection is exported: the page is in the first sheet */
+	gtk_print_settings_set_page_set (settings, GTK_PAGE_SET_ODD);
 	gtk_print_unix_dialog_set_settings (GTK_PRINT_UNIX_DIALOG (dialogs.print_dialog), settings);
 	ev_test_ignore_leaks (TRUE);
 	gtk_dialog_response (GTK_DIALOG (dialogs.print_dialog), GTK_RESPONSE_OK);
@@ -1898,6 +1898,102 @@ out:
 	g_unlink (output);
 	g_free (output);
 	g_free (uri);
+}
+
+/* The progress when the first page is printed */
+static void
+first_progress_cb (EvPrintOperation *op,
+		   gdouble          *progress)
+{
+	if (*progress == 0)
+		*progress = ev_print_operation_get_progress (op);
+}
+
+/* Issue #95: the sheets that are printed are the ones that the check of the
+ * selection and the progress count */
+static void
+test_print_export_sheets (void)
+{
+#if EV_TEST_HAVE_PDF
+	static const struct {
+		GtkPageSet   page_set;
+		gint         copies;
+		const gchar *pages[7];
+	} tests[] = {
+		{ GTK_PAGE_SET_EVEN, 1, { "Third" } },
+		{ GTK_PAGE_SET_ALL, 2, { "First", "Third", "Fifth", "First", "Third", "Fifth" } },
+	};
+	GtkPageRange ranges[] = { { 0, 0 }, { 2, 2 }, { 4, 4 } };
+	guint        i;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	for (i = 0; i < G_N_ELEMENTS (tests); i++) {
+		g_autoptr(GError)            error = NULL;
+		g_autoptr(GtkPrintSettings)  settings = gtk_print_settings_new ();
+		g_autofree gchar            *dir = g_dir_make_tmp ("test-ev-view-XXXXXX", &error);
+		g_autofree gchar            *output = g_build_filename (dir, "output.pdf", NULL);
+		g_autofree gchar            *uri = g_filename_to_uri (output, NULL, NULL);
+		EvDocument                  *document, *exported;
+		EvPrintOperation            *op;
+		PrintDialogs                 dialogs = { NULL, NULL };
+		gint                         n_pages = g_strv_length ((gchar **) tests[i].pages);
+		gdouble                      progress = 0;
+		gint                         done = -1;
+		gint                         j;
+
+		g_assert_no_error (error);
+		document = ev_test_load_document_or_fail ("test-page-labels.pdf");
+		g_setenv ("EV_PRINT", "export", TRUE);
+		op = ev_print_operation_new (document);
+		g_unsetenv ("EV_PRINT");
+
+		gtk_print_settings_set_printer (settings, "Print to File");
+		gtk_print_settings_set (settings, GTK_PRINT_SETTINGS_OUTPUT_URI, uri);
+		gtk_print_settings_set (settings, GTK_PRINT_SETTINGS_OUTPUT_FILE_FORMAT, "pdf");
+		gtk_print_settings_set_print_pages (settings, GTK_PRINT_PAGES_RANGES);
+		gtk_print_settings_set_page_ranges (settings, ranges, G_N_ELEMENTS (ranges));
+		gtk_print_settings_set_page_set (settings, tests[i].page_set);
+		gtk_print_settings_set_n_copies (settings, tests[i].copies);
+		gtk_print_settings_set_collate (settings, TRUE);
+		ev_print_operation_set_print_settings (op, settings);
+
+		g_signal_connect (op, "status-changed", G_CALLBACK (first_progress_cb), &progress);
+		g_signal_connect (op, "done", G_CALLBACK (done_cb), &done);
+		ev_print_operation_run (op, NULL);
+
+		find_print_dialogs (&dialogs);
+		g_assert_nonnull (dialogs.print_dialog);
+		ev_test_wait_until (gtk_print_unix_dialog_get_selected_printer (GTK_PRINT_UNIX_DIALOG (dialogs.print_dialog)) != NULL);
+
+		ev_test_ignore_leaks (TRUE);
+		gtk_dialog_response (GTK_DIALOG (dialogs.print_dialog), GTK_RESPONSE_OK);
+		ev_test_wait_until (done != -1);
+		ev_test_ignore_leaks (FALSE);
+		g_assert_cmpint (done, ==, GTK_PRINT_OPERATION_RESULT_APPLY);
+		g_assert_cmpfloat_with_epsilon (progress, 1.0 / n_pages, 0.001);
+
+		exported = ev_document_factory_get_document (uri, &error);
+		g_assert_no_error (error);
+		g_assert_cmpint (ev_document_get_n_pages (exported), ==, n_pages);
+		for (j = 0; j < n_pages; j++) {
+			g_autofree gchar *text = ev_test_get_page_text (exported, j);
+
+			g_assert_true (g_str_has_prefix (text, tests[i].pages[j]));
+		}
+
+		g_object_unref (exported);
+		g_object_unref (op);
+		g_object_unref (document);
+		g_unlink (output);
+		g_rmdir (dir);
+	}
+#else
+	g_test_skip ("PDF backend not built");
+#endif
 }
 
 static gboolean
@@ -5111,6 +5207,7 @@ main (int argc, char *argv[])
 			      "shapes.dvi", test_print_export_range_past_end);
 	g_test_add_data_func ("/libview/print-operation/export-range-past-end/pdf",
 			      "shapes.pdf", test_print_export_range_past_end);
+	g_test_add_func ("/libview/print-operation/export-sheets", test_print_export_sheets);
 	g_test_add_func ("/libview/print-operation/cancel-running-job-then-finalize",
 			 test_print_cancel_running_job_then_finalize);
 	g_test_add_data_func ("/libview/print-operation/page-handling-not-applied/default",

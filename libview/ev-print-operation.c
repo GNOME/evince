@@ -642,6 +642,9 @@ clamp_ranges (EvPrintOperationExport *export)
 				     &export->n_ranges,
 				     export->n_pages,
 				     export->page_set,
+				     export->pages_per_sheet,
+				     export->copies,
+				     export->collate,
 				     &export->n_pages_to_print);
 }
 
@@ -1106,6 +1109,9 @@ ev_print_operation_export_update_ranges (EvPrintOperationExport *export)
 
         clear_ranges (export);
         export->page_set = gtk_print_settings_get_page_set (export->print_settings);
+        export->pages_per_sheet = MAX (1, gtk_print_settings_get_number_up (export->print_settings));
+        export->copies = gtk_print_settings_get_n_copies (export->print_settings);
+        export->collate = gtk_print_settings_get_collate (export->print_settings);
         print_pages = gtk_print_settings_get_print_pages (export->print_settings);
 
         switch (print_pages) {
@@ -1168,10 +1174,6 @@ ev_print_operation_export_prepare (EvPrintOperationExport *export,
                 height *= scale;
         }
 
-        export->pages_per_sheet = MAX (1, gtk_print_settings_get_number_up (export->print_settings));
-
-        export->copies = gtk_print_settings_get_n_copies (export->print_settings);
-        export->collate = gtk_print_settings_get_collate (export->print_settings);
         export->reverse = gtk_print_settings_get_reverse (export->print_settings);
 
         if (export->collate) {
