@@ -3911,8 +3911,17 @@ test_view_link_preview_remove_all (gconstpointer data)
 	}
 	g_assert_null (get_link_preview (view));
 
-	/* Let the delay to show it run out, then leave the link */
+	/* Let the delay to show it run out */
 	run_main_loop_for (500);
+	g_assert_null (get_link_preview (view));
+
+	/* The same link has a preview again, without leaving it first */
+	ev_document_model_set_rotation (model, 0);
+	run_main_loop_for (100);
+	motion_at (view, x, y);
+	ev_test_wait_until (get_link_preview (view) != NULL);
+	g_assert_nonnull (get_link_preview (view));
+
 	motion_at (view, 1, 1);
 	run_main_loop_for (100);
 	g_assert_null (get_link_preview (view));

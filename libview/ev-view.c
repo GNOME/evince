@@ -6124,10 +6124,13 @@ ev_view_remove_all_form_fields (EvView *view)
 static void
 ev_view_remove_all (EvView *view)
 {
-	GtkWidget *child;
+	EvViewPrivate *priv = GET_PRIVATE (view);
+	GtkWidget     *child;
 
-	/* The link preview is one of the children */
+	/* The link preview is one of the children. Without its link, moving
+	 * over the same one shows the preview again */
 	ev_view_link_preview_popover_cleanup (view);
+	priv->link_preview.link = NULL;
 
 	child = gtk_widget_get_first_child (GTK_WIDGET (view));
 	while (child != NULL) {
