@@ -251,6 +251,73 @@ test_size_limit (gconstpointer data)
 	}
 }
 
+/* The uncompressed file of an encrypted document was left behind, and so
+ * were the files of the other failures */
+static void
+test_failure_files (void)
+{
+	const gchar script[] = "#!/nonexistent\n";
+	g_autoptr(GError)  error = NULL;
+	g_autofree gchar  *dir = NULL;
+	g_autofree gchar  *tmp = NULL;
+	g_autofree gchar  *input = NULL;
+	g_autofree gchar  *compressed = NULL;
+	g_autofree gchar  *gzip = NULL;
+	g_autofree gchar  *output = NULL;
+	g_autofree gchar  *program = g_find_program_in_path ("gzip");
+	g_autofree gchar  *contents = NULL;
+	g_auto(GStrv)      envp = NULL;
+	gsize              size;
+
+	dir = g_dir_make_tmp ("test-thumbnailer-XXXXXX", &error);
+	g_assert_no_error (error);
+	tmp = g_build_filename (dir, "tmp", NULL);
+	g_assert_cmpint (g_mkdir (tmp, 0700), ==, 0);
+	output = g_build_filename (dir, "thumbnail.png", NULL);
+	envp = g_environ_setenv (g_get_environ (), "TMPDIR", tmp, TRUE);
+
+	/* A remote document that cannot be copied */
+	g_assert_false (run_thumbnailer_full ("unsupported:///document.pdf", output, envp, NULL));
+	g_assert_cmpint (g_rmdir (tmp), ==, 0);
+
+	if (EV_TEST_HAVE_PDF && program != NULL) {
+		const gchar *argv[] = { program, NULL, NULL };
+		gint         status;
+
+		input = g_build_filename (dir, "document.pdf", NULL);
+		compressed = g_strconcat (input, ".gz", NULL);
+		gzip = g_build_filename (dir, "gzip", NULL);
+
+		g_file_get_contents (g_test_get_filename (G_TEST_DIST, "data", "test-encrypt.pdf", NULL),
+				     &contents, &size, &error);
+		g_assert_no_error (error);
+		g_file_set_contents (input, contents, size, &error);
+		g_assert_no_error (error);
+		argv[1] = input;
+		g_spawn_sync (NULL, (gchar **) argv, NULL, G_SPAWN_DEFAULT, NULL, NULL,
+			      NULL, NULL, &status, &error);
+		g_assert_no_error (error);
+		g_assert_true (g_spawn_check_wait_status (status, NULL));
+
+		g_assert_cmpint (g_mkdir (tmp, 0700), ==, 0);
+		g_assert_false (run_thumbnailer_full (compressed, output, envp, NULL));
+		g_assert_cmpint (g_rmdir (tmp), ==, 0);
+
+		/* A command that cannot be launched */
+		g_file_set_contents_full (gzip, script, -1, G_FILE_SET_CONTENTS_NONE, 0700, &error);
+		g_assert_no_error (error);
+		envp = g_environ_setenv (envp, "PATH", dir, TRUE);
+		g_assert_cmpint (g_mkdir (tmp, 0700), ==, 0);
+		g_assert_false (run_thumbnailer_full (compressed, output, envp, NULL));
+		g_assert_cmpint (g_rmdir (tmp), ==, 0);
+
+		g_unlink (gzip);
+		g_unlink (compressed);
+	}
+
+	g_rmdir (dir);
+}
+
 /* The time limit ended the thumbnailer without removing its files */
 static void
 test_time_limit_files (void)
@@ -424,6 +491,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/thumbnailer/mime-types", test_mime_types);
 	g_test_add_func ("/thumbnailer/missing-file", test_missing_file);
 	g_test_add_func ("/thumbnailer/load-time-limit", test_load_time_limit);
+	g_test_add_func ("/thumbnailer/failure-files", test_failure_files);
 	g_test_add_func ("/thumbnailer/time-limit-files", test_time_limit_files);
 	g_test_add_func ("/thumbnailer/time-limit-link", test_time_limit_link);
 	g_test_add_data_func ("/thumbnailer/size-limit/gzip", "gzip", test_size_limit);

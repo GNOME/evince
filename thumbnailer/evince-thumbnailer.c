@@ -219,6 +219,7 @@ evince_thumbnailer_get_document (GFile *file)
 		if (error) {
 			g_printerr ("Error loading remote document: %s\n", error->message);
 			g_error_free (error);
+			ev_tmp_file_unlink (tmp_file);
 			g_object_unref (tmp_file);
 
 			return NULL;
@@ -242,6 +243,8 @@ evince_thumbnailer_get_document (GFile *file)
 	}
 	g_free (uri);
 	if (error) {
+		/* An encrypted document is returned along with the error */
+		g_clear_object (&document);
 		if (error->domain == EV_DOCUMENT_ERROR &&
 		    error->code == EV_DOCUMENT_ERROR_ENCRYPTED) {
 			/* FIXME: Create a thumb for cryp docs */
