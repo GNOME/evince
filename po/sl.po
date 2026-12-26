@@ -11,8 +11,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: evince master\n"
 "Report-Msgid-Bugs-To: https://gitlab.gnome.org/GNOME/evince/issues/\n"
-"POT-Creation-Date: 2026-05-20 21:37+0000\n"
-"PO-Revision-Date: 2026-08-10 16:49+0200\n"
+"POT-Creation-Date: 2026-12-26 13:18+0000\n"
+"PO-Revision-Date: 2026-12-26 19:00+0100\n"
 "Last-Translator: Martin Srebotnjak <miles@filmsi.net>\n"
 "Language-Team: Slovenščina <gnome-si@googlegroups.com>\n"
 "Language: sl_SI\n"
@@ -86,7 +86,7 @@ msgstr "Dokumenti Djvu"
 msgid "Adds support for reading DjVu documents"
 msgstr "Doda podporo za branje datotek DjVu"
 
-#: backend/dvi/dvi-document.c:109
+#: backend/dvi/dvi-document.c:111
 msgid "DVI document has incorrect format"
 msgstr "Dokument DVI nima prave oblike zapisa"
 
@@ -109,50 +109,50 @@ msgid "Adds support for reading PDF Documents"
 msgstr "Doda podporo za branje datotek PDF"
 
 #. translators: this is the document security state
-#: backend/pdf/ev-poppler.c:723 backend/pdf/ev-poppler.c:729
+#: backend/pdf/ev-poppler.c:749 backend/pdf/ev-poppler.c:755
 #: properties/ev-properties-main.c:145 shell/ev-properties-view.c:277
 msgid "Yes"
 msgstr "Da"
 
 #. translators: this is the document security state
-#: backend/pdf/ev-poppler.c:726 backend/pdf/ev-poppler.c:729
+#: backend/pdf/ev-poppler.c:752 backend/pdf/ev-poppler.c:755
 #: properties/ev-properties-main.c:147 shell/ev-properties-view.c:279
 msgid "No"
 msgstr "Ne"
 
-#: backend/pdf/ev-poppler.c:844
+#: backend/pdf/ev-poppler.c:874
 msgid "Type 1"
 msgstr "Vrsta 1"
 
-#: backend/pdf/ev-poppler.c:846
+#: backend/pdf/ev-poppler.c:876
 msgid "Type 1C"
 msgstr "Vrsta 1C"
 
-#: backend/pdf/ev-poppler.c:848
+#: backend/pdf/ev-poppler.c:878
 msgid "Type 3"
 msgstr "Vrsta 3"
 
-#: backend/pdf/ev-poppler.c:850
+#: backend/pdf/ev-poppler.c:880
 msgid "TrueType"
 msgstr "TrueType"
 
-#: backend/pdf/ev-poppler.c:852
+#: backend/pdf/ev-poppler.c:882
 msgid "Type 1 (CID)"
 msgstr "Vrsta 1 (CID)"
 
-#: backend/pdf/ev-poppler.c:854
+#: backend/pdf/ev-poppler.c:884
 msgid "Type 1C (CID)"
 msgstr "Vrsta 1C (CID)"
 
-#: backend/pdf/ev-poppler.c:856
+#: backend/pdf/ev-poppler.c:886
 msgid "TrueType (CID)"
 msgstr "TrueType (CID)"
 
-#: backend/pdf/ev-poppler.c:858
+#: backend/pdf/ev-poppler.c:888
 msgid "Unknown font type"
 msgstr "Neznana vrsta pisave"
 
-#: backend/pdf/ev-poppler.c:902
+#: backend/pdf/ev-poppler.c:932
 msgid ""
 "This document contains non-embedded fonts that are not from the PDF Standard 14 fonts. "
 "If the substitute fonts selected by fontconfig are not the same as the fonts used to "
@@ -162,11 +162,11 @@ msgstr ""
 "tudi niso vstavljene. Ko so izbrane nadomestne pisave, ki niso enake pisavam v "
 "dokumentu PDF, izris običajno ni pravilen."
 
-#: backend/pdf/ev-poppler.c:907
+#: backend/pdf/ev-poppler.c:937
 msgid "All fonts are either standard or embedded."
 msgstr "Vse pisave so ali standardne ali pa vstavljene."
 
-#: backend/pdf/ev-poppler.c:937
+#: backend/pdf/ev-poppler.c:967
 msgid "No name"
 msgstr "Brez imena"
 
@@ -180,20 +180,20 @@ msgstr "Brez imena"
 #. Author: None
 #. Keywords: None
 #.
-#: backend/pdf/ev-poppler.c:946 libview/ev-print-operation.c:2686
+#: backend/pdf/ev-poppler.c:976 libview/ev-print-operation.c:2643
 #: shell/ev-properties-view.c:187
 msgid "None"
 msgstr "Ni določeno"
 
-#: backend/pdf/ev-poppler.c:954
+#: backend/pdf/ev-poppler.c:984
 msgid "Embedded subset"
 msgstr "Vgrajena podmnožica"
 
-#: backend/pdf/ev-poppler.c:956
+#: backend/pdf/ev-poppler.c:986
 msgid "Embedded"
 msgstr "Vgrajeno"
 
-#: backend/pdf/ev-poppler.c:958
+#: backend/pdf/ev-poppler.c:988
 msgid "Not embedded"
 msgstr "Ni vgrajeno"
 
@@ -202,7 +202,7 @@ msgstr "Ni vgrajeno"
 #. * type. Example:
 #. * "Type 1 (One of the Standard 14 Fonts)"
 #.
-#: backend/pdf/ev-poppler.c:965
+#: backend/pdf/ev-poppler.c:995
 msgid " (One of the Standard 14 Fonts)"
 msgstr " (Določena med standardnimi 14 pisavami)"
 
@@ -211,7 +211,7 @@ msgstr " (Določena med standardnimi 14 pisavami)"
 #. * type. Example:
 #. * "TrueType (Not one of the Standard 14 Fonts)"
 #.
-#: backend/pdf/ev-poppler.c:972
+#: backend/pdf/ev-poppler.c:1002
 msgid " (Not one of the Standard 14 Fonts)"
 msgstr " (Ni določena med standardnimi 14 pisavami.)"
 
@@ -225,7 +225,7 @@ msgstr " (Ni določena med standardnimi 14 pisavami.)"
 #. * Substituting with TeXGyreTermes-Regular
 #. * (/usr/share/textmf/.../texgyretermes-regular.otf)
 #.
-#: backend/pdf/ev-poppler.c:991
+#: backend/pdf/ev-poppler.c:1021
 #, c-format
 msgid ""
 "%s%s\n"
@@ -249,7 +249,7 @@ msgstr ""
 #. * Encoding: Custom
 #. * Embedded subset
 #.
-#: backend/pdf/ev-poppler.c:1009
+#: backend/pdf/ev-poppler.c:1039
 #, c-format
 msgid ""
 "%s%s\n"
@@ -288,7 +288,7 @@ msgstr "Dokumenti TIFF"
 msgid "Adds support for reading TIFF documents"
 msgstr "Doda podporo za branje datotek TIFF"
 
-#: backend/tiff/tiff-document.c:122
+#: backend/tiff/tiff-document.c:124 backend/tiff/tiff-document.c:159
 msgid "Invalid document"
 msgstr "Neveljaven dokument"
 
@@ -302,7 +302,7 @@ msgid "Adds support for reading XPS documents"
 msgstr "Doda podporo za branje datotek XPS"
 
 #: data/org.gnome.Evince.desktop.in.in:2 data/org.gnome.Evince.metainfo.xml.in.in:23
-#: previewer/ev-previewer-window.c:481 shell/ev-window.c:4093
+#: previewer/ev-previewer-window.c:511 shell/ev-window.c:4173
 msgid "Evince"
 msgstr "Evince"
 
@@ -429,17 +429,17 @@ msgstr "Predogled tiskanja"
 msgid "Preview before printing"
 msgstr "Predogled vsebine pred tiskanjem"
 
-#: libdocument/ev-attachment.c:304 libdocument/ev-attachment.c:325
+#: libdocument/ev-attachment.c:312 libdocument/ev-attachment.c:333
 #, c-format
 msgid "Couldn’t save attachment “%s”: %s"
 msgstr "Ni mogoče shraniti priloge »%s«: %s"
 
-#: libdocument/ev-attachment.c:363
+#: libdocument/ev-attachment.c:373
 #, c-format
 msgid "Couldn’t open attachment “%s”: %s"
 msgstr "Ni mogoče odpreti priloge »%s«: %s"
 
-#: libdocument/ev-attachment.c:400
+#: libdocument/ev-attachment.c:410
 #, c-format
 msgid "Couldn’t open attachment “%s”"
 msgstr "Ni mogoče odpreti priloge »%s«"
@@ -449,31 +449,31 @@ msgstr "Ni mogoče odpreti priloge »%s«"
 msgid "File type %s (%s) is not supported"
 msgstr "Vrsta datoteke %s (%s) ni podprta"
 
-#: libdocument/ev-document-factory.c:387 libdocument/ev-file-helpers.c:423
-#: libdocument/ev-file-helpers.c:469 libdocument/ev-file-helpers.c:488
-#: libdocument/ev-file-helpers.c:569 libdocument/ev-file-helpers.c:578
+#: libdocument/ev-document-factory.c:389 libdocument/ev-file-helpers.c:426
+#: libdocument/ev-file-helpers.c:472 libdocument/ev-file-helpers.c:491
+#: libdocument/ev-file-helpers.c:572 libdocument/ev-file-helpers.c:581
 msgid "Unknown MIME Type"
 msgstr "Neznana MIME vrsta"
 
-#: libdocument/ev-document-factory.c:654
+#: libdocument/ev-document-factory.c:671
 msgid "All Documents"
 msgstr "Vsi dokumenti"
 
-#: libdocument/ev-document-factory.c:681 shell/ev-utils.c:86
+#: libdocument/ev-document-factory.c:701 shell/ev-utils.c:86
 msgid "All Files"
 msgstr "Vse datoteke"
 
-#: libdocument/ev-file-helpers.c:157
+#: libdocument/ev-file-helpers.c:160
 #, c-format
 msgid "Failed to create a temporary file: %s"
 msgstr "Ni mogoče ustvariti začasne datoteke: %s"
 
-#: libdocument/ev-file-helpers.c:234
+#: libdocument/ev-file-helpers.c:237
 #, c-format
 msgid "Failed to create a temporary directory: %s"
 msgstr "Ni mogoče ustvariti začasne mape: %s"
 
-#: libdocument/ev-xmp.c:202
+#: libdocument/ev-xmp.c:215
 msgid "This work is in the Public Domain"
 msgstr "Projekt je v javni domeni"
 
@@ -487,8 +487,9 @@ msgstr "(%d od %d)"
 msgid "of %d"
 msgstr "od %d"
 
-#: libmisc/ev-page-action-widget.c:258 shell/ev-history.c:454
-#: shell/ev-sidebar-bookmarks.c:350 shell/ev-window.c:857 shell/ev-window.c:4936
+#: libmisc/ev-page-action-widget.c:264 shell/ev-history.c:454
+#: shell/ev-sidebar-annotations.c:278 shell/ev-sidebar-bookmarks.c:375
+#: shell/ev-window.c:862 shell/ev-window.c:5036
 #, c-format
 msgid "Page %s"
 msgstr "Stran %s"
@@ -497,85 +498,85 @@ msgstr "Stran %s"
 msgid "page-label-entry"
 msgstr "vnos-oznake-strani"
 
-#: libview/ev-jobs.c:638 libview/ev-jobs.c:849
+#: libview/ev-jobs.c:641 libview/ev-jobs.c:852
 #, c-format
 msgid "Failed to render page %d: %s"
 msgstr "Izrisovanje strani %d je spodletelo: %s"
 
-#: libview/ev-jobs.c:645 libview/ev-jobs.c:856
+#: libview/ev-jobs.c:648 libview/ev-jobs.c:860
 #, c-format
 msgid "Failed to render page %d"
 msgstr "Izrisovanje strani %d je spodletelo"
 
-#: libview/ev-jobs.c:1079 libview/ev-jobs.c:1189
+#: libview/ev-jobs.c:1108 libview/ev-jobs.c:1219
 #, c-format
 msgid "Failed to create thumbnail for page %d"
 msgstr "Ustvarjanje sličice za stran %d je spodletelo"
 
-#: libview/ev-jobs.c:2563
+#: libview/ev-jobs.c:2616
 #, c-format
 msgid "Failed to print page %d: %s"
 msgstr "Napaka med tiskanjem strani %d: %s"
 
 #. Initial state
-#: libview/ev-print-operation.c:346
+#: libview/ev-print-operation.c:347
 msgid "Preparing preview…"
 msgstr "Pripravljanje predogleda …"
 
-#: libview/ev-print-operation.c:348 libview/ev-print-operation.c:358
+#: libview/ev-print-operation.c:349 libview/ev-print-operation.c:359
 msgid "Finishing…"
 msgstr "Zaključevanje …"
 
-#: libview/ev-print-operation.c:350
+#: libview/ev-print-operation.c:351
 #, c-format
 msgid "Generating preview: page %d of %d"
 msgstr "Ustvarjanje predogleda: strani %d od %d"
 
 #. Initial state
-#: libview/ev-print-operation.c:356
+#: libview/ev-print-operation.c:357
 msgid "Preparing to print…"
 msgstr "Priprava na tiskanje …"
 
-#: libview/ev-print-operation.c:360
+#: libview/ev-print-operation.c:361
 #, c-format
 msgid "Printing page %d of %d…"
 msgstr "Tiskanje strani %d od %d …"
 
-#: libview/ev-print-operation.c:1554 libview/ev-print-operation.c:2021
+#: libview/ev-print-operation.c:1510 libview/ev-print-operation.c:1971
 msgid "Your print range selection does not include any pages"
 msgstr "Območje tiskanja ne vključuje nobene strani"
 
 #. translators: Title of the print dialog
-#: libview/ev-print-operation.c:1695 libview/ev-print-operation.c:1793
-#: libview/ev-print-operation.c:2072
+#: libview/ev-print-operation.c:1651 libview/ev-print-operation.c:1749
+#: libview/ev-print-operation.c:2029
 msgid "Print"
 msgstr "Natisni"
 
-#: libview/ev-print-operation.c:1995
+#: libview/ev-print-operation.c:1952
 msgid "Requested format is not supported by this printer."
 msgstr "Tiskalnik je podpira zahtevanega zapisa."
 
-#: libview/ev-print-operation.c:2018
+#: libview/ev-print-operation.c:1968
 msgid "Invalid page selection"
 msgstr "Neveljaven izbor strani"
 
-#: libview/ev-print-operation.c:2019
+#: libview/ev-print-operation.c:1969
 msgid "Warning"
 msgstr "Opozorilo"
 
-#: libview/ev-print-operation.c:2680
+#: libview/ev-print-operation.c:2637
 msgid "Page Scaling:"
 msgstr "Prilagajanje velikosti strani:"
 
-#: libview/ev-print-operation.c:2687
+#: libview/ev-print-operation.c:2644
 msgid "Shrink to Printable Area"
 msgstr "Skrči na območje tiskanja"
 
-#: libview/ev-print-operation.c:2688
+#: libview/ev-print-operation.c:2645
 msgid "Fit to Printable Area"
 msgstr "Prilagodi velikosti tiskanja"
 
-#: libview/ev-print-operation.c:2691
+#: libview/ev-print-operation.c:2648
 msgid ""
 "Scale document pages to fit the selected printer page. Select from one of the "
 "following:\n"
@@ -598,11 +599,11 @@ msgstr ""
 "• »Prilagodi velikosti tiskanja«: strani dokumenta so povečane ali pomanjšane glede na "
 "območje tiskanja.\n"
 
-#: libview/ev-print-operation.c:2703
+#: libview/ev-print-operation.c:2660
 msgid "Auto Rotate and Center"
 msgstr "Samodejno zavrti in sredini"
 
-#: libview/ev-print-operation.c:2706
+#: libview/ev-print-operation.c:2663
 msgid ""
 "Rotate printer page orientation of each page to match orientation of each document "
 "page. Document pages will be centered within the printer page."
@@ -610,26 +611,26 @@ msgstr ""
 "Zavrti postavitev vsake natisnjene strani tako, da se sklada z stranjo dokumenta. "
 "Strani bodo postavljene na sredino natisnjene strani."
 
-#: libview/ev-print-operation.c:2711
+#: libview/ev-print-operation.c:2668
 msgid "Select page size using document page size"
 msgstr "Izbor velikosti strani z uporabo podatka velikosti dokumenta"
 
-#: libview/ev-print-operation.c:2713
+#: libview/ev-print-operation.c:2671
 msgid ""
 "When enabled, each page will be printed on the same size paper as the document page."
 msgstr ""
 "Izbrana možnost omogoča, da bo stran natisnjena na enako velikost papirja, kot je "
 "velika stran dokumenta."
 
-#: libview/ev-print-operation.c:2718
+#: libview/ev-print-operation.c:2676
 msgid "Draw border around pages"
 msgstr "Nariši obrobo okoli strani"
 
-#: libview/ev-print-operation.c:2720
+#: libview/ev-print-operation.c:2679
 msgid "When enabled, a border will be drawn around each page."
 msgstr "Izbrana možnost določa, da bo okoli vsake strani izrisana obroba."
 
-#: libview/ev-print-operation.c:2814
+#: libview/ev-print-operation.c:2779
 msgid "Page Handling"
 msgstr "Upravljanje strani"
 
@@ -653,60 +654,60 @@ msgstr "Pomakni pogled dol"
 msgid "Document View"
 msgstr "Dokumentni pogled"
 
-#: libview/ev-view.c:2140
+#: libview/ev-view.c:2257
 msgid "Go to first page"
 msgstr "Pojdi na prvo stran"
 
-#: libview/ev-view.c:2142
+#: libview/ev-view.c:2259
 msgid "Go to previous page"
 msgstr "Pojdi na prejšnjo stran"
 
-#: libview/ev-view.c:2144
+#: libview/ev-view.c:2261
 msgid "Go to next page"
 msgstr "Pojdi na naslednjo stran"
 
-#: libview/ev-view.c:2146
+#: libview/ev-view.c:2263
 msgid "Go to last page"
 msgstr "Pojdi na zadnjo stran"
 
-#: libview/ev-view.c:2148
+#: libview/ev-view.c:2265
 msgid "Go to page"
 msgstr "Pojdi na stran"
 
-#: libview/ev-view.c:2150
+#: libview/ev-view.c:2267
 msgid "Find"
 msgstr "Poišči"
 
-#: libview/ev-view.c:2179
+#: libview/ev-view.c:2296
 #, c-format
 msgid "Go to page %s"
 msgstr "Pojdi na stran %s"
 
-#: libview/ev-view.c:2185
+#: libview/ev-view.c:2302
 #, c-format
 msgid "Go to %s on file “%s”"
 msgstr "Pojdi na %s v datoteki »%s«"
 
-#: libview/ev-view.c:2188
+#: libview/ev-view.c:2305
 #, c-format
 msgid "Go to file “%s”"
 msgstr "Skoči na datoteko »%s«"
 
-#: libview/ev-view.c:2196
+#: libview/ev-view.c:2313
 #, c-format
 msgid "Launch %s"
 msgstr "Zaženi %s"
 
-#: libview/ev-view.c:2203
+#: libview/ev-view.c:2320
 #, c-format
 msgid "Reset form"
 msgstr "Ponastavi obrazec"
 
-#: libview/ev-view-presentation.c:632
+#: libview/ev-view-presentation.c:697
 msgid "Jump to page:"
 msgstr "Pojdi na stran:"
 
-#: libview/ev-view-presentation.c:847
+#: libview/ev-view-presentation.c:912
 msgid "End of presentation. Press Esc or click to exit."
 msgstr "Konec predstavitve. Kliknite za končanje."
 
@@ -746,18 +747,22 @@ msgstr "Opisnik datoteke s podatki nastavitev tiskana"
 msgid "GNOME Document Previewer"
 msgstr "Pregledovalnik dokumentov za GNOME"
 
-#: previewer/ev-previewer-window.c:78 shell/ev-window.c:3504
+#: previewer/ev-previewer-window.c:78 shell/ev-window.c:3582
 msgid "Failed to print document"
 msgstr "Tiskanje dokumenta ni uspelo"
 
-#: previewer/ev-previewer-window.c:187 previewer/ev-previewer-window.c:503
+#: previewer/ev-previewer-window.c:194 previewer/ev-previewer-window.c:533
 msgid "Evince Document Viewer"
 msgstr "Pregledovalnik dokumentov Evince"
 
-#: previewer/ev-previewer-window.c:223
+#: previewer/ev-previewer-window.c:246
 #, c-format
 msgid "The selected printer “%s” could not be found"
 msgstr "Izbranega tiskalnika »%s« ni mogoče najti"
+
+#: previewer/ev-previewer-window.c:252
+msgid "The default printer could not be found"
+msgstr "Privzetega tiskalnika ni mogoče najti"
 
 #: previewer/previewer-window.ui:17 shell/evince-menus.ui:29 shell/evince-window.ui:565
 msgid "Previous Page"
@@ -1296,7 +1301,7 @@ msgstr "P_redhodna stran"
 msgid "_Next Page"
 msgstr "_Naslednja stran"
 
-#: shell/evince-window.ui:491 shell/ev-window.c:3803
+#: shell/evince-window.ui:491 shell/ev-window.c:3885
 msgid "_Reload"
 msgstr "Pono_vno naloži"
 
@@ -1354,9 +1359,9 @@ msgstr "Dokument »%s« je zaklenjen in zahteva geslo preden je lahko odprt."
 msgid "Password required"
 msgstr "Zahtevano geslo"
 
-#: shell/ev-password-view.c:227 shell/ev-sidebar-attachments.c:210 shell/ev-window.c:2768
-#: shell/ev-window.c:3048 shell/ev-window.c:3927 shell/ev-window.c:6634
-#: shell/ev-window.c:6875
+#: shell/ev-password-view.c:227 shell/ev-sidebar-attachments.c:211 shell/ev-window.c:2821
+#: shell/ev-window.c:3128 shell/ev-window.c:4009 shell/ev-window.c:6767
+#: shell/ev-window.c:7008
 msgid "_Cancel"
 msgstr "_Prekliči"
 
@@ -1408,26 +1413,21 @@ msgstr "Besedilo dovoljenja"
 msgid "Further Information"
 msgstr "Več podrobnosti"
 
-#: shell/ev-sidebar-annotations.c:270
-#, c-format
-msgid "Page %d"
-msgstr "Stran %d"
-
-#: shell/ev-sidebar-annotations.c:307
+#: shell/ev-sidebar-annotations.c:315
 msgid "No Comment"
 msgstr "Ni opomb"
 
-#: shell/ev-sidebar-attachments.c:201
+#: shell/ev-sidebar-attachments.c:202
 #, c-format
 msgid "A file named “%s” already exists. Do you want to replace it?"
 msgstr "Datoteka z imenom »%s« že obstaja. Ali jo želite zamenjati?"
 
-#: shell/ev-sidebar-attachments.c:206
+#: shell/ev-sidebar-attachments.c:207
 #, c-format
 msgid "The file “%s” already exists. Replacing it will overwrite its contents."
 msgstr "Datoteka »%s« že obstaja. Z zamenjavo bo njena vsebina izgubljena."
 
-#: shell/ev-sidebar-attachments.c:211
+#: shell/ev-sidebar-attachments.c:212
 msgid "_Replace"
 msgstr "_Zamenjaj"
 
@@ -1443,103 +1443,103 @@ msgstr "Za to vrsto dokumenta iskanje ni na voljo"
 msgid "Supported Image Files"
 msgstr "Podprte slikovne datoteke"
 
-#: shell/ev-window.c:1628
+#: shell/ev-window.c:1643
 msgid "The document contains no pages"
 msgstr "Dokument ne vsebuje nobene strani"
 
-#: shell/ev-window.c:1631
+#: shell/ev-window.c:1646
 msgid "The document contains only empty pages"
 msgstr "Dokument vsebuje le prazne strani"
 
-#: shell/ev-window.c:1869 shell/ev-window.c:2042
+#: shell/ev-window.c:1883 shell/ev-window.c:2056
 #, c-format
 msgid "Unable to open document “%s”."
 msgstr "Ni mogoče odpreti dokumenta »%s«."
 
-#: shell/ev-window.c:2007
+#: shell/ev-window.c:2021
 #, c-format
 msgid "Loading document from “%s”"
 msgstr "Nalaganje dokumenta iz »%s«"
 
-#: shell/ev-window.c:2012 shell/ev-window.c:2507 shell/ev-window.c:2848
-#: shell/ev-window.c:3568 shell/ev-window.c:3816
+#: shell/ev-window.c:2026 shell/ev-window.c:2544 shell/ev-window.c:2901
+#: shell/ev-window.c:3646 shell/ev-window.c:3898
 msgid "C_ancel"
 msgstr "P_rekliči"
 
-#: shell/ev-window.c:2164 shell/ev-window.c:2559
+#: shell/ev-window.c:2194 shell/ev-window.c:2604
 #, c-format
 msgid "Downloading document (%d%%)"
 msgstr "Prejemanje dokumenta (%d %%)"
 
-#: shell/ev-window.c:2196
+#: shell/ev-window.c:2226
 msgid "Failed to load remote file."
 msgstr "Napaka med nalaganjem oddaljenega dokumenta."
 
-#: shell/ev-window.c:2502
+#: shell/ev-window.c:2539
 #, c-format
 msgid "Reloading document from %s"
 msgstr "Ponovno nalaganje dokumenta iz %s"
 
-#: shell/ev-window.c:2534
+#: shell/ev-window.c:2579
 msgid "Failed to reload document."
 msgstr "Ponovno nalaganje dokumenta ni uspelo."
 
-#: shell/ev-window.c:2764
+#: shell/ev-window.c:2817
 msgid "Open Document"
 msgstr "Odpri dokument"
 
-#: shell/ev-window.c:2767
+#: shell/ev-window.c:2820
 msgid "_Open"
 msgstr "_Odpri"
 
-#: shell/ev-window.c:2834
+#: shell/ev-window.c:2887
 #, c-format
 msgid "Saving document to %s"
 msgstr "Shranjevanje dokumenta v %s"
 
-#: shell/ev-window.c:2837
+#: shell/ev-window.c:2890
 #, c-format
 msgid "Saving attachment to %s"
 msgstr "Shranjevanje prilog v %s"
 
-#: shell/ev-window.c:2840
+#: shell/ev-window.c:2893
 #, c-format
 msgid "Saving image to %s"
 msgstr "Shranjevanje slike v %s"
 
-#: shell/ev-window.c:2880 shell/ev-window.c:2984
+#: shell/ev-window.c:2937 shell/ev-window.c:3043
 #, c-format
 msgid "The file could not be saved as “%s”."
 msgstr "Ni mogoče shraniti datoteke kot »%s«."
 
-#: shell/ev-window.c:2912
+#: shell/ev-window.c:2969
 #, c-format
 msgid "Uploading document (%d%%)"
 msgstr "Pošiljanje dokumenta (%d %%)"
 
-#: shell/ev-window.c:2916
+#: shell/ev-window.c:2973
 #, c-format
 msgid "Uploading attachment (%d%%)"
 msgstr "Pošiljanje priloge (%d %%)"
 
-#: shell/ev-window.c:2920
+#: shell/ev-window.c:2977
 #, c-format
 msgid "Uploading image (%d%%)"
 msgstr "Pošiljanje slike (%d %%)"
 
-#: shell/ev-window.c:3045
+#: shell/ev-window.c:3125
 msgid "Save As…"
 msgstr "Shrani kot …"
 
-#: shell/ev-window.c:3047 shell/ev-window.c:6633 shell/ev-window.c:6874
+#: shell/ev-window.c:3127 shell/ev-window.c:6766 shell/ev-window.c:7007
 msgid "_Save"
 msgstr "_Shrani"
 
-#: shell/ev-window.c:3133
+#: shell/ev-window.c:3210
 msgid "Could not send current document"
 msgstr "Ni mogoče poslati trenutnega dokumenta"
 
-#: shell/ev-window.c:3455
+#: shell/ev-window.c:3533
 #, c-format
 msgid "%d pending job in queue"
 msgid_plural "%d pending jobs in queue"
@@ -1548,50 +1548,50 @@ msgstr[1] "%d posel v vrsti"
 msgstr[2] "%d posla v vrsti"
 msgstr[3] "%d posli v vrsti"
 
-#: shell/ev-window.c:3564
+#: shell/ev-window.c:3642
 #, c-format
 msgid "Printing job “%s”"
 msgstr "Tiskanje »%s«"
 
-#: shell/ev-window.c:3782
+#: shell/ev-window.c:3864
 msgid "Document contains form fields that have been filled out."
 msgstr "Dokument vsebuje že izpolnjena polja obrazca."
 
-#: shell/ev-window.c:3785
+#: shell/ev-window.c:3867
 msgid "Document contains new or modified annotations."
 msgstr "Dokument vsebuje nove ali spremenjene pripombe."
 
-#: shell/ev-window.c:3797
+#: shell/ev-window.c:3879
 #, c-format
 msgid "Reload document “%s”?"
 msgstr "Ali želite ponovno naložiti dokument »%s«?"
 
-#: shell/ev-window.c:3799
+#: shell/ev-window.c:3881
 msgid "If you reload the document, changes will be permanently lost."
 msgstr "Če dokument ponovno naložite, bodo vse spremembe trajno izgubljene."
 
-#: shell/ev-window.c:3801
+#: shell/ev-window.c:3883
 msgid "_No"
 msgstr "_Ne"
 
-#: shell/ev-window.c:3810
+#: shell/ev-window.c:3892
 #, c-format
 msgid "Save a copy of document “%s” before closing?"
 msgstr "Ali želite shraniti spremembe dokumentu »%s« pred zapiranjem?"
 
-#: shell/ev-window.c:3812
+#: shell/ev-window.c:3894
 msgid "If you don’t save a copy, changes will be permanently lost."
 msgstr "V primeru, da kopije ne shranite, bodo spremembe trajno izgubljene."
 
-#: shell/ev-window.c:3814
+#: shell/ev-window.c:3896
 msgid "Close _without Saving"
 msgstr "Zapri _brez shranjevanja"
 
-#: shell/ev-window.c:3818
+#: shell/ev-window.c:3900
 msgid "Save a _Copy"
 msgstr "Shrani _kopijo"
 
-#: shell/ev-window.c:3900
+#: shell/ev-window.c:3982
 #, c-format
 msgid "Wait until print job “%s” finishes before closing?"
 msgstr "Ali želite počakati, da se dokument »%s« natisne, preden zaključite?"
@@ -1599,7 +1599,7 @@ msgstr "Ali želite počakati, da se dokument »%s« natisne, preden zaključite
 #. TRANS: the singular form is not really used as n_print_jobs > 1
 #. but some languages distinguish between different plurals forms,
 #. so the ngettext is needed.
-#: shell/ev-window.c:3906
+#: shell/ev-window.c:3988
 #, c-format
 msgid "There is %d print job active. Wait until print finishes before closing?"
 msgid_plural "There are %d print jobs active. Wait until print finishes before closing?"
@@ -1614,50 +1614,50 @@ msgstr[2] ""
 msgstr[3] ""
 "V vrsti so %d pripravljeni dokumenti za tiskanje. Ali želite počakati, da se natisnejo?"
 
-#: shell/ev-window.c:3921
+#: shell/ev-window.c:4003
 msgid "If you close the window, pending print jobs will not be printed."
 msgstr "V primeru, da zaprete okno, pripravljeni dokumenti ne bodo natisnjeni."
 
-#: shell/ev-window.c:3925
+#: shell/ev-window.c:4007
 msgid "Cancel _print and Close"
 msgstr "Prekliči _tiskanje in zapri okno"
 
-#: shell/ev-window.c:3929
+#: shell/ev-window.c:4011
 msgid "Close _after Printing"
 msgstr "Zapri _po tiskanju"
 
-#: shell/ev-window.c:4095
+#: shell/ev-window.c:4175
 msgid "© 1996–2023 The Evince document viewer authors"
 msgstr "© 1996–2023 Avtorji pregledovalnika Evince"
 
-#: shell/ev-window.c:4098
+#: shell/ev-window.c:4178
 msgid "Evince is a simple document viewer for GNOME"
 msgstr "Pregledovalnik dokumentov za namizje GNOME."
 
-#: shell/ev-window.c:4101
+#: shell/ev-window.c:4181
 msgid "translator-credits"
 msgstr ""
 "Matej Urbančič <mateju@src.gnome.org>\n"
 "Matic Žgur\n"
 "Matjaž Horvat"
 
-#: shell/ev-window.c:4537
+#: shell/ev-window.c:4637
 msgid "Running in presentation mode"
 msgstr "Zagon v predstavitvenem načinu"
 
-#: shell/ev-window.c:5486
+#: shell/ev-window.c:5582
 msgid "The attachment could not be saved."
 msgstr "Ni mogoče shraniti priloge."
 
-#: shell/ev-window.c:5791
+#: shell/ev-window.c:5887
 msgid "Enable caret navigation?"
 msgstr "Ali naj bodo omogočene smerne tipke?"
 
-#: shell/ev-window.c:5792
+#: shell/ev-window.c:5888
 msgid "_Enable"
 msgstr "_Omogoči"
 
-#: shell/ev-window.c:5795
+#: shell/ev-window.c:5891
 msgid ""
 "Pressing F7 turns the caret navigation on or off. This feature places a moveable "
 "cursor in text pages, allowing you to move around and select text with your keyboard. "
@@ -1667,49 +1667,49 @@ msgstr ""
 "besedila in omogoča pomikanje med besedilom s tipkovnico. Ali želite omogočiti smerne "
 "tipke?"
 
-#: shell/ev-window.c:5800
+#: shell/ev-window.c:5896
 msgid "Don’t show this message again"
 msgstr "Sporočila ne pokaži več"
 
-#: shell/ev-window.c:6264
+#: shell/ev-window.c:6369
 #, c-format
 msgid "Security alert: this document has been prevented from opening the file “%s”"
 msgstr "Varnostno opozorilo: dokumentu je bilo onemogočeno odpiranje datoteke »%s«."
 
-#: shell/ev-window.c:6268
+#: shell/ev-window.c:6373
 #, c-format
 msgid "Unable to open file “%s”"
 msgstr "Ni mogoče odpreti datoteke »%s«."
 
-#: shell/ev-window.c:6333
+#: shell/ev-window.c:6408
 msgid "Unable to open external link"
 msgstr "Ni mogoče odpreti zunanje povezave"
 
-#: shell/ev-window.c:6561
+#: shell/ev-window.c:6694
 msgid "Couldn’t find appropriate format to save image"
 msgstr "Ni mogoče najti ustreznega zapisa za shranjevanje slike"
 
-#: shell/ev-window.c:6594
+#: shell/ev-window.c:6727
 msgid "The image could not be saved."
 msgstr "Slike ni mogoče shraniti."
 
-#: shell/ev-window.c:6630
+#: shell/ev-window.c:6763
 msgid "Save Image"
 msgstr "Shrani sliko"
 
-#: shell/ev-window.c:6805
+#: shell/ev-window.c:6938
 msgid "Unable to open attachment"
 msgstr "Ni mogoče odpreti priloge"
 
-#: shell/ev-window.c:6871
+#: shell/ev-window.c:7004
 msgid "Save Attachment"
 msgstr "Shrani prilogo"
 
-#: shell/ev-window-title.c:110
+#: shell/ev-window-title.c:111
 msgid "Recent Documents"
 msgstr "Nedavni dokumenti"
 
-#: shell/ev-window-title.c:153 shell/ev-window-title.c:155 shell/ev-window-title.c:160
+#: shell/ev-window-title.c:161 shell/ev-window-title.c:163 shell/ev-window-title.c:168
 msgid "Password Required"
 msgstr "Zahtevano geslo"
 
@@ -2074,54 +2074,54 @@ msgctxt "shortcut window"
 msgid "Touchpad gestures"
 msgstr "Poteze na sledilni ploščici"
 
-#: shell/main.c:71
+#: shell/main.c:72
 msgid "Open a new window."
 msgstr "Odpre novo okno."
 
-#: shell/main.c:72
+#: shell/main.c:73
 msgid "The page label of the document to display."
 msgstr "Naziv strani dokumenta za prikaz."
 
-#: shell/main.c:72
+#: shell/main.c:73
 msgid "PAGE"
 msgstr "STRAN"
 
-#: shell/main.c:73
+#: shell/main.c:74
 msgid "The page number of the document to display."
 msgstr "Številka strani dokumenta, ki naj se pokaže."
 
-#: shell/main.c:73
+#: shell/main.c:74
 msgid "NUMBER"
 msgstr "ŠTEVILKA"
 
-#: shell/main.c:74
+#: shell/main.c:75
 msgid "Named destination to display."
 msgstr "Poimenovan cilj za prikaz."
 
-#: shell/main.c:74
+#: shell/main.c:75
 msgid "DEST"
 msgstr "CILJ"
 
-#: shell/main.c:75
+#: shell/main.c:76
 msgid "Run evince in fullscreen mode"
 msgstr "Zaženi program v celozaslonskem načinu"
 
-#: shell/main.c:76
+#: shell/main.c:77
 msgid "Run evince in presentation mode"
 msgstr "Zaženi program v predstavitvenem načinu"
 
-#: shell/main.c:77
+#: shell/main.c:78
 msgid "Run evince as a previewer"
 msgstr "Zaženi program v predoglednem načinu"
 
-#: shell/main.c:78
+#: shell/main.c:79
 msgid "The word or phrase to find in the document"
 msgstr "Poišči besedo ali reklo v dokumentu"
 
-#: shell/main.c:78
+#: shell/main.c:79
 msgid "STRING"
 msgstr "NIZ"
 
-#: shell/main.c:82
+#: shell/main.c:83
 msgid "[FILE…]"
 msgstr "[DATOTEKA ...]"
