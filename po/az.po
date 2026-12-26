@@ -1,0 +1,2031 @@
+# Azerbaijani translation for evince.
+# Copyright (C) 2026 evince's COPYRIGHT HOLDER
+# This file is distributed under the same license as the evince package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+# Ramal Rahimov <jhonaluman@gmail.com>, 2026.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: evince main\n"
+"Report-Msgid-Bugs-To: https://gitlab.gnome.org/GNOME/evince/issues/\n"
+"POT-Creation-Date: 2026-12-26 13:18+0000\n"
+"PO-Revision-Date: 2026-12-26 05:20+0300\n"
+"Last-Translator: Ramal Rahimov <jhonaluman@gmail.com>\n"
+"Language-Team: Azerbaijan Linux Community <https://azelinux.com>\n"
+"Language: az\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: backend/comics/comics-document.c:190 backend/comics/comics-document.c:262
+msgid "File is corrupted"
+msgstr "Fayl zədələnib"
+
+#: backend/comics/comics-document.c:252
+msgid "Archive is encrypted"
+msgstr "Arxiv şifrələnib"
+
+#: backend/comics/comics-document.c:257
+msgid "No supported images in archive"
+msgstr "Arxivdə dəstəklənən şəkil yoxdur"
+
+#: backend/comics/comics-document.c:267
+msgid "No files in archive"
+msgstr "Arxivdə fayl yoxdur"
+
+#: backend/comics/comics-document.c:316
+#, c-format
+msgid "Not a comic book MIME type: %s"
+msgstr "Komiks kitabı MIME növü deyil: %s"
+
+#: backend/comics/comics-document.c:323
+msgid "libarchive lacks support for this comic book’s compression, please contact your distributor"
+msgstr "libarchive bu komiksin sıxılma üsulunu dəstəkləmir, distribütorunuzla əlaqə saxlayın"
+
+#: backend/comics/comics-document.c:363
+msgid "Can not get local path for archive"
+msgstr "Arxiv üçün yerli yolu almaq olmur"
+
+#: backend/comics/comicsdocument.evince-backend.desktop.in.in:3 backend/comics/evince-comicsdocument.metainfo.xml.in.in:5
+msgid "Comic Books"
+msgstr "Komiks kitabları"
+
+#: backend/comics/evince-comicsdocument.metainfo.xml.in.in:6
+msgid "Adds support for reading comic books"
+msgstr "Komiks kitablarını oxuma dəstəyi əlavə edir"
+
+#: backend/djvu/djvu-document.c:184
+msgid "DjVu document has incorrect format"
+msgstr "DjVu sənədi uyğun olmayan formatdadır"
+
+#: backend/djvu/djvu-document.c:271
+msgid "The document is composed of several files. One or more of these files cannot be accessed."
+msgstr "Sənəd bir neçə fayldan ibarətdir. Bu fayllardan bir və ya bir neçəsi əlçatan deyil."
+
+#: backend/djvu/djvudocument.evince-backend.desktop.in.in:3 backend/djvu/evince-djvudocument.metainfo.xml.in.in:5
+msgid "DjVu Documents"
+msgstr "DjVu sənədləri"
+
+#: backend/djvu/evince-djvudocument.metainfo.xml.in.in:6
+msgid "Adds support for reading DjVu documents"
+msgstr "DjVu sənədlərini oxuma dəstəyi əlavə edir"
+
+#: backend/dvi/dvi-document.c:111
+msgid "DVI document has incorrect format"
+msgstr "DVI sənədinin formatı yanlışdır"
+
+#: backend/dvi/dvidocument.evince-backend.desktop.in.in:3 backend/dvi/evince-dvidocument.metainfo.xml.in.in:5
+msgid "DVI Documents"
+msgstr "DVI sənədləri"
+
+#: backend/dvi/evince-dvidocument.metainfo.xml.in.in:6
+msgid "Adds support for reading DVI documents"
+msgstr "DVI sənədlərini oxuma dəstəyi əlavə edir"
+
+#: backend/pdf/evince-pdfdocument.metainfo.xml.in.in:5 backend/pdf/pdfdocument.evince-backend.desktop.in.in:4
+msgid "PDF Documents"
+msgstr "PDF sənədləri"
+
+#: backend/pdf/evince-pdfdocument.metainfo.xml.in.in:6
+msgid "Adds support for reading PDF Documents"
+msgstr "PDF sənədlərini oxuma dəstəyi əlavə edir"
+
+#. translators: this is the document security state
+#: backend/pdf/ev-poppler.c:749 backend/pdf/ev-poppler.c:755 properties/ev-properties-main.c:145 shell/ev-properties-view.c:277
+msgid "Yes"
+msgstr "Bəli"
+
+#. translators: this is the document security state
+#: backend/pdf/ev-poppler.c:752 backend/pdf/ev-poppler.c:755 properties/ev-properties-main.c:147 shell/ev-properties-view.c:279
+msgid "No"
+msgstr "Xeyr"
+
+#: backend/pdf/ev-poppler.c:874
+msgid "Type 1"
+msgstr "Type 1"
+
+#: backend/pdf/ev-poppler.c:876
+msgid "Type 1C"
+msgstr "Type 1C"
+
+#: backend/pdf/ev-poppler.c:878
+msgid "Type 3"
+msgstr "Type 3"
+
+#: backend/pdf/ev-poppler.c:880
+msgid "TrueType"
+msgstr "TrueType"
+
+#: backend/pdf/ev-poppler.c:882
+msgid "Type 1 (CID)"
+msgstr "Type 1 (CID)"
+
+#: backend/pdf/ev-poppler.c:884
+msgid "Type 1C (CID)"
+msgstr "Type 1C (CID)"
+
+#: backend/pdf/ev-poppler.c:886
+msgid "TrueType (CID)"
+msgstr "TrueType (CID)"
+
+#: backend/pdf/ev-poppler.c:888
+msgid "Unknown font type"
+msgstr "Naməlum şrift növü"
+
+#: backend/pdf/ev-poppler.c:932
+msgid "This document contains non-embedded fonts that are not from the PDF Standard 14 fonts. If the substitute fonts selected by fontconfig are not the same as the fonts used to create the PDF, the rendering may not be correct."
+msgstr "Bu sənəddə PDF standartının 14 şriftinə daxil olmayan, sənədə yerləşdirilməmiş şriftlər var. fontconfig tərəfindən seçilmiş əvəzedici şriftlər PDF-i yaratmaq üçün istifadə edilmiş şriftlərlə eyni deyilsə, görüntü düzgün olmaya bilər."
+
+#: backend/pdf/ev-poppler.c:937
+msgid "All fonts are either standard or embedded."
+msgstr "Bütün şriftlər ya standartdır, ya da yerləşdirilib."
+
+#: backend/pdf/ev-poppler.c:967
+msgid "No name"
+msgstr "Adsız"
+
+#. translators: When a font type does not have
+#. encoding information or it is unknown.  Example:
+#. Encoding: None
+#. translators: Value for 'Page Scaling:' to not scale the document pages on printing
+#. translators: This is used when a document property does
+#. not have a value.  Examples:
+#. Author: None
+#. Keywords: None
+#: backend/pdf/ev-poppler.c:976 libview/ev-print-operation.c:2643 shell/ev-properties-view.c:187
+msgid "None"
+msgstr "Heç biri"
+
+#: backend/pdf/ev-poppler.c:984
+msgid "Embedded subset"
+msgstr "Yerləşdirilmiş alt dəst"
+
+#: backend/pdf/ev-poppler.c:986
+msgid "Embedded"
+msgstr "Yerləşdirilib"
+
+#: backend/pdf/ev-poppler.c:988
+msgid "Not embedded"
+msgstr "Yerləşdirilməyib"
+
+#. Translators: string starting with a space
+#. * because it is directly appended to the font
+#. * type. Example:
+#. * "Type 1 (One of the Standard 14 Fonts)"
+#: backend/pdf/ev-poppler.c:995
+msgid " (One of the Standard 14 Fonts)"
+msgstr " (Standart 14 şriftdən biridir)"
+
+#. Translators: string starting with a space
+#. * because it is directly appended to the font
+#. * type. Example:
+#. * "TrueType (Not one of the Standard 14 Fonts)"
+#: backend/pdf/ev-poppler.c:1002
+msgid " (Not one of the Standard 14 Fonts)"
+msgstr " (Standart 14 şriftdən biri deyil)"
+
+#. Translators: string is a concatenation of previous
+#. * translated strings to indicate the fonts properties
+#. * in a PDF document.
+#. *
+#. * Example:
+#. * Type 1 (One of the standard 14 Fonts)
+#. * Not embedded
+#. * Substituting with TeXGyreTermes-Regular
+#. * (/usr/share/textmf/.../texgyretermes-regular.otf)
+#: backend/pdf/ev-poppler.c:1021
+#, c-format
+msgid ""
+"%s%s\n"
+"Encoding: %s\n"
+"%s\n"
+"Substituting with <b>%s</b>\n"
+"(%s)"
+msgstr ""
+"%s%s\n"
+"Kodlaşdırma: %s\n"
+"%s\n"
+"<b>%s</b> ilə əvəz edilir\n"
+"(%s)"
+
+#. Translators: string is a concatenation of previous
+#. * translated strings to indicate the fonts properties
+#. * in a PDF document.
+#. *
+#. * Example:
+#. * TrueType (CID)
+#. * Encoding: Custom
+#. * Embedded subset
+#: backend/pdf/ev-poppler.c:1039
+#, c-format
+msgid ""
+"%s%s\n"
+"Encoding: %s\n"
+"%s"
+msgstr ""
+"%s%s\r\n"
+"Kodlaşdırma: %s\r\n"
+"%s"
+
+#: backend/ps/evince-psdocument.metainfo.xml.in.in:5 backend/ps/psdocument.evince-backend.desktop.in.in:4
+msgid "PostScript Documents"
+msgstr "PostScript sənədləri"
+
+#: backend/ps/evince-psdocument.metainfo.xml.in.in:6
+msgid "Adds support for reading PostScript documents"
+msgstr "PostScript sənədlərini oxuma dəstəyi əlavə edir"
+
+#: backend/ps/ev-spectre.c:96
+#, c-format
+msgid "Failed to load document “%s”"
+msgstr "“%s” sənədini yükləmək mümkün olmadı"
+
+#: backend/ps/ev-spectre.c:129
+#, c-format
+msgid "Failed to save document “%s”"
+msgstr "“%s” sənədini saxlamaq mümkün olmadı"
+
+#: backend/tiff/evince-tiffdocument.metainfo.xml.in.in:5 backend/tiff/tiffdocument.evince-backend.desktop.in.in:3
+msgid "TIFF Documents"
+msgstr "TIFF sənədləri"
+
+#: backend/tiff/evince-tiffdocument.metainfo.xml.in.in:6
+msgid "Adds support for reading TIFF documents"
+msgstr "TIFF sənədlərini oxuma dəstəyi əlavə edir"
+
+#: backend/tiff/tiff-document.c:124 backend/tiff/tiff-document.c:159
+msgid "Invalid document"
+msgstr "Etibarsız sənəd"
+
+#: backend/xps/evince-xpsdocument.metainfo.xml.in.in:5 backend/xps/xpsdocument.evince-backend.desktop.in.in:4
+msgid "XPS Documents"
+msgstr "XPS sənədləri"
+
+#: backend/xps/evince-xpsdocument.metainfo.xml.in.in:6
+msgid "Adds support for reading XPS documents"
+msgstr "XPS sənədlərini oxuma dəstəyi əlavə edir"
+
+#: data/org.gnome.Evince.desktop.in.in:2 data/org.gnome.Evince.metainfo.xml.in.in:23 previewer/ev-previewer-window.c:511 shell/ev-window.c:4173
+msgid "Evince"
+msgstr "Evince"
+
+#: data/org.gnome.Evince.desktop.in.in:3
+msgid "View multi-page documents"
+msgstr "Çoxsəhifəli sənədlərə baxın"
+
+#. Translators: Search terms to find this application. Do NOT translate or localize the semicolons! The list MUST also end with a semicolon!
+#: data/org.gnome.Evince.desktop.in.in:5
+msgid "pdf;ps;postscript;dvi;xps;djvu;tiff;document;presentation;viewer;evince;"
+msgstr "pdf;ps;postscript;dvi;xps;djvu;tiff;sənəd;təqdimat;göstərici;document;presentation;viewer;evince;"
+
+#: data/org.gnome.Evince.desktop.in.in:18
+msgid "New Window"
+msgstr "Yeni pəncərə"
+
+#: data/org.gnome.Evince.gschema.xml:14
+msgid "Override document restrictions"
+msgstr "Sənəd məhdudiyyətlərini nəzərə alma"
+
+#: data/org.gnome.Evince.gschema.xml:15
+msgid "Override document restrictions, like restriction to copy or to print."
+msgstr "Kopyalama və ya çap məhdudiyyəti kimi sənəd məhdudiyyətlərini nəzərə alma."
+
+#: data/org.gnome.Evince.gschema.xml:19
+msgid "Automatically reload the document"
+msgstr "Sənədi avtomatik yenidən yüklə"
+
+#: data/org.gnome.Evince.gschema.xml:20
+msgid "The document is automatically reloaded on file change."
+msgstr "Fayl dəyişdikdə sənəd avtomatik yenidən yüklənir."
+
+#: data/org.gnome.Evince.gschema.xml:24
+msgid "The URI of the directory last used to open or save a document"
+msgstr "Sənədi açmaq və ya saxlamaq üçün son istifadə edilən kataloqun URI-si"
+
+#: data/org.gnome.Evince.gschema.xml:28
+msgid "The URI of the directory last used to save a picture"
+msgstr "Şəkli saxlamaq üçün son istifadə edilən kataloqun URI-si"
+
+#: data/org.gnome.Evince.gschema.xml:32
+msgid "Page cache size in MiB"
+msgstr "Səhifə keşinin ölçüsü (MiB)"
+
+#: data/org.gnome.Evince.gschema.xml:33
+msgid "The maximum size that will be used to cache rendered pages, limits maximum zoom level."
+msgstr "Təsvir edilmiş səhifələrin keşlənməsi üçün istifadə ediləcək maksimum ölçü; maksimum miqyas səviyyəsini məhdudlaşdırır."
+
+#: data/org.gnome.Evince.gschema.xml:37
+msgid "Show a dialog to confirm that the user wants to activate the caret navigation."
+msgstr "İstifadəçinin mətn kursoru naviqasiyasını aktivləşdirmək istədiyini təsdiqləmək üçün dialoq göstər."
+
+#: data/org.gnome.Evince.gschema.xml:41
+msgid "Allow links to change the zoom level."
+msgstr "Keçidlərin miqyas səviyyəsini dəyişməsinə icazə ver."
+
+#: data/org.gnome.Evince.gschema.xml:49
+msgid "Check spelling when writing annotation notes or filling text forms."
+msgstr "Qeyd yazarkən və ya mətn formalarını doldurarkən orfoqrafiyanı yoxla."
+
+#: data/org.gnome.Evince.gschema.xml:53
+msgid "Show a side bar next to the document to help navigate the document."
+msgstr "Sənəddə naviqasiyaya kömək üçün sənədin yanında yan panel göstər."
+
+#: data/org.gnome.Evince.gschema.xml:63
+msgid "Set the default zoom level to display a document."
+msgstr "Sənədi göstərmək üçün standart miqyas səviyyəsini təyin et."
+
+#: data/org.gnome.Evince.gschema.xml:70
+msgid "Display the document as a continuous stream of pages instead of page at a time."
+msgstr "Sənədi bir-bir səhifələrlə deyil, fasiləsiz səhifə axını kimi göstər."
+
+#: data/org.gnome.Evince.gschema.xml:74
+msgid "Show two pages side by side."
+msgstr "İki səhifəni yan-yana göstər."
+
+#: data/org.gnome.Evince.gschema.xml:78
+msgid "Show the first page (odd page) on the left (when displaying two pages side by side)"
+msgstr "Solda birinci səhifəni (tək səhifə) göstər (iki səhifə yan-yana göstərildikdə)"
+
+#: data/org.gnome.Evince.metainfo.xml.in.in:24
+msgid "Document viewer for popular document formats"
+msgstr "Geniş yayılmış sənəd formatları üçün sənəd göstəricisi"
+
+#: data/org.gnome.Evince.metainfo.xml.in.in:26
+msgid "A document viewer for the GNOME desktop. You can view, search or annotate documents in many different formats."
+msgstr "GNOME masaüstü üçün sənəd göstəricisi. Müxtəlif formatlardakı sənədlərə baxa, onlarda axtara və qeyd edə bilərsiniz."
+
+#: data/org.gnome.Evince.metainfo.xml.in.in:27
+msgid "Evince supports documents in: PDF, PS, EPS, XPS, DjVu, TIFF, DVI (with SyncTeX), and Comic Books archives (CBR, CBT, CBZ, CB7)."
+msgstr "Evince bu formatlardakı sənədləri dəstəkləyir: PDF, PS, EPS, XPS, DjVu, TIFF, DVI (SyncTeX ilə) və komiks arxivləri (CBR, CBT, CBZ, CB7)."
+
+#: data/org.gnome.Evince.metainfo.xml.in.in:35
+msgid "A clear, simple UI"
+msgstr "Aydın və sadə interfeys"
+
+#: data/org.gnome.Evince.metainfo.xml.in.in:39
+msgid "Advanced highlighting and annotation"
+msgstr "Təkmil vurğulama və qeydlər"
+
+#: data/org.gnome.Evince.metainfo.xml.in.in:49
+msgid "The Evince Developers"
+msgstr "Evince tərtibatçıları"
+
+#: data/org.gnome.Evince-previewer.desktop.in:2
+msgid "Print Preview"
+msgstr "Çap önizləməsi"
+
+#: data/org.gnome.Evince-previewer.desktop.in:3
+msgid "Preview before printing"
+msgstr "Çapdan əvvəl önizləmə"
+
+#: libdocument/ev-attachment.c:312 libdocument/ev-attachment.c:333
+#, c-format
+msgid "Couldn’t save attachment “%s”: %s"
+msgstr "“%s” qoşmasını saxlamaq mümkün olmadı: %s"
+
+#: libdocument/ev-attachment.c:373
+#, c-format
+msgid "Couldn’t open attachment “%s”: %s"
+msgstr "“%s” qoşmasını açmaq mümkün olmadı: %s"
+
+#: libdocument/ev-attachment.c:410
+#, c-format
+msgid "Couldn’t open attachment “%s”"
+msgstr "“%s” qoşmasını açmaq mümkün olmadı"
+
+#: libdocument/ev-document-factory.c:104
+#, c-format
+msgid "File type %s (%s) is not supported"
+msgstr "%s (%s) fayl növü dəstəklənmir"
+
+#: libdocument/ev-document-factory.c:389 libdocument/ev-file-helpers.c:426 libdocument/ev-file-helpers.c:472 libdocument/ev-file-helpers.c:491 libdocument/ev-file-helpers.c:572 libdocument/ev-file-helpers.c:581
+msgid "Unknown MIME Type"
+msgstr "Naməlum MIME növü"
+
+#: libdocument/ev-document-factory.c:671
+msgid "All Documents"
+msgstr "Bütün sənədlər"
+
+#: libdocument/ev-document-factory.c:701 shell/ev-utils.c:86
+msgid "All Files"
+msgstr "Bütün fayllar"
+
+#: libdocument/ev-file-helpers.c:160
+#, c-format
+msgid "Failed to create a temporary file: %s"
+msgstr "Müvəqqəti faylı yaratmaq mümkün olmadı: %s"
+
+#: libdocument/ev-file-helpers.c:237
+#, c-format
+msgid "Failed to create a temporary directory: %s"
+msgstr "Müvəqqəti kataloqu yaratmaq mümkün olmadı: %s"
+
+#: libdocument/ev-xmp.c:215
+msgid "This work is in the Public Domain"
+msgstr "Bu əsər ictimai mülkiyyətdədir"
+
+#: libmisc/ev-page-action-widget.c:89 libmisc/ev-page-action-widget.c:128
+#, c-format
+msgid "(%d of %d)"
+msgstr "(%d / %d)"
+
+#: libmisc/ev-page-action-widget.c:91 libmisc/ev-page-action-widget.c:132
+#, c-format
+msgid "of %d"
+msgstr "/ %d"
+
+#: libmisc/ev-page-action-widget.c:264 shell/ev-history.c:454 shell/ev-sidebar-annotations.c:278 shell/ev-sidebar-bookmarks.c:375 shell/ev-window.c:862 shell/ev-window.c:5036
+#, c-format
+msgid "Page %s"
+msgstr "Səhifə %s"
+
+#: libmisc/ev-page-action-widget.ui:13
+msgid "page-label-entry"
+msgstr "page-label-entry"
+
+#: libview/ev-jobs.c:641 libview/ev-jobs.c:852
+#, c-format
+msgid "Failed to render page %d: %s"
+msgstr "%d nömrəli səhifəni təsvir etmək mümkün olmadı: %s"
+
+#: libview/ev-jobs.c:648 libview/ev-jobs.c:860
+#, c-format
+msgid "Failed to render page %d"
+msgstr "%d nömrəli səhifəni təsvir etmək mümkün olmadı"
+
+#: libview/ev-jobs.c:1108 libview/ev-jobs.c:1219
+#, c-format
+msgid "Failed to create thumbnail for page %d"
+msgstr "%d nömrəli səhifənin miniatürünü yaratmaq mümkün olmadı"
+
+#: libview/ev-jobs.c:2616
+#, c-format
+msgid "Failed to print page %d: %s"
+msgstr "%d nömrəli səhifəni çap etmək mümkün olmadı: %s"
+
+#. Initial state
+#: libview/ev-print-operation.c:347
+msgid "Preparing preview…"
+msgstr "Önizləmə hazırlanır…"
+
+#: libview/ev-print-operation.c:349 libview/ev-print-operation.c:359
+msgid "Finishing…"
+msgstr "Bitirilir…"
+
+#: libview/ev-print-operation.c:351
+#, c-format
+msgid "Generating preview: page %d of %d"
+msgstr "Önizləmə yaradılır: səhifə %d / %d"
+
+#. Initial state
+#: libview/ev-print-operation.c:357
+msgid "Preparing to print…"
+msgstr "Çap üçün hazırlanır…"
+
+#: libview/ev-print-operation.c:361
+#, c-format
+msgid "Printing page %d of %d…"
+msgstr "Çap edilən səhifə: %d / %d…"
+
+#: libview/ev-print-operation.c:1510 libview/ev-print-operation.c:1971
+msgid "Your print range selection does not include any pages"
+msgstr "Çap aralığı seçiminə heç bir səhifə daxil deyil"
+
+#. translators: Title of the print dialog
+#: libview/ev-print-operation.c:1651 libview/ev-print-operation.c:1749 libview/ev-print-operation.c:2029
+msgid "Print"
+msgstr "Çap et"
+
+#: libview/ev-print-operation.c:1952
+msgid "Requested format is not supported by this printer."
+msgstr "Tələb olunan formatı bu çap maşını dəstəkləmir."
+
+#: libview/ev-print-operation.c:1968
+msgid "Invalid page selection"
+msgstr "Etibarsız səhifə seçimi"
+
+#: libview/ev-print-operation.c:1969
+msgid "Warning"
+msgstr "Xəbərdarlıq"
+
+#: libview/ev-print-operation.c:2637
+msgid "Page Scaling:"
+msgstr "Səhifə miqyası:"
+
+#: libview/ev-print-operation.c:2644
+msgid "Shrink to Printable Area"
+msgstr "Çap sahəsinə qədər kiçilt"
+
+#: libview/ev-print-operation.c:2645
+msgid "Fit to Printable Area"
+msgstr "Çap sahəsinə uyğunlaşdır"
+
+#: libview/ev-print-operation.c:2648
+msgid ""
+"Scale document pages to fit the selected printer page. Select from one of the following:\n"
+"\n"
+"• “None”: No page scaling is performed.\n"
+"\n"
+"• “Shrink to Printable Area”: Document pages larger than the printable area are reduced to fit the printable area of the printer page.\n"
+"\n"
+"• “Fit to Printable Area”: Document pages are enlarged or reduced as required to fit the printable area of the printer page.\n"
+msgstr ""
+"Sənəd səhifələrini seçilmiş çap səhifəsinə uyğunlaşdır. Aşağıdakılardan birini seçin:\n"
+"\n"
+"• “Heç biri”: Səhifə miqyası dəyişdirilmir.\n"
+"\n"
+"• “Çap sahəsinə qədər kiçilt”: Çap sahəsindən böyük olan sənəd səhifələri çap səhifəsinin çap sahəsinə sığacaq qədər kiçildilir.\n"
+"\n"
+"• “Çap sahəsinə uyğunlaşdır”: Sənəd səhifələri çap səhifəsinin çap sahəsinə uyğun olaraq lazım gəldikdə böyüdülür və ya kiçildilir.\n"
+
+#: libview/ev-print-operation.c:2660
+msgid "Auto Rotate and Center"
+msgstr "Avtomatik döndər və mərkəzlə"
+
+#: libview/ev-print-operation.c:2663
+msgid "Rotate printer page orientation of each page to match orientation of each document page. Document pages will be centered within the printer page."
+msgstr "Hər çap səhifəsinin yönümünü müvafiq sənəd səhifəsinin yönümünə uyğun döndər. Sənəd səhifələri çap səhifəsinin mərkəzində yerləşdiriləcək."
+
+#: libview/ev-print-operation.c:2668
+msgid "Select page size using document page size"
+msgstr "Səhifə ölçüsünü sənəd səhifəsinin ölçüsünə görə seç"
+
+#: libview/ev-print-operation.c:2671
+msgid "When enabled, each page will be printed on the same size paper as the document page."
+msgstr "Aktiv edildikdə hər səhifə sənəd səhifəsi ilə eyni ölçüdə kağızda çap ediləcək."
+
+#: libview/ev-print-operation.c:2676
+msgid "Draw border around pages"
+msgstr "Səhifələrin ətrafına haşiyə çək"
+
+#: libview/ev-print-operation.c:2679
+msgid "When enabled, a border will be drawn around each page."
+msgstr "Aktiv edildikdə hər səhifənin ətrafında haşiyə çəkiləcək."
+
+#: libview/ev-print-operation.c:2779
+msgid "Page Handling"
+msgstr "Səhifə idarəsi"
+
+#: libview/ev-view-accessible.c:43
+msgid "Scroll Up"
+msgstr "Yuxarı sürüşdür"
+
+#: libview/ev-view-accessible.c:44
+msgid "Scroll Down"
+msgstr "Aşağı sürüşdür"
+
+#: libview/ev-view-accessible.c:50
+msgid "Scroll View Up"
+msgstr "Görünüşü yuxarı sürüşdür"
+
+#: libview/ev-view-accessible.c:51
+msgid "Scroll View Down"
+msgstr "Görünüşü aşağı sürüşdür"
+
+#: libview/ev-view-accessible.c:132
+msgid "Document View"
+msgstr "Sənəd görünüşü"
+
+#: libview/ev-view.c:2257
+msgid "Go to first page"
+msgstr "İlk səhifəyə keç"
+
+#: libview/ev-view.c:2259
+msgid "Go to previous page"
+msgstr "Əvvəlki səhifəyə keç"
+
+#: libview/ev-view.c:2261
+msgid "Go to next page"
+msgstr "Növbəti səhifəyə keç"
+
+#: libview/ev-view.c:2263
+msgid "Go to last page"
+msgstr "Son səhifəyə keç"
+
+#: libview/ev-view.c:2265
+msgid "Go to page"
+msgstr "Səhifəyə keç"
+
+#: libview/ev-view.c:2267
+msgid "Find"
+msgstr "Tap"
+
+#: libview/ev-view.c:2296
+#, c-format
+msgid "Go to page %s"
+msgstr "%s nömrəli səhifəyə keç"
+
+#: libview/ev-view.c:2302
+#, c-format
+msgid "Go to %s on file “%s”"
+msgstr "“%2$s” faylında %1$s yerinə keç"
+
+#: libview/ev-view.c:2305
+#, c-format
+msgid "Go to file “%s”"
+msgstr "“%s” faylına keç"
+
+#: libview/ev-view.c:2313
+#, c-format
+msgid "Launch %s"
+msgstr "%s tətbiqini başlat"
+
+#: libview/ev-view.c:2320
+#, c-format
+msgid "Reset form"
+msgstr "Formanı sıfırla"
+
+#: libview/ev-view-presentation.c:697
+msgid "Jump to page:"
+msgstr "Səhifəyə keç:"
+
+#: libview/ev-view-presentation.c:912
+msgid "End of presentation. Press Esc or click to exit."
+msgstr "Təqdimatın sonu. Çıxmaq üçün Esc basın və ya klikləyin."
+
+#: previewer/ev-previewer.c:57
+msgid "Delete the temporary file"
+msgstr "Müvəqqəti faylı sil"
+
+#: previewer/ev-previewer.c:59
+msgid "File specifying print settings"
+msgstr "Çap tənzimləmələrini göstərən fayl"
+
+#: previewer/ev-previewer.c:59
+msgid "FILE"
+msgstr "FAYL"
+
+#: previewer/ev-previewer.c:61
+msgid "File descriptor of input file"
+msgstr "Giriş faylının fayl deskriptoru"
+
+#: previewer/ev-previewer.c:61 previewer/ev-previewer.c:65
+msgid "FD"
+msgstr "FD"
+
+#: previewer/ev-previewer.c:63
+msgid "MIME type of input file"
+msgstr "Giriş faylının MIME növü"
+
+#: previewer/ev-previewer.c:63
+msgid "TYPE"
+msgstr "NÖV"
+
+#: previewer/ev-previewer.c:65
+msgid "File descriptor of print settings file"
+msgstr "Çap tənzimləmələri faylının fayl deskriptoru"
+
+#: previewer/ev-previewer.c:289 previewer/ev-previewer.c:305
+msgid "GNOME Document Previewer"
+msgstr "GNOME sənəd önizləyicisi"
+
+#: previewer/ev-previewer-window.c:78 shell/ev-window.c:3582
+msgid "Failed to print document"
+msgstr "Sənədi çap etmək mümkün olmadı"
+
+#: previewer/ev-previewer-window.c:194 previewer/ev-previewer-window.c:533
+msgid "Evince Document Viewer"
+msgstr "Evince sənəd göstəricisi"
+
+#: previewer/ev-previewer-window.c:246
+#, c-format
+msgid "The selected printer “%s” could not be found"
+msgstr "Seçilmiş “%s” çap maşınını tapmaq mümkün olmadı"
+
+#: previewer/ev-previewer-window.c:252
+msgid "The default printer could not be found"
+msgstr "Standart çap maşınını tapmaq mümkün olmadı"
+
+#: previewer/previewer-window.ui:17 shell/evince-menus.ui:29 shell/evince-window.ui:565
+msgid "Previous Page"
+msgstr "Əvvəlki səhifə"
+
+#: previewer/previewer-window.ui:24 shell/evince-menus.ui:33 shell/evince-window.ui:569
+msgid "Next Page"
+msgstr "Növbəti səhifə"
+
+#: previewer/previewer-window.ui:31
+msgid "Select Page or Search in the Outline"
+msgstr "Səhifə seç və ya məzmunda axtar"
+
+#: previewer/previewer-window.ui:37
+msgid "_Print"
+msgstr "_Çap et"
+
+#: previewer/previewer-window.ui:38
+msgid "Print this Document"
+msgstr "Bu sənədi çap et"
+
+#: previewer/previewer-window.ui:48
+msgid "Shrink the Document"
+msgstr "Sənədi kiçilt"
+
+#: previewer/previewer-window.ui:55
+msgid "Reset Zoom and Make the Page Fit in the Window"
+msgstr "Miqyası sıfırla və səhifəni pəncərəyə sığdır"
+
+#: previewer/previewer-window.ui:62
+msgid "Enlarge the Document"
+msgstr "Sənədi böyüt"
+
+#. Translate to the default units to use for presenting
+#. * lengths to the user. Translate to default:inch if you
+#. * want inches, otherwise translate to default:mm.
+#. * Do *not* translate it to "predefinito:mm", if it
+#. * it isn't default:mm or default:inch it will not work
+#: properties/ev-properties.c:39
+msgid "default:mm"
+msgstr "default:mm"
+
+#: properties/ev-properties.c:83
+#, c-format
+msgid "%.0f × %.0f mm"
+msgstr "%.0f × %.0f mm"
+
+#: properties/ev-properties.c:87
+#, c-format
+msgid "%.2f × %.2f inch"
+msgstr "%.2f × %.2f inç"
+
+#. Note to translators: first placeholder is the paper name (eg.
+#. * A4), second placeholder is the paper size (eg. 297x210 mm)
+#: properties/ev-properties.c:111
+#, c-format
+msgid "%s, Portrait (%s)"
+msgstr "%s, Portrait (%s)"
+
+#. Note to translators: first placeholder is the paper name (eg.
+#. * A4), second placeholder is the paper size (eg. 297x210 mm)
+#: properties/ev-properties.c:118
+#, c-format
+msgid "%s, Landscape (%s)"
+msgstr "%s, Albom (%s)"
+
+#: properties/ev-properties.h:59
+msgid "Title"
+msgstr "Başlıq"
+
+#: properties/ev-properties.h:60
+msgid "Location"
+msgstr "Yer"
+
+#: properties/ev-properties.h:61
+msgid "Subject"
+msgstr "Mövzu"
+
+#: properties/ev-properties.h:62
+msgid "Author"
+msgstr "Müəllif"
+
+#: properties/ev-properties.h:63
+msgid "Keywords"
+msgstr "Açar sözlər"
+
+#: properties/ev-properties.h:64
+msgid "Producer"
+msgstr "Hazırlayan proqram"
+
+#: properties/ev-properties.h:65
+msgid "Creator"
+msgstr "Yaradan"
+
+#: properties/ev-properties.h:66
+msgid "Created"
+msgstr "Yaradılıb"
+
+#: properties/ev-properties.h:67
+msgid "Modified"
+msgstr "Dəyişdirilib"
+
+#: properties/ev-properties.h:68
+msgid "Number of Pages"
+msgstr "Səhifələrin sayı"
+
+#: properties/ev-properties.h:69
+msgid "Optimized"
+msgstr "Optimallaşdırılıb"
+
+#: properties/ev-properties.h:70
+msgid "Format"
+msgstr "Format"
+
+#: properties/ev-properties.h:71
+msgid "Security"
+msgstr "Təhlükəsizlik"
+
+#: properties/ev-properties.h:72
+msgid "Contains Javascript"
+msgstr "Javascript var"
+
+#: properties/ev-properties.h:73
+msgid "Paper Size"
+msgstr "Kağız ölçüsü"
+
+#: properties/ev-properties.h:74
+msgid "Size"
+msgstr "Ölçü"
+
+#: properties/ev-properties-main.c:149 shell/ev-annotation-properties-dialog.c:108 shell/ev-properties-view.c:281
+msgid "Unknown"
+msgstr "Naməlum"
+
+#: properties/ev-properties-main.c:194
+msgid "Document Properties"
+msgstr "Sənəd xüsusiyyətləri"
+
+#: shell/ev-annotation-properties-dialog.c:94
+msgid "Icon:"
+msgstr "Nişan:"
+
+#: shell/ev-annotation-properties-dialog.c:99
+msgid "Note"
+msgstr "Qeyd"
+
+#: shell/ev-annotation-properties-dialog.c:100
+msgid "Comment"
+msgstr "Şərh"
+
+#: shell/ev-annotation-properties-dialog.c:101
+msgid "Key"
+msgstr "Açar"
+
+#: shell/ev-annotation-properties-dialog.c:102
+msgid "Help"
+msgstr "Kömək"
+
+#: shell/ev-annotation-properties-dialog.c:103
+msgid "New Paragraph"
+msgstr "Yeni abzas"
+
+#: shell/ev-annotation-properties-dialog.c:104
+msgid "Paragraph"
+msgstr "Abzas"
+
+#: shell/ev-annotation-properties-dialog.c:105
+msgid "Insert"
+msgstr "Daxiletmə"
+
+#: shell/ev-annotation-properties-dialog.c:106
+msgid "Cross"
+msgstr "Xaç"
+
+#: shell/ev-annotation-properties-dialog.c:107
+msgid "Circle"
+msgstr "Dairə"
+
+#: shell/ev-annotation-properties-dialog.c:119
+msgid "Markup type:"
+msgstr "İşarələmə növü:"
+
+#: shell/ev-annotation-properties-dialog.c:124
+msgid "Highlight"
+msgstr "Vurğula"
+
+#: shell/ev-annotation-properties-dialog.c:125
+msgid "Strike out"
+msgstr "Üstündən xətt"
+
+#: shell/ev-annotation-properties-dialog.c:126
+msgid "Underline"
+msgstr "Altdan xətt"
+
+#: shell/ev-annotation-properties-dialog.c:127
+msgid "Squiggly"
+msgstr "Dalğalı"
+
+#: shell/ev-annotation-properties-dialog.c:148 shell/evince-sidebar-annotations.ui:57
+msgid "Annotation Properties"
+msgstr "Qeydin xüsusiyyətləri"
+
+#: shell/ev-annotation-properties-dialog.c:151
+msgid "_Close"
+msgstr "_Bağla"
+
+#: shell/ev-annotation-properties-dialog.c:152
+msgid "_Apply"
+msgstr "_Tətbiq et"
+
+#: shell/ev-annotation-properties-dialog.c:170
+msgid "Author:"
+msgstr "Müəllif:"
+
+#: shell/ev-annotation-properties-dialog.c:179
+msgid "Color:"
+msgstr "Rəng:"
+
+#: shell/ev-annotation-properties-dialog.c:189
+msgid "Opacity:"
+msgstr "Qeyri-şəffaflıq:"
+
+#: shell/ev-annotation-properties-dialog.c:199
+msgid "Initial window state:"
+msgstr "Pəncərənin ilkin vəziyyəti:"
+
+#: shell/ev-annotation-properties-dialog.c:204
+msgid "Open"
+msgstr "Aç"
+
+#: shell/ev-annotation-properties-dialog.c:205
+msgid "Close"
+msgstr "Bağla"
+
+#. Translators: an annotation that looks like a "sticky note"
+#: shell/ev-annotations-toolbar.c:125
+msgid "Note text"
+msgstr "Qeyd mətni"
+
+#: shell/ev-annotations-toolbar.c:127
+msgid "Add text annotation"
+msgstr "Mətn qeydi əlavə et"
+
+#: shell/ev-annotations-toolbar.c:131
+msgid "Highlight text"
+msgstr "Mətni vurğula"
+
+#: shell/ev-annotations-toolbar.c:133
+msgid "Add highlight annotation"
+msgstr "Vurğulama qeydi əlavə et"
+
+#: shell/evince-menus.ui:23 shell/evince-window.ui:559
+msgid "Navigation"
+msgstr "Naviqasiya"
+
+#: shell/evince-menus.ui:25 shell/evince-window.ui:561
+msgid "First Page"
+msgstr "İlk səhifə"
+
+#: shell/evince-menus.ui:37 shell/evince-window.ui:573
+msgid "Last Page"
+msgstr "Son səhifə"
+
+#: shell/evince-menus.ui:42 shell/evince-window.ui:578
+msgid "History"
+msgstr "Tarixçə"
+
+#: shell/evince-menus.ui:44 shell/evince-window.ui:580
+msgid "Back"
+msgstr "Geri"
+
+#: shell/evince-menus.ui:48 shell/evince-window.ui:584
+msgid "Forward"
+msgstr "İrəli"
+
+#: shell/evince-menus.ui:57 shell/evince-sidebar-annotations.ui:67 shell/evince-window.ui:523 shell/evince-window.ui:592 shell/evince-window.ui:614
+msgid "_Open Attachment"
+msgstr "Qoşmanı _aç"
+
+#: shell/evince-menus.ui:61 shell/evince-sidebar-annotations.ui:72 shell/evince-window.ui:528 shell/evince-window.ui:596 shell/evince-window.ui:619
+msgid "_Save Attachment As…"
+msgstr "Qoşmanı fərqli _saxla…"
+
+#: shell/evince-menus.ui:70 shell/evince-sidebar-bookmarks.ui:96 shell/evince-window.ui:628
+msgid "_Open Bookmark"
+msgstr "Əlfəcini _aç"
+
+#: shell/evince-menus.ui:76 shell/evince-sidebar-bookmarks.ui:102 shell/evince-window.ui:634
+msgid "_Rename Bookmark"
+msgstr "Əlfəcinin _adını dəyiş"
+
+#: shell/evince-menus.ui:80 shell/evince-sidebar-bookmarks.ui:106 shell/evince-window.ui:638
+msgid "_Delete Bookmark"
+msgstr "Əlfəcini _sil"
+
+#: shell/evince-password-view.ui:18
+msgid "This document is locked and can only be read by entering the correct password."
+msgstr "Bu sənəd kilidlidir və yalnız düzgün şifrə daxil edildikdə oxuna bilər."
+
+#: shell/evince-password-view.ui:31
+msgid "_Unlock Document"
+msgstr "Sənədin _kilidini aç"
+
+#: shell/evince-properties-fonts.ui:33
+msgid "Font"
+msgstr "Şrift"
+
+#: shell/evince-recent-view.ui:108
+msgid "No Recent Documents"
+msgstr "Son istifadə olunan sənəd yoxdur"
+
+#: shell/evince-search-box.ui:63
+msgid "Find previous occurrence of the search string"
+msgstr "Axtarış sətrinin əvvəlki uyğunluğunu tap"
+
+#: shell/evince-search-box.ui:71
+msgid "Find next occurrence of the search string"
+msgstr "Axtarış sətrinin növbəti uyğunluğunu tap"
+
+#: shell/evince-sidebar-annotations.ui:14
+msgid "No Annotations"
+msgstr "Qeyd yoxdur"
+
+#: shell/evince-sidebar-annotations.ui:62 shell/evince-window.ui:609
+msgid "Remove Annotation"
+msgstr "Qeydi sil"
+
+#: shell/evince-sidebar-bookmarks.ui:62
+msgid "Add bookmark"
+msgstr "Əlfəcin əlavə et"
+
+#: shell/evince-sidebar-bookmarks.ui:70
+msgid "Remove bookmark"
+msgstr "Əlfəcini sil"
+
+#: shell/evince-sidebar-links.ui:84
+msgid "Search in the Outline…"
+msgstr "Məzmunda axtar…"
+
+#: shell/evince-sidebar-links.ui:88
+msgid "Collapse all Tree"
+msgstr "Bütün ağacı yığ"
+
+#: shell/evince-sidebar-links.ui:92
+msgid "Expand all Tree"
+msgstr "Bütün ağacı genişləndir"
+
+#: shell/evince-sidebar-links.ui:96
+msgid "Expand all Under This Element"
+msgstr "Bu elementin altındakıların hamısını genişləndir"
+
+#: shell/evince-sidebar-links.ui:102
+msgid "Print This Section…"
+msgstr "Bu bölməni çap et…"
+
+#: shell/evince-toolbar.ui:13
+msgid "Open…"
+msgstr "Aç…"
+
+#: shell/evince-toolbar.ui:14
+msgid "Open an existing document"
+msgstr "Mövcud sənədi aç"
+
+#: shell/evince-toolbar.ui:24
+msgid "Side pane"
+msgstr "Yan panel"
+
+#: shell/evince-toolbar.ui:29
+msgid "Select page or search in the outline"
+msgstr "Səhifə seç və ya məzmunda axtar"
+
+#: shell/evince-toolbar.ui:31
+msgid "Select page"
+msgstr "Səhifə seç"
+
+#: shell/evince-toolbar.ui:39
+msgid "Annotate the document"
+msgstr "Sənədə qeyd yaz"
+
+#: shell/evince-toolbar.ui:41
+msgid "Annotate document"
+msgstr "Sənədə qeyd yaz"
+
+#: shell/evince-toolbar.ui:48 shell/evince-toolbar.ui:51
+msgid "File options"
+msgstr "Fayl seçimləri"
+
+#: shell/evince-toolbar.ui:66
+msgid "Set zoom level"
+msgstr "Miqyas səviyyəsini təyin et"
+
+#: shell/evince-toolbar.ui:78 shell/evince-window.ui:340
+msgid "Print…"
+msgstr "Çap et…"
+
+#: shell/evince-toolbar.ui:83 shell/evince-window.ui:345
+msgid "Fullscreen"
+msgstr "Tam ekran"
+
+#: shell/evince-toolbar.ui:88 shell/evince-window.ui:350
+msgid "Send To…"
+msgstr "Göndər…"
+
+#: shell/evince-toolbar.ui:95 shell/evince-window.ui:357
+msgid "New _Window"
+msgstr "Yeni _pəncərə"
+
+#: shell/evince-toolbar.ui:101 shell/evince-window.ui:363
+msgid "Open a C_opy"
+msgstr "_Surətini aç"
+
+#: shell/evince-toolbar.ui:105 shell/evince-window.ui:367 shell/evince-window.ui:552
+msgid "Open Containing _Folder"
+msgstr "Yerləşdiyi _qovluğu aç"
+
+#: shell/evince-toolbar.ui:111 shell/evince-window.ui:373
+msgid "_Save As…"
+msgstr "_Fərqli saxla…"
+
+#: shell/evince-toolbar.ui:117 shell/evince-window.ui:379
+msgid "Present as _Slideshow"
+msgstr "_Slayd-şou kimi təqdim et"
+
+#: shell/evince-toolbar.ui:123 shell/evince-window.ui:385
+msgid "_Continuous"
+msgstr "_Fasiləsiz"
+
+#: shell/evince-toolbar.ui:127 shell/evince-window.ui:389
+msgid "_Dual"
+msgstr "_İki səhifə"
+
+#: shell/evince-toolbar.ui:131 shell/evince-window.ui:393
+msgid "_Odd Pages Left"
+msgstr "_Tək səhifələr solda"
+
+#: shell/evince-toolbar.ui:135 shell/evince-window.ui:397
+msgid "Right to Left Document"
+msgstr "Sağdan sola sənəd"
+
+#: shell/evince-toolbar.ui:141 shell/evince-window.ui:403
+msgid "Ro_tate ⤵"
+msgstr "_Döndər ⤵"
+
+#: shell/evince-toolbar.ui:147 shell/evince-window.ui:409
+msgid "Ni_ght Mode"
+msgstr "_Gecə rejimi"
+
+#: shell/evince-toolbar.ui:153 shell/evince-window.ui:415
+msgid "Prop_erties"
+msgstr "_Xüsusiyyətlər"
+
+#: shell/evince-toolbar.ui:159 shell/evince-window.ui:425
+msgid "_Keyboard Shortcuts"
+msgstr "_Klaviatura qısayolları"
+
+#: shell/evince-toolbar.ui:163 shell/evince-window.ui:429
+msgid "_Help"
+msgstr "_Kömək"
+
+#: shell/evince-toolbar.ui:167 shell/evince-window.ui:433
+msgid "_About Evince"
+msgstr "Evince _haqqında"
+
+#: shell/evince-window.ui:85
+msgid "Thumbnails"
+msgstr "Miniatürlər"
+
+#: shell/evince-window.ui:97
+msgid "Outline"
+msgstr "Məzmun"
+
+#: shell/evince-window.ui:111
+msgid "Annotations"
+msgstr "Qeydlər"
+
+#: shell/evince-window.ui:124
+msgid "Bookmarks"
+msgstr "Əlfəcinlər"
+
+#: shell/evince-window.ui:136
+msgid "Attachments"
+msgstr "Qoşmalar"
+
+#: shell/evince-window.ui:150
+msgid "Layers"
+msgstr "Qatlar"
+
+#: shell/evince-window.ui:201 shell/ev-sidebar-layers.c:140 shell/ev-sidebar-links.c:986
+msgid "Loading…"
+msgstr "Yüklənir…"
+
+#: shell/evince-window.ui:421
+msgid "Save Current Settings as Defa_ult"
+msgstr "Cari tənzimləmələri _standart kimi saxla"
+
+#: shell/evince-window.ui:441 shell/evince-zoom-action.ui:37
+msgid "Fit Pa_ge"
+msgstr "_Səhifəyə uyğunlaşdır"
+
+#: shell/evince-window.ui:446 shell/evince-zoom-action.ui:42
+msgid "Fit _Width"
+msgstr "_Eninə uyğunlaşdır"
+
+#: shell/evince-window.ui:451 shell/evince-zoom-action.ui:47
+msgid "_Automatic"
+msgstr "_Avtomatik"
+
+#: shell/evince-window.ui:461
+msgid "_Open Link"
+msgstr "Keçidi _aç"
+
+#: shell/evince-window.ui:466
+msgid "_Copy Link Address"
+msgstr "Keçid ünvanını _kopyala"
+
+#: shell/evince-window.ui:471
+msgid "_Go To"
+msgstr "_Keç"
+
+#: shell/evince-window.ui:476
+msgid "Open in New _Window"
+msgstr "Yeni _pəncərədə aç"
+
+#: shell/evince-window.ui:483
+msgid "_Previous Page"
+msgstr "_Əvvəlki səhifə"
+
+#: shell/evince-window.ui:487
+msgid "_Next Page"
+msgstr "_Növbəti səhifə"
+
+#: shell/evince-window.ui:491 shell/ev-window.c:3885
+msgid "_Reload"
+msgstr "_Yenidən yüklə"
+
+#: shell/evince-window.ui:495
+msgid "Auto_scroll"
+msgstr "Avto_matik sürüşdürmə"
+
+#: shell/evince-window.ui:501
+msgid "_Copy"
+msgstr "_Kopyala"
+
+#: shell/evince-window.ui:505
+msgid "Select _All"
+msgstr "_Hamısını seç"
+
+#: shell/evince-window.ui:511
+msgid "_Save Image As…"
+msgstr "Şəkli _fərqli saxla…"
+
+#: shell/evince-window.ui:516
+msgid "Copy _Image"
+msgstr "_Şəkli kopyala"
+
+#: shell/evince-window.ui:535
+msgid "Annotation _Properties"
+msgstr "Qeydin _xüsusiyyətləri"
+
+#: shell/evince-window.ui:540
+msgid "R_emove Annotation"
+msgstr "Qeydi _sil"
+
+#: shell/evince-window.ui:547
+msgid "_Highlight Selected Text"
+msgstr "Seçilmiş mətni _vurğula"
+
+#: shell/evince-window.ui:604
+msgid "Annotation Properties…"
+msgstr "Qeydin xüsusiyyətləri…"
+
+#: shell/evince-zoom-action.ui:6
+msgid "Select or set the zoom level of the document"
+msgstr "Sənədin miqyas səviyyəsini seçin və ya təyin edin"
+
+#: shell/ev-keyring.c:86
+#, c-format
+msgid "Password for document %s"
+msgstr "%s sənədinin şifrəsi"
+
+#: shell/ev-password-view.c:211
+#, c-format
+msgid "The document “%s” is locked and requires a password before it can be opened."
+msgstr "“%s” sənədi kilidlidir və açılması üçün şifrə tələb olunur."
+
+#: shell/ev-password-view.c:220
+msgid "Password required"
+msgstr "Şifrə tələb olunur"
+
+#: shell/ev-password-view.c:227 shell/ev-sidebar-attachments.c:211 shell/ev-window.c:2821 shell/ev-window.c:3128 shell/ev-window.c:4009 shell/ev-window.c:6767 shell/ev-window.c:7008
+msgid "_Cancel"
+msgstr "İ_mtina et"
+
+#: shell/ev-password-view.c:228
+msgid "_Unlock"
+msgstr "Kilidi _aç"
+
+#: shell/ev-password-view.c:239
+msgid "_Password:"
+msgstr "_Şifrə:"
+
+#: shell/ev-password-view.c:270
+msgid "Forget password _immediately"
+msgstr "Şifrəni _dərhal unut"
+
+#: shell/ev-password-view.c:281
+msgid "Remember password until you _log out"
+msgstr "Şifrəni sistemdən _çıxanadək yadda saxla"
+
+#: shell/ev-password-view.c:293
+msgid "Remember _forever"
+msgstr "_Həmişəlik yadda saxla"
+
+#: shell/ev-properties-dialog.c:62
+msgid "Properties"
+msgstr "Xüsusiyyətlər"
+
+#: shell/ev-properties-dialog.c:82
+msgid "General"
+msgstr "Ümumi"
+
+#: shell/ev-properties-dialog.c:91
+msgid "Fonts"
+msgstr "Şriftlər"
+
+#: shell/ev-properties-dialog.c:103
+msgid "Document License"
+msgstr "Sənədin lisenziyası"
+
+#: shell/ev-properties-license.c:142
+msgid "Usage terms"
+msgstr "İstifadə şərtləri"
+
+#: shell/ev-properties-license.c:154
+msgid "Text License"
+msgstr "Mətn lisenziyası"
+
+#: shell/ev-properties-license.c:165
+msgid "Further Information"
+msgstr "Əlavə məlumat"
+
+#: shell/ev-sidebar-annotations.c:315
+msgid "No Comment"
+msgstr "Şərh yoxdur"
+
+#: shell/ev-sidebar-attachments.c:202
+#, c-format
+msgid "A file named “%s” already exists. Do you want to replace it?"
+msgstr "“%s” adlı fayl artıq mövcuddur. Onu əvəz etmək istəyirsiniz?"
+
+#: shell/ev-sidebar-attachments.c:207
+#, c-format
+msgid "The file “%s” already exists. Replacing it will overwrite its contents."
+msgstr "“%s” faylı artıq mövcuddur. Əvəz edilsə, məzmununun üzərinə yazılacaq."
+
+#: shell/ev-sidebar-attachments.c:212
+msgid "_Replace"
+msgstr "_Əvəz et"
+
+#: shell/ev-toolbar.c:96
+msgid "Find a word or phrase in the document"
+msgstr "Sənəddə söz və ya ifadə tap"
+
+#: shell/ev-toolbar.c:100
+msgid "Search not available for this document"
+msgstr "Bu sənəd üçün axtarış əlçatan deyil"
+
+#: shell/ev-utils.c:82
+msgid "Supported Image Files"
+msgstr "Dəstəklənən şəkil faylları"
+
+#: shell/ev-window.c:1643
+msgid "The document contains no pages"
+msgstr "Sənəddə səhifə yoxdur"
+
+#: shell/ev-window.c:1646
+msgid "The document contains only empty pages"
+msgstr "Sənəddə yalnız boş səhifələr var"
+
+#: shell/ev-window.c:1883 shell/ev-window.c:2056
+#, c-format
+msgid "Unable to open document “%s”."
+msgstr "“%s” sənədini açmaq olmur."
+
+#: shell/ev-window.c:2021
+#, c-format
+msgid "Loading document from “%s”"
+msgstr "“%s” yerindən sənəd yüklənir"
+
+#: shell/ev-window.c:2026 shell/ev-window.c:2544 shell/ev-window.c:2901 shell/ev-window.c:3646 shell/ev-window.c:3898
+msgid "C_ancel"
+msgstr "İ_mtina et"
+
+#: shell/ev-window.c:2194 shell/ev-window.c:2604
+#, c-format
+msgid "Downloading document (%d%%)"
+msgstr "Sənəd endirilir (%d%%)"
+
+#: shell/ev-window.c:2226
+msgid "Failed to load remote file."
+msgstr "Uzaq faylı yükləmək mümkün olmadı."
+
+#: shell/ev-window.c:2539
+#, c-format
+msgid "Reloading document from %s"
+msgstr "%s yerindən sənəd yenidən yüklənir"
+
+#: shell/ev-window.c:2579
+msgid "Failed to reload document."
+msgstr "Sənədi yenidən yükləmək mümkün olmadı."
+
+#: shell/ev-window.c:2817
+msgid "Open Document"
+msgstr "Sənədi aç"
+
+#: shell/ev-window.c:2820
+msgid "_Open"
+msgstr "_Aç"
+
+#: shell/ev-window.c:2887
+#, c-format
+msgid "Saving document to %s"
+msgstr "Sənəd %s yerinə saxlanılır"
+
+#: shell/ev-window.c:2890
+#, c-format
+msgid "Saving attachment to %s"
+msgstr "Qoşma %s yerinə saxlanılır"
+
+#: shell/ev-window.c:2893
+#, c-format
+msgid "Saving image to %s"
+msgstr "Şəkil %s yerinə saxlanılır"
+
+#: shell/ev-window.c:2937 shell/ev-window.c:3043
+#, c-format
+msgid "The file could not be saved as “%s”."
+msgstr "Faylı “%s” olaraq saxlamaq mümkün olmadı."
+
+#: shell/ev-window.c:2969
+#, c-format
+msgid "Uploading document (%d%%)"
+msgstr "Sənəd yüklənir (%d%%)"
+
+#: shell/ev-window.c:2973
+#, c-format
+msgid "Uploading attachment (%d%%)"
+msgstr "Qoşma yüklənir (%d%%)"
+
+#: shell/ev-window.c:2977
+#, c-format
+msgid "Uploading image (%d%%)"
+msgstr "Şəkil yüklənir (%d%%)"
+
+#: shell/ev-window.c:3125
+msgid "Save As…"
+msgstr "Fərqli saxla…"
+
+#: shell/ev-window.c:3127 shell/ev-window.c:6766 shell/ev-window.c:7007
+msgid "_Save"
+msgstr "_Saxla"
+
+#: shell/ev-window.c:3210
+msgid "Could not send current document"
+msgstr "Cari sənədi göndərmək mümkün olmadı"
+
+#: shell/ev-window.c:3533
+#, c-format
+msgid "%d pending job in queue"
+msgid_plural "%d pending jobs in queue"
+msgstr[0] "Növbədə %d iş gözləyir"
+msgstr[1] "Növbədə %d iş gözləyir"
+
+#: shell/ev-window.c:3642
+#, c-format
+msgid "Printing job “%s”"
+msgstr "“%s” işi çap edilir"
+
+#: shell/ev-window.c:3864
+msgid "Document contains form fields that have been filled out."
+msgstr "Sənəddə doldurulmuş forma sahələri var."
+
+#: shell/ev-window.c:3867
+msgid "Document contains new or modified annotations."
+msgstr "Sənəddə yeni və ya dəyişdirilmiş qeydlər var."
+
+#: shell/ev-window.c:3879
+#, c-format
+msgid "Reload document “%s”?"
+msgstr "“%s” sənədi yenidən yüklənsin?"
+
+#: shell/ev-window.c:3881
+msgid "If you reload the document, changes will be permanently lost."
+msgstr "Sənədi yenidən yükləsəniz, dəyişikliklər həmişəlik itəcək."
+
+#: shell/ev-window.c:3883
+msgid "_No"
+msgstr "_Xeyr"
+
+#: shell/ev-window.c:3892
+#, c-format
+msgid "Save a copy of document “%s” before closing?"
+msgstr "Bağlamazdan əvvəl “%s” sənədinin surəti saxlanılsın?"
+
+#: shell/ev-window.c:3894
+msgid "If you don’t save a copy, changes will be permanently lost."
+msgstr "Surəti saxlamasanız, dəyişikliklər həmişəlik itəcək."
+
+#: shell/ev-window.c:3896
+msgid "Close _without Saving"
+msgstr "Saxla_madan bağla"
+
+#: shell/ev-window.c:3900
+msgid "Save a _Copy"
+msgstr "_Surəti saxla"
+
+#: shell/ev-window.c:3982
+#, c-format
+msgid "Wait until print job “%s” finishes before closing?"
+msgstr "Bağlamazdan əvvəl “%s” çap işinin bitməsi gözlənilsin?"
+
+#. TRANS: the singular form is not really used as n_print_jobs > 1
+#. but some languages distinguish between different plurals forms,
+#. so the ngettext is needed.
+#: shell/ev-window.c:3988
+#, c-format
+msgid "There is %d print job active. Wait until print finishes before closing?"
+msgid_plural "There are %d print jobs active. Wait until print finishes before closing?"
+msgstr[0] "%d aktiv çap işi var. Bağlamazdan əvvəl çapın bitməsi gözlənilsin?"
+msgstr[1] "%d aktiv çap işi var. Bağlamazdan əvvəl çapın bitməsi gözlənilsin?"
+
+#: shell/ev-window.c:4003
+msgid "If you close the window, pending print jobs will not be printed."
+msgstr "Pəncərəni bağlasanız, gözləyən çap işləri çap edilməyəcək."
+
+#: shell/ev-window.c:4007
+msgid "Cancel _print and Close"
+msgstr "_Çapdan imtina et və bağla"
+
+#: shell/ev-window.c:4011
+msgid "Close _after Printing"
+msgstr "Çapdan _sonra bağla"
+
+#: shell/ev-window.c:4175
+msgid "© 1996–2023 The Evince document viewer authors"
+msgstr "© 1996–2023 Evince sənəd göstəricisinin müəllifləri"
+
+#: shell/ev-window.c:4178
+msgid "Evince is a simple document viewer for GNOME"
+msgstr "Evince GNOME üçün sadə sənəd göstəricisidir"
+
+#: shell/ev-window.c:4181
+msgid "translator-credits"
+msgstr "Ramal Rahimov <jhonaluman@gmail.com>"
+
+#: shell/ev-window.c:4637
+msgid "Running in presentation mode"
+msgstr "Təqdimat rejimində işləyir"
+
+#: shell/ev-window.c:5582
+msgid "The attachment could not be saved."
+msgstr "Qoşmanı saxlamaq mümkün olmadı."
+
+#: shell/ev-window.c:5887
+msgid "Enable caret navigation?"
+msgstr "Mətn kursoru naviqasiyası aktivləşdirilsin?"
+
+#: shell/ev-window.c:5888
+msgid "_Enable"
+msgstr "_Aktivləşdir"
+
+#: shell/ev-window.c:5891
+msgid "Pressing F7 turns the caret navigation on or off. This feature places a moveable cursor in text pages, allowing you to move around and select text with your keyboard. Do you want to enable the caret navigation?"
+msgstr "F7 basdıqda mətn kursoru naviqasiyası açılır və ya bağlanır. Bu xüsusiyyət mətn səhifələrində hərəkət edən kursor yerləşdirir və klaviatura ilə hərəkət etməyə və mətn seçməyə imkan verir. Mətn kursoru naviqasiyasını aktivləşdirmək istəyirsiniz?"
+
+#: shell/ev-window.c:5896
+msgid "Don’t show this message again"
+msgstr "Bu mesajı bir daha göstərmə"
+
+#: shell/ev-window.c:6369
+#, c-format
+msgid "Security alert: this document has been prevented from opening the file “%s”"
+msgstr "Təhlükəsizlik xəbərdarlığı: bu sənədin “%s” faylını açmasının qarşısı alındı"
+
+#: shell/ev-window.c:6373
+#, c-format
+msgid "Unable to open file “%s”"
+msgstr "“%s” faylını açmaq olmur"
+
+#: shell/ev-window.c:6408
+msgid "Unable to open external link"
+msgstr "Xarici keçidi açmaq olmur"
+
+#: shell/ev-window.c:6694
+msgid "Couldn’t find appropriate format to save image"
+msgstr "Şəkli saxlamaq üçün uyğun format tapmaq mümkün olmadı"
+
+#: shell/ev-window.c:6727
+msgid "The image could not be saved."
+msgstr "Şəkli saxlamaq mümkün olmadı."
+
+#: shell/ev-window.c:6763
+msgid "Save Image"
+msgstr "Şəkli saxla"
+
+#: shell/ev-window.c:6938
+msgid "Unable to open attachment"
+msgstr "Qoşmanı açmaq olmur"
+
+#: shell/ev-window.c:7004
+msgid "Save Attachment"
+msgstr "Qoşmanı saxla"
+
+#: shell/ev-window-title.c:111
+msgid "Recent Documents"
+msgstr "Son istifadə olunan sənədlər"
+
+#: shell/ev-window-title.c:161 shell/ev-window-title.c:163 shell/ev-window-title.c:168
+msgid "Password Required"
+msgstr "Şifrə tələb olunur"
+
+#: shell/ev-zoom-action.c:41
+msgid "50%"
+msgstr "50%"
+
+#: shell/ev-zoom-action.c:42
+msgid "70%"
+msgstr "70%"
+
+#: shell/ev-zoom-action.c:43
+msgid "85%"
+msgstr "85%"
+
+#: shell/ev-zoom-action.c:44
+msgid "100%"
+msgstr "100%"
+
+#: shell/ev-zoom-action.c:45
+msgid "125%"
+msgstr "125%"
+
+#: shell/ev-zoom-action.c:46
+msgid "150%"
+msgstr "150%"
+
+#: shell/ev-zoom-action.c:47
+msgid "175%"
+msgstr "175%"
+
+#: shell/ev-zoom-action.c:48
+msgid "200%"
+msgstr "200%"
+
+#: shell/ev-zoom-action.c:49
+msgid "300%"
+msgstr "300%"
+
+#: shell/ev-zoom-action.c:50
+msgid "400%"
+msgstr "400%"
+
+#: shell/ev-zoom-action.c:51
+msgid "800%"
+msgstr "800%"
+
+#: shell/ev-zoom-action.c:52
+msgid "1600%"
+msgstr "1600%"
+
+#: shell/ev-zoom-action.c:53
+msgid "3200%"
+msgstr "3200%"
+
+#: shell/ev-zoom-action.c:54
+msgid "6400%"
+msgstr "6400%"
+
+#: shell/help-overlay.ui:13
+msgctxt "shortcut window"
+msgid "Opening, closing, saving and printing"
+msgstr "Açma, bağlama, saxlama və çap"
+
+#: shell/help-overlay.ui:17
+msgctxt "shortcut window"
+msgid "Open a document"
+msgstr "Sənəd aç"
+
+#: shell/help-overlay.ui:24
+msgctxt "shortcut window"
+msgid "Open a copy of the current document"
+msgstr "Cari sənədin surətini aç"
+
+#: shell/help-overlay.ui:31
+msgctxt "shortcut window"
+msgid "Save a copy of the current document"
+msgstr "Cari sənədin surətini saxla"
+
+#: shell/help-overlay.ui:38
+msgctxt "shortcut window"
+msgid "Print the current document"
+msgstr "Cari sənədi çap et"
+
+#: shell/help-overlay.ui:45
+msgctxt "shortcut window"
+msgid "Close the current document window"
+msgstr "Cari sənədin pəncərəsini bağla"
+
+#: shell/help-overlay.ui:52
+msgctxt "shortcut window"
+msgid "Reload the document"
+msgstr "Sənədi yenidən yüklə"
+
+#: shell/help-overlay.ui:61
+msgctxt "shortcut window"
+msgid "Window"
+msgstr "Pəncərə"
+
+#: shell/help-overlay.ui:65
+msgctxt "shortcut window"
+msgid "Toggle fullscreen"
+msgstr "Tam ekranı aç/bağla"
+
+#: shell/help-overlay.ui:72
+msgctxt "shortcut window"
+msgid "Enter presentation mode"
+msgstr "Təqdimat rejiminə gir"
+
+#: shell/help-overlay.ui:79
+msgctxt "shortcut window"
+msgid "Toggle sidebar"
+msgstr "Yan paneli aç/bağla"
+
+#: shell/help-overlay.ui:86
+msgctxt "shortcut window"
+msgid "Toggle caret navigation"
+msgstr "Mətn kursoru naviqasiyasını aç/bağla"
+
+#: shell/help-overlay.ui:95
+msgctxt "shortcut window"
+msgid "Selecting and copying text"
+msgstr "Mətnin seçilməsi və kopyalanması"
+
+#: shell/help-overlay.ui:99
+msgctxt "shortcut window"
+msgid "Copy highlighted text"
+msgstr "Vurğulanmış mətni kopyala"
+
+#: shell/help-overlay.ui:106
+msgctxt "shortcut window"
+msgid "Select all the text in a document"
+msgstr "Sənəddəki bütün mətni seç"
+
+#: shell/help-overlay.ui:115
+msgctxt "shortcut window"
+msgid "Rotating and zooming"
+msgstr "Döndərmə və miqyaslama"
+
+#: shell/help-overlay.ui:119
+msgctxt "shortcut window"
+msgid "Rotate the page 90 degrees counter-clockwise"
+msgstr "Səhifəni saat əqrəbinin əksinə 90 dərəcə döndər"
+
+#: shell/help-overlay.ui:126
+msgctxt "shortcut window"
+msgid "Rotate the page 90 degrees clockwise"
+msgstr "Səhifəni saat əqrəbi istiqamətində 90 dərəcə döndər"
+
+#: shell/help-overlay.ui:133 shell/help-overlay.ui:435
+msgctxt "shortcut window"
+msgid "Zoom in"
+msgstr "Yaxınlaşdır"
+
+#: shell/help-overlay.ui:140 shell/help-overlay.ui:442
+msgctxt "shortcut window"
+msgid "Zoom out"
+msgstr "Uzaqlaşdır"
+
+#: shell/help-overlay.ui:147
+msgctxt "shortcut window"
+msgid "Zoom 1∶1"
+msgstr "Miqyas 1∶1"
+
+#: shell/help-overlay.ui:154
+msgctxt "shortcut window"
+msgid "Zoom in (alternative)"
+msgstr "Yaxınlaşdır (alternativ)"
+
+#: shell/help-overlay.ui:161
+msgctxt "shortcut window"
+msgid "Fit page"
+msgstr "Səhifəyə uyğunlaşdır"
+
+#: shell/help-overlay.ui:168
+msgctxt "shortcut window"
+msgid "Fit width"
+msgstr "Eninə uyğunlaşdır"
+
+#: shell/help-overlay.ui:175
+msgctxt "shortcut window"
+msgid "Automatic zoom"
+msgstr "Avtomatik miqyas"
+
+#: shell/help-overlay.ui:184
+msgctxt "shortcut window"
+msgid "Moving around the document"
+msgstr "Sənəddə hərəkət"
+
+#: shell/help-overlay.ui:188 shell/help-overlay.ui:195
+msgctxt "shortcut window"
+msgid "Move around a page"
+msgstr "Səhifədə hərəkət et"
+
+#: shell/help-overlay.ui:202
+msgctxt "shortcut window"
+msgid "Move up/down a page several lines at a time"
+msgstr "Səhifədə bir neçə sətir yuxarı/aşağı keç"
+
+#: shell/help-overlay.ui:209 shell/help-overlay.ui:456
+msgctxt "shortcut window"
+msgid "Go to previous page"
+msgstr "Əvvəlki səhifəyə keç"
+
+#: shell/help-overlay.ui:216 shell/help-overlay.ui:449
+msgctxt "shortcut window"
+msgid "Go to next page"
+msgstr "Növbəti səhifəyə keç"
+
+#: shell/help-overlay.ui:223
+msgctxt "shortcut window"
+msgid "Go to page number"
+msgstr "Səhifə nömrəsinə keç"
+
+#: shell/help-overlay.ui:230
+msgctxt "shortcut window"
+msgid "Go to previous page (fast)"
+msgstr "Əvvəlki səhifəyə keç (sürətli)"
+
+#: shell/help-overlay.ui:237
+msgctxt "shortcut window"
+msgid "Go to next page (fast)"
+msgstr "Növbəti səhifəyə keç (sürətli)"
+
+#: shell/help-overlay.ui:244
+msgctxt "shortcut window"
+msgid "Go to previous page visited"
+msgstr "Baxılmış əvvəlki səhifəyə keç"
+
+#: shell/help-overlay.ui:251
+msgctxt "shortcut window"
+msgid "Go to next page visited"
+msgstr "Baxılmış növbəti səhifəyə keç"
+
+#: shell/help-overlay.ui:258
+msgctxt "shortcut window"
+msgid "Go to the beginning/end of a page"
+msgstr "Səhifənin əvvəlinə/sonuna keç"
+
+#: shell/help-overlay.ui:265
+msgctxt "shortcut window"
+msgid "Go to the beginning of the document"
+msgstr "Sənədin əvvəlinə keç"
+
+#: shell/help-overlay.ui:272
+msgctxt "shortcut window"
+msgid "Go to the end of the document"
+msgstr "Sənədin sonuna keç"
+
+#: shell/help-overlay.ui:281
+msgctxt "shortcut window"
+msgid "Document view and handling"
+msgstr "Sənədin görünüşü və idarəsi"
+
+#: shell/help-overlay.ui:285
+msgctxt "shortcut window"
+msgid "Add bookmark"
+msgstr "Əlfəcin əlavə et"
+
+#: shell/help-overlay.ui:292
+msgctxt "shortcut window"
+msgid "Remove bookmark"
+msgstr "Əlfəcini sil"
+
+#: shell/help-overlay.ui:299
+msgctxt "shortcut window"
+msgid "Toggle night mode"
+msgstr "Gecə rejimini aç/bağla"
+
+#: shell/help-overlay.ui:306
+msgctxt "shortcut window"
+msgid "Toggle continuous scrolling"
+msgstr "Fasiləsiz sürüşdürməni aç/bağla"
+
+#: shell/help-overlay.ui:313
+msgctxt "shortcut window"
+msgid "Toggle dual page"
+msgstr "İki səhifəni aç/bağla"
+
+#: shell/help-overlay.ui:320
+msgctxt "shortcut window"
+msgid "Toggle odd pages left"
+msgstr "Tək səhifələrin solda olmasını aç/bağla"
+
+#: shell/help-overlay.ui:327
+msgctxt "shortcut window"
+msgid "Document properties"
+msgstr "Sənədin xüsusiyyətləri"
+
+#: shell/help-overlay.ui:334
+msgctxt "shortcut window"
+msgid "Add a post-it like note"
+msgstr "Yapışqan qeyd əlavə et"
+
+#: shell/help-overlay.ui:341
+msgctxt "shortcut window"
+msgid "Highlight text"
+msgstr "Mətni vurğula"
+
+#: shell/help-overlay.ui:350
+msgctxt "shortcut window"
+msgid "Finding text"
+msgstr "Mətnin tapılması"
+
+#: shell/help-overlay.ui:354
+msgctxt "shortcut window"
+msgid "Show the search bar"
+msgstr "Axtarış zolağını göstər"
+
+#: shell/help-overlay.ui:361
+msgctxt "shortcut window"
+msgid "Go to the next search result"
+msgstr "Növbəti axtarış nəticəsinə keç"
+
+#: shell/help-overlay.ui:368
+msgctxt "shortcut window"
+msgid "Go to the previous search result"
+msgstr "Əvvəlki axtarış nəticəsinə keç"
+
+#: shell/help-overlay.ui:377
+msgctxt "shortcut window"
+msgid "General"
+msgstr "Ümumi"
+
+#: shell/help-overlay.ui:381
+msgctxt "shortcut window"
+msgid "Show help"
+msgstr "Köməyi göstər"
+
+#: shell/help-overlay.ui:388
+msgctxt "shortcut window"
+msgid "Toggle primary menu"
+msgstr "Əsas menyunu aç/bağla"
+
+#: shell/help-overlay.ui:395
+msgctxt "shortcut window"
+msgid "Keyboard shortcuts"
+msgstr "Klaviatura qısayolları"
+
+#: shell/help-overlay.ui:402
+msgctxt "shortcut window"
+msgid "Close window"
+msgstr "Pəncərəni bağla"
+
+#: shell/help-overlay.ui:411
+msgctxt "shortcut window"
+msgid "Presentation mode"
+msgstr "Təqdimat rejimi"
+
+#: shell/help-overlay.ui:415
+msgctxt "shortcut window"
+msgid "Toggle black screen"
+msgstr "Qara ekranı aç/bağla"
+
+#: shell/help-overlay.ui:422
+msgctxt "shortcut window"
+msgid "Toggle white screen"
+msgstr "Ağ ekranı aç/bağla"
+
+#: shell/help-overlay.ui:431
+msgctxt "shortcut window"
+msgid "Touchpad gestures"
+msgstr "Sensor panel jestləri"
+
+#: shell/main.c:72
+msgid "Open a new window."
+msgstr "Yeni pəncərə aç."
+
+#: shell/main.c:73
+msgid "The page label of the document to display."
+msgstr "Göstəriləcək sənədin səhifə etiketi."
+
+#: shell/main.c:73
+msgid "PAGE"
+msgstr "SƏHİFƏ"
+
+#: shell/main.c:74
+msgid "The page number of the document to display."
+msgstr "Göstəriləcək sənədin səhifə nömrəsi."
+
+#: shell/main.c:74
+msgid "NUMBER"
+msgstr "NÖMRƏ"
+
+#: shell/main.c:75
+msgid "Named destination to display."
+msgstr "Göstəriləcək adlandırılmış təyinat."
+
+#: shell/main.c:75
+msgid "DEST"
+msgstr "TƏYİNAT"
+
+#: shell/main.c:76
+msgid "Run evince in fullscreen mode"
+msgstr "Evince-i tam ekran rejimində işə sal"
+
+#: shell/main.c:77
+msgid "Run evince in presentation mode"
+msgstr "Evince-i təqdimat rejimində işə sal"
+
+#: shell/main.c:78
+msgid "Run evince as a previewer"
+msgstr "Evince-i önizləyici kimi işə sal"
+
+#: shell/main.c:79
+msgid "The word or phrase to find in the document"
+msgstr "Sənəddə tapılacaq söz və ya ifadə"
+
+#: shell/main.c:79
+msgid "STRING"
+msgstr "SƏTİR"
+
+#: shell/main.c:83
+msgid "[FILE…]"
+msgstr "[FAYL…]"
