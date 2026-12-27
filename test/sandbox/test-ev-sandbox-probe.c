@@ -327,6 +327,8 @@ try_modify_document (int          fd,
 		add_result ("modify_ioctl_setflags", ioctl (fd, FS_IOC_SETFLAGS, &flags) == 0, errno);
 		ioctl (fd, FS_IOC_FSGETXATTR, &fsx);
 		add_result ("modify_ioctl_fssetxattr", ioctl (fd, FS_IOC_FSSETXATTR, &fsx) == 0, errno);
+		ioctl (fd, FS_IOC_GETVERSION, &flags);
+		add_result ("modify_ioctl_setversion", ioctl (fd, FS_IOC_SETVERSION, &flags) == 0, errno);
 	}
 #if defined(__NR_file_getattr) && defined(__NR_file_setattr)
 	{

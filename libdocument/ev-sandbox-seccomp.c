@@ -170,6 +170,7 @@ apply_seccomp (GError **error)
 		TIOCSTI, TIOCLINUX,
 		/* Changing the document's attributes (chattr) */
 		FS_IOC_SETFLAGS, FS_IOC32_SETFLAGS, FS_IOC_FSSETXATTR,
+		FS_IOC_SETVERSION, FS_IOC32_SETVERSION,
 	};
 	scmp_filter_ctx ctx;
 	gboolean retval = FALSE;
