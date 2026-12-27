@@ -188,6 +188,108 @@ set_error_from_errno (GError     **error,
 }
 
 /**
+ * _ev_sandbox_memfd_new:
+ *
+ * Helper side: a memfd to fill with _ev_sandbox_memfd_write() and send
+ * after _ev_sandbox_memfd_seal().
+ *
+ * Returns: the memfd, or -1 on error
+ */
+gint
+_ev_sandbox_memfd_new (const gchar *name,
+		       GError     **error)
+{
+	gint fd = memfd_create (name, MFD_CLOEXEC | MFD_ALLOW_SEALING);
+
+	if (fd == -1)
+		set_error_from_errno (error, "memfd_create");
+
+	return fd;
+}
+
+gboolean
+_ev_sandbox_memfd_write (gint          fd,
+			 gconstpointer data,
+			 gsize         size,
+			 GError      **error)
+{
+	gsize written = 0;
+
+	while (written < size) {
+		ssize_t n = write (fd, (const guchar *) data + written, size - written);
+
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n <= 0)
+			return set_error_from_errno (error, "Cannot write memfd");
+		written += n;
+	}
+
+	return TRUE;
+}
+
+/* The helper can neither change nor resize the memfd afterwards */
+gboolean
+_ev_sandbox_memfd_seal (gint     fd,
+			GError **error)
+{
+	if (fcntl (fd, F_ADD_SEALS, EV_SANDBOX_REQUIRED_SEALS | F_SEAL_SEAL) == -1)
+		return set_error_from_errno (error, "Cannot seal memfd");
+
+	return TRUE;
+}
+
+/* Viewer side: @fd must be a sealed regular file of at least @size bytes */
+static gboolean
+check_memfd (gint         fd,
+	     guint64      size,
+	     const gchar *what,
+	     GError     **error)
+{
+	struct stat statbuf;
+	int seals;
+
+	seals = fcntl (fd, F_GET_SEALS);
+	if (seals == -1 ||
+	    (seals & EV_SANDBOX_REQUIRED_SEALS) != EV_SANDBOX_REQUIRED_SEALS) {
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+			     "%s is not a sealed memfd", what);
+		return FALSE;
+	}
+
+	if (size > G_MAXSIZE) {
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+			     "%s too large", what);
+		return FALSE;
+	}
+
+	if (fstat (fd, &statbuf) == -1)
+		return set_error_from_errno (error, "Cannot stat memfd");
+
+	if (!S_ISREG (statbuf.st_mode) || (guint64) statbuf.st_size < size) {
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+			     "%s is too short", what);
+		return FALSE;
+	}
+
+	return TRUE;
+}
+
+typedef struct {
+	gpointer data;
+	gsize    size;
+} Mapping;
+
+static void
+mapping_free (gpointer user_data)
+{
+	Mapping *mapping = user_data;
+
+	munmap (mapping->data, mapping->size);
+	g_free (mapping);
+}
+
+/**
  * _ev_sandbox_memfd_from_surface:
  *
  * Helper side: copies @surface into a sealed memfd.
@@ -202,8 +304,6 @@ _ev_sandbox_memfd_from_surface (cairo_surface_t *surface,
 				GError         **error)
 {
 	cairo_surface_t *image;
-	const guchar *data;
-	gsize size, written = 0;
 	gint fd;
 
 	g_return_val_if_fail (surface != NULL, -1);
@@ -238,59 +338,21 @@ _ev_sandbox_memfd_from_surface (cairo_surface_t *surface,
 	*width = cairo_image_surface_get_width (image);
 	*height = cairo_image_surface_get_height (image);
 	*stride = cairo_image_surface_get_stride (image);
-	data = cairo_image_surface_get_data (image);
-	size = (gsize) *stride * *height;
 
-	fd = memfd_create ("evince-page", MFD_CLOEXEC | MFD_ALLOW_SEALING);
-	if (fd == -1) {
-		set_error_from_errno (error, "memfd_create");
-		cairo_surface_destroy (image);
-		return -1;
+	fd = _ev_sandbox_memfd_new ("evince-page", error);
+	if (fd != -1 &&
+	    (!_ev_sandbox_memfd_write (fd, cairo_image_surface_get_data (image),
+				       (gsize) *stride * *height, error) ||
+	     !_ev_sandbox_memfd_seal (fd, error))) {
+		close (fd);
+		fd = -1;
 	}
-
-	while (written < size) {
-		ssize_t n = write (fd, data + written, size - written);
-
-		if (n < 0 && errno == EINTR)
-			continue;
-		if (n <= 0) {
-			set_error_from_errno (error, "Cannot write surface");
-			goto fail;
-		}
-		written += n;
-	}
-
 	cairo_surface_destroy (image);
-	image = NULL;
-
-	if (fcntl (fd, F_ADD_SEALS, EV_SANDBOX_REQUIRED_SEALS | F_SEAL_SEAL) == -1) {
-		set_error_from_errno (error, "Cannot seal surface");
-		goto fail;
-	}
 
 	return fd;
- fail:
-	if (image != NULL)
-		cairo_surface_destroy (image);
-	close (fd);
-	return -1;
 }
-
-typedef struct {
-	gpointer data;
-	gsize    size;
-} MappedSurface;
 
 static const cairo_user_data_key_t mapped_surface_key;
-
-static void
-mapped_surface_free (gpointer user_data)
-{
-	MappedSurface *mapped = user_data;
-
-	munmap (mapped->data, mapped->size);
-	g_free (mapped);
-}
 
 /**
  * _ev_sandbox_surface_from_memfd:
@@ -310,11 +372,9 @@ _ev_sandbox_surface_from_memfd (gint     fd,
 				GError **error)
 {
 	cairo_surface_t *surface;
-	MappedSurface *mapped;
-	struct stat statbuf;
+	Mapping *mapped;
 	guint64 size;
 	gpointer data;
-	int seals;
 
 	if (width <= 0 || width > EV_SANDBOX_MAX_SURFACE_SIZE ||
 	    height <= 0 || height > EV_SANDBOX_MAX_SURFACE_SIZE ||
@@ -325,31 +385,9 @@ _ev_sandbox_surface_from_memfd (gint     fd,
 		return NULL;
 	}
 
-	seals = fcntl (fd, F_GET_SEALS);
-	if (seals == -1 ||
-	    (seals & EV_SANDBOX_REQUIRED_SEALS) != EV_SANDBOX_REQUIRED_SEALS) {
-		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
-				     "Surface is not a sealed memfd");
-		return NULL;
-	}
-
 	size = (guint64) stride * height;
-	if (size > G_MAXSIZE) {
-		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
-				     "Surface too large");
+	if (!check_memfd (fd, size, "Surface", error))
 		return NULL;
-	}
-
-	if (fstat (fd, &statbuf) == -1) {
-		set_error_from_errno (error, "Cannot stat surface");
-		return NULL;
-	}
-
-	if (!S_ISREG (statbuf.st_mode) || (guint64) statbuf.st_size < size) {
-		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
-				     "Surface data is too short");
-		return NULL;
-	}
 
 	data = mmap (NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
 	if (data == MAP_FAILED) {
@@ -367,11 +405,11 @@ _ev_sandbox_surface_from_memfd (gint     fd,
 		return NULL;
 	}
 
-	mapped = g_new (MappedSurface, 1);
+	mapped = g_new (Mapping, 1);
 	mapped->data = data;
 	mapped->size = size;
 	cairo_surface_set_user_data (surface, &mapped_surface_key,
-				     mapped, mapped_surface_free);
+				     mapped, mapping_free);
 
 	return surface;
 }

@@ -225,6 +225,14 @@ EvSandboxCaps    _ev_sandbox_caps_for_type      (GType            type);
 GVariant        *_ev_sandbox_caps_to_variant    (EvSandboxCaps    caps);
 EvSandboxCaps    _ev_sandbox_caps_from_variant  (GVariant        *names);
 
+gint             _ev_sandbox_memfd_new          (const gchar     *name,
+						 GError         **error);
+gboolean         _ev_sandbox_memfd_write        (gint             fd,
+						 gconstpointer    data,
+						 gsize            size,
+						 GError         **error);
+gboolean         _ev_sandbox_memfd_seal         (gint             fd,
+						 GError         **error);
 gint             _ev_sandbox_memfd_from_surface (cairo_surface_t *surface,
 						 gint            *width,
 						 gint            *height,
