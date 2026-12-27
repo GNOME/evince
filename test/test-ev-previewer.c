@@ -19,7 +19,9 @@
 #include <config.h>
 
 #include <adwaita.h>
+#include <fcntl.h>
 #include <glib/gstdio.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "ev-previewer-window.h"
@@ -147,6 +149,75 @@ test_print_failed (void)
 	destroy_window (window);
 }
 
+static gboolean
+same_file (int                fd,
+	   const struct stat *file)
+{
+	struct stat statbuf;
+
+	return fstat (fd, &statbuf) == 0 &&
+	       statbuf.st_dev == file->st_dev && statbuf.st_ino == file->st_ino;
+}
+
+/*
+ * As evince-previewer --fd, which gives the descriptor to the load job
+ * too: the window keeps a copy of its own to print from
+ */
+static void
+test_load_fd (void)
+{
+	EvPreviewerWindow *window;
+	EvDocumentModel   *model;
+	EvDocument        *document;
+	EvJob             *job;
+	GError            *error = NULL;
+	g_autofree gchar  *source = NULL;
+	struct stat        devnull;
+	int                fd, marker;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+	if (!EV_TEST_HAVE_PDF) {
+		g_test_skip ("PDF backend not built");
+		return;
+	}
+
+	window = ev_previewer_window_new ();
+	gtk_window_present (GTK_WINDOW (window));
+
+	source = g_test_build_filename (G_TEST_DIST, "data", "shapes.pdf", NULL);
+	fd = open (source, O_RDONLY | O_CLOEXEC);
+	g_assert_cmpint (fd, !=, -1);
+	g_assert_true (ev_previewer_window_set_source_fd (window, fd, &error));
+	g_assert_no_error (error);
+
+	job = ev_job_load_fd_new_take (fcntl (fd, F_DUPFD_CLOEXEC, 3), "application/pdf",
+				       EV_DOCUMENT_LOAD_FLAG_NO_CACHE);
+	ev_previewer_window_set_job (window, job);
+	g_object_unref (job);
+
+	model = ev_previewer_window_get_document_model (window);
+	ev_test_wait_until (ev_document_model_get_document (model) != NULL);
+	document = ev_document_model_get_document (model);
+	g_assert_nonnull (document);
+	g_test_message ("Loaded as %s", G_OBJECT_TYPE_NAME (document));
+	g_assert_cmpint (ev_document_get_n_pages (document), ==, 2);
+
+	/* The caller's descriptor is now another file, which the window
+	 * must leave alone */
+	marker = open ("/dev/null", O_RDONLY | O_CLOEXEC);
+	g_assert_cmpint (marker, !=, -1);
+	g_assert_cmpint (dup2 (marker, fd), ==, fd);
+	close (marker);
+	g_assert_cmpint (fstat (fd, &devnull), ==, 0);
+
+	destroy_window (window);
+	g_assert_true (same_file (fd, &devnull));
+	close (fd);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -162,6 +233,7 @@ main (int argc, char *argv[])
 
 	g_test_add_func ("/previewer/print/no-printer", test_print_no_printer);
 	g_test_add_func ("/previewer/print/failed", test_print_failed);
+	g_test_add_func ("/previewer/load/fd", test_load_fd);
 
 	result = g_test_run ();
 

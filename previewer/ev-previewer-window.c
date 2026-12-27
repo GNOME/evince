@@ -600,7 +600,7 @@ ev_previewer_window_get_document_model (EvPreviewerWindow *window)
  *
  * Sets the source document FD.
  *
- * Note that this function takes ownership of @fd.
+ * The window prints from a copy of @fd; the caller keeps @fd.
  *
  * Returns: %TRUE on success
  */
@@ -626,7 +626,7 @@ ev_previewer_window_set_source_fd (EvPreviewerWindow *window,
         if (window->source_fd != -1)
                 close (window->source_fd);
 
-        window->source_fd = fd;
+        window->source_fd = nfd;
 
         return TRUE;
 }

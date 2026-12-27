@@ -286,6 +286,7 @@ if enable_previewer and enable_gtk_unix_print
     sources: previewer_window_sources + files('test-ev-previewer.c'),
     include_directories: [top_inc, include_directories('../previewer')],
     dependencies: [libevtest_dep, previewer_deps],
+    c_args: test_backend_cflags,
   )
 
   test(
