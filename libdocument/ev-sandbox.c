@@ -338,6 +338,45 @@ path_is_under_or_contains (const gchar *path,
 }
 
 /*
+ * The real path of @path; for a path that does not exist (yet), that of
+ * its closest existing parent, followed by the rest of @path
+ */
+static gchar *
+resolve_path (const gchar *path)
+{
+	g_autofree gchar *parent = NULL;
+	g_autofree gchar *real_parent = NULL;
+	g_autofree gchar *name = NULL;
+	gchar *real = realpath (path, NULL);
+
+	if (real != NULL || !g_path_is_absolute (path))
+		return real;
+
+	parent = g_path_get_dirname (path);
+	if (g_str_equal (parent, path))
+		return NULL;
+
+	real_parent = resolve_path (parent);
+	if (real_parent == NULL)
+		return NULL;
+
+	name = g_path_get_basename (path);
+
+	return g_build_filename (real_parent, name, NULL);
+}
+
+/* As path_is_under_or_contains(), with @dir as given and as resolved */
+static gboolean
+path_is_under_or_contains_user_dir (const gchar *path,
+				    const gchar *dir)
+{
+	g_autofree gchar *real_dir = dir != NULL ? resolve_path (dir) : NULL;
+
+	return path_is_under_or_contains (path, dir) ||
+		path_is_under_or_contains (path, real_dir);
+}
+
+/*
  * Whether the real path @real is, or contains, the home, data, config,
  * cache or runtime directories of the user, or is under or contains a
  * system directory with sockets or kernel interfaces.  The temporary
@@ -352,13 +391,15 @@ is_private_path (const gchar *real,
 		"/run", "/var/run", "/proc", "/sys", "/dev", NULL
 	};
 	static const gchar *tmp_dirs[] = { "/tmp", "/var/tmp", NULL };
+	g_autofree gchar *home = resolve_path (g_get_home_dir ());
 	guint i;
 
 	if (path_is_under (g_get_home_dir (), real) ||
-	    path_is_under_or_contains (real, g_get_user_data_dir ()) ||
-	    path_is_under_or_contains (real, g_get_user_config_dir ()) ||
-	    path_is_under_or_contains (real, g_get_user_cache_dir ()) ||
-	    path_is_under_or_contains (real, g_get_user_runtime_dir ()))
+	    (home != NULL && path_is_under (home, real)) ||
+	    path_is_under_or_contains_user_dir (real, g_get_user_data_dir ()) ||
+	    path_is_under_or_contains_user_dir (real, g_get_user_config_dir ()) ||
+	    path_is_under_or_contains_user_dir (real, g_get_user_cache_dir ()) ||
+	    path_is_under_or_contains_user_dir (real, g_get_user_runtime_dir ()))
 		return TRUE;
 
 	for (i = 0; system_dirs[i] != NULL; i++) {
@@ -379,7 +420,7 @@ is_private_path (const gchar *real,
 static gboolean
 is_hidden_in_home (const gchar *real)
 {
-	g_autofree gchar *home = realpath (g_get_home_dir (), NULL);
+	g_autofree gchar *home = resolve_path (g_get_home_dir ());
 	gsize len;
 
 	if (home == NULL || !path_is_under (real, home))

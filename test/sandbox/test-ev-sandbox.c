@@ -4234,6 +4234,66 @@ test_document_dir_home (gconstpointer data)
 	g_test_trap_assert_passed ();
 }
 
+/*
+ * The private directories are refused by their real paths too: $HOME
+ * may go through a symbolic link (/home to /var/home on Fedora
+ * Silverblue), and the documents' directories are real paths.
+ */
+static void
+test_document_dir_home_link (void)
+{
+	static const gchar *vars[] = { "HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME" };
+	g_autofree gchar *tmp = NULL;
+	g_autofree gchar *home = NULL;
+	g_autofree gchar *link = NULL;
+	g_autofree gchar *data = NULL;
+	g_autofree gchar *cache = NULL;
+	gchar *old_values[G_N_ELEMENTS (vars)];
+	guint i;
+
+	if (g_test_subprocess ()) {
+		g_autofree gchar *data_sub = g_build_filename (g_get_user_data_dir (), "sub", NULL);
+		g_autofree gchar *cache_parent = g_path_get_dirname (g_get_user_cache_dir ());
+		const gchar *refused[] = { g_get_home_dir (), data_sub, cache_parent };
+
+		/* The cache directory does not exist */
+		g_assert_cmpint (g_mkdir_with_parents (data_sub, 0700), ==, 0);
+		g_assert_cmpint (g_mkdir (cache_parent, 0700), ==, 0);
+
+		for (i = 0; i < G_N_ELEMENTS (refused); i++) {
+			g_autofree gchar *file = g_build_filename (refused[i], "x.pdf", NULL);
+			g_autofree gchar *dir = _ev_sandbox_get_document_dir (file);
+
+			g_assert_cmpstr (dir, ==, NULL);
+		}
+		return;
+	}
+
+	tmp = make_temp_dir ("ev-sandbox-home-XXXXXX");
+	home = g_build_filename (tmp, "home", NULL);
+	link = g_build_filename (tmp, "link", NULL);
+	g_assert_cmpint (g_mkdir (home, 0700), ==, 0);
+	g_assert_cmpint (symlink (home, link), ==, 0);
+	data = g_build_filename (link, "data", NULL);
+	cache = g_build_filename (link, "stuff", "cache", NULL);
+
+	for (i = 0; i < G_N_ELEMENTS (vars); i++)
+		old_values[i] = g_strdup (g_getenv (vars[i]));
+	g_setenv ("HOME", link, TRUE);
+	g_setenv ("XDG_DATA_HOME", data, TRUE);
+	g_setenv ("XDG_CACHE_HOME", cache, TRUE);
+	g_test_trap_subprocess (NULL, 0, G_TEST_SUBPROCESS_INHERIT_STDERR);
+	for (i = 0; i < G_N_ELEMENTS (vars); i++) {
+		if (old_values[i] != NULL)
+			g_setenv (vars[i], old_values[i], TRUE);
+		else
+			g_unsetenv (vars[i]);
+		g_free (old_values[i]);
+	}
+	remove_dir (tmp);
+	g_test_trap_assert_passed ();
+}
+
 /* The directory is read-only in the sandbox, and only it is exposed */
 static void
 test_document_dir_read_only (gconstpointer data)
@@ -4456,6 +4516,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/sandbox/helper/check-timeout", test_check_timeout);
 	g_test_add_func ("/sandbox/helper/temp-dir", test_helper_temp_dir);
 	g_test_add_func ("/sandbox/helper/stderr", test_helper_stderr);
+	g_test_add_func ("/sandbox/document-dir/home-link", test_document_dir_home_link);
 	for (i = 0; i < G_N_ELEMENTS (policy_values); i++) {
 		g_autofree gchar *path = g_strdup_printf ("/sandbox/policy/select/%s",
 							  policy_values[i].name);
