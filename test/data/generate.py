@@ -1162,6 +1162,38 @@ def make_synctex_refs():
         f.write('Postamble:\nCount:3\nPost scriptum:\n')
 
 
+def make_attachments_pdf():
+    w = PDFWriter()
+    catalog = w.reserve()
+    pages = w.reserve()
+    page = w.reserve()
+    content = w.stream('', '')
+    # (name as a PDF string, description, dates, data)
+    files = [
+        ('(hello.txt)', '(A text file)',
+         "/ModDate (D:20260102030405+01'00') /CreationDate (D:20250101000000Z)",
+         b'Hello, Evince!\n'),
+        ('(bytes.bin)', None, '', bytes(range(256))),
+        ('(empty.txt)', '(Nothing in it)', '', b''),
+    ]
+    names = []
+    for i, (name, desc, dates, data) in enumerate(files):
+        embedded = w.stream('/Type /EmbeddedFile /Params << /Size %d %s >>'
+                            % (len(data), dates), data)
+        filespec = w.add('<< /Type /Filespec /F %s /UF %s %s'
+                         '/EF << /F %d 0 R >> >>'
+                         % (name, name,
+                            '/Desc %s ' % desc if desc else '', embedded))
+        names.append('(%02d) %d 0 R' % (i, filespec))
+    w.set(page, '<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %d %d] '
+                '/Contents %d 0 R >>' % (pages, WIDTH, HEIGHT, content))
+    w.set(pages, '<< /Type /Pages /Kids [%d 0 R] /Count 1 >>' % page)
+    w.set(catalog, '<< /Type /Catalog /Pages %d 0 R '
+                   '/Names << /EmbeddedFiles << /Names [%s] >> >> >>'
+                   % (pages, ' '.join(names)))
+    w.write(out('test-attachments.pdf'), catalog)
+
+
 def make_a11y_pdf():
     w = PDFWriter()
     catalog = w.reserve()
@@ -1245,6 +1277,7 @@ def main():
     make_synctex_refs()
     make_a11y_pdf()
     make_many_pages_pdf()
+    make_attachments_pdf()
     make_ps()
     make_descend_no_pages_ps()
     make_tiff()

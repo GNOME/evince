@@ -14,7 +14,8 @@ foreach mode: [['hang-handshake', 'FAKE_HANG_HANDSHAKE'],
                ['bad-replies', 'FAKE_BAD_REPLIES'],
                ['odd-replies', 'FAKE_ODD_REPLIES'],
                ['large-page', 'FAKE_LARGE_PAGE'],
-               ['no-backend', 'FAKE_NO_BACKEND']]
+               ['no-backend', 'FAKE_NO_BACKEND'],
+               ['bad-attachments', 'FAKE_BAD_ATTACHMENTS']]
   test_sandbox_fake_helpers += executable(
     'test-ev-sandbox-fake-helper-' + mode[0],
     'test-ev-sandbox-fake-helper.c',

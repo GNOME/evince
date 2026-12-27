@@ -47,6 +47,7 @@
 #include "ev-sandbox.h"
 #include "ev-sandbox-document.h"
 #include "ev-sandbox-marshal.h"
+#include "ev-sandbox-protocol.h"
 #include "ev-sandbox-seccomp.h"
 #include "ev-test-utils.h"
 
@@ -1784,6 +1785,169 @@ test_marshal_synctex (void)
 		g_assert_null (mapping);
 		g_clear_error (&error);
 	}
+}
+
+/* Saved as callers do: EvAttachment gives its data no other way */
+static gchar *
+get_attachment_data (EvAttachment *attachment,
+		     gsize        *length)
+{
+	g_autoptr(GFileIOStream) stream = NULL;
+	g_autoptr(GFile) file = NULL;
+	g_autoptr(GError) error = NULL;
+	gchar *contents = NULL;
+
+	file = g_file_new_tmp ("ev-sandbox-attachment-XXXXXX", &stream, &error);
+	g_assert_no_error (error);
+	g_assert_true (ev_attachment_save (attachment, file, &error));
+	g_assert_no_error (error);
+	g_assert_true (g_file_load_contents (file, NULL, &contents, length, NULL, &error));
+	g_assert_no_error (error);
+	g_file_delete (file, NULL, NULL);
+
+	return contents;
+}
+
+static void
+assert_datetimes_equal (GDateTime *expected,
+			GDateTime *actual)
+{
+	if (expected == NULL)
+		g_assert_null (actual);
+	else
+		g_assert_true (actual != NULL && g_date_time_equal (expected, actual));
+}
+
+/* The attachments of test-attachments.pdf */
+static const gchar *attachment_names[] = {
+	"hello.txt",
+	"bytes.bin",
+	"empty.txt",
+};
+
+static void
+test_attachments (gconstpointer data)
+{
+	EvSandboxMethod method = GPOINTER_TO_INT (data);
+	EvDocument *reference, *document;
+	GList *expected, *actual, *e, *a;
+	guint i;
+
+	if (!require_method (method) || !require_backend ("test-attachments.pdf"))
+		return;
+
+	reference = load_reference ("test-attachments.pdf");
+	document = load_sandboxed_or_fail (method, "test-attachments.pdf");
+	g_assert_true (EV_IS_DOCUMENT_ATTACHMENTS (document));
+	g_assert_true (ev_document_attachments_has_attachments (EV_DOCUMENT_ATTACHMENTS (document)));
+
+	expected = ev_document_attachments_get_attachments (EV_DOCUMENT_ATTACHMENTS (reference));
+	actual = ev_document_attachments_get_attachments (EV_DOCUMENT_ATTACHMENTS (document));
+	g_assert_cmpuint (g_list_length (expected), ==, G_N_ELEMENTS (attachment_names));
+	g_assert_cmpuint (g_list_length (actual), ==, G_N_ELEMENTS (attachment_names));
+	g_assert_nonnull (ev_attachment_get_modification_datetime (expected->data));
+	g_assert_nonnull (ev_attachment_get_creation_datetime (expected->data));
+
+	for (e = expected, a = actual, i = 0; e != NULL; e = e->next, a = a->next, i++) {
+		g_autofree gchar *expected_data = NULL;
+		g_autofree gchar *actual_data = NULL;
+		gsize expected_length, actual_length;
+
+		g_test_message ("%s", attachment_names[i]);
+		g_assert_cmpstr (ev_attachment_get_name (e->data), ==, attachment_names[i]);
+		g_assert_cmpstr (ev_attachment_get_name (a->data), ==, attachment_names[i]);
+		g_assert_cmpstr (ev_attachment_get_description (a->data), ==,
+				 ev_attachment_get_description (e->data));
+		assert_datetimes_equal (ev_attachment_get_modification_datetime (e->data),
+					ev_attachment_get_modification_datetime (a->data));
+		assert_datetimes_equal (ev_attachment_get_creation_datetime (e->data),
+					ev_attachment_get_creation_datetime (a->data));
+
+		expected_data = get_attachment_data (e->data, &expected_length);
+		actual_data = get_attachment_data (a->data, &actual_length);
+		g_assert_cmpmem (actual_data, actual_length, expected_data, expected_length);
+		/* Guessed from the name and the data */
+		g_assert_cmpstr (ev_attachment_get_mime_type (a->data), ==,
+				 ev_attachment_get_mime_type (e->data));
+	}
+
+	g_list_free_full (expected, g_object_unref);
+	g_list_free_full (actual, g_object_unref);
+	g_object_unref (reference);
+	g_object_unref (document);
+
+	document = load_sandboxed_or_fail (method, "shapes.pdf");
+	g_assert_true (EV_IS_DOCUMENT_ATTACHMENTS (document));
+	g_assert_false (ev_document_attachments_has_attachments (EV_DOCUMENT_ATTACHMENTS (document)));
+	g_assert_null (ev_document_attachments_get_attachments (EV_DOCUMENT_ATTACHMENTS (document)));
+	g_object_unref (document);
+}
+
+static gint
+new_sealed_memfd (const gchar *data,
+		  gsize        size)
+{
+	g_autoptr(GError) error = NULL;
+	gint fd = _ev_sandbox_memfd_new ("test", &error);
+
+	g_assert_no_error (error);
+	g_assert_true (_ev_sandbox_memfd_write (fd, data, size, &error));
+	g_assert_true (_ev_sandbox_memfd_seal (fd, &error));
+	g_assert_no_error (error);
+
+	return fd;
+}
+
+/* Strings are UTF-8 on D-Bus; GVariant gives "" for one that is not */
+static void
+test_marshal_attachments (void)
+{
+	g_autoptr(GDateTime) mtime = g_date_time_new_from_iso8601 ("2026-01-02T03:04:05+01:00", NULL);
+	g_autoptr(EvAttachment) attachment = NULL;
+	g_autoptr(GVariant) value = NULL;
+	g_autoptr(GVariant) list = NULL;
+	g_autoptr(GBytes) bytes = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *contents = NULL;
+	GList *attachments = NULL;
+	const gchar *serialized;
+	gchar *name;
+	gsize size, length;
+	gint fd;
+
+	attachment = ev_attachment_new ("abc", "A file", mtime, NULL, 3, g_strdup ("xyz"));
+	value = g_variant_ref_sink (_ev_sandbox_attachment_serialize (attachment, 3));
+	list = g_variant_ref_sink (g_variant_new_array (NULL, &value, 1));
+	fd = new_sealed_memfd ("xyz", 3);
+
+	g_assert_true (_ev_sandbox_attachments_parse (list, fd, &attachments, &error));
+	g_assert_no_error (error);
+	g_assert_cmpuint (g_list_length (attachments), ==, 1);
+	g_assert_cmpstr (ev_attachment_get_name (attachments->data), ==, "abc");
+	g_assert_cmpstr (ev_attachment_get_description (attachments->data), ==, "A file");
+	assert_datetimes_equal (mtime, ev_attachment_get_modification_datetime (attachments->data));
+	g_assert_null (ev_attachment_get_creation_datetime (attachments->data));
+	contents = get_attachment_data (attachments->data, &length);
+	g_assert_cmpmem (contents, length, "xyz", 3);
+	g_list_free_full (attachments, g_object_unref);
+
+	/* The same, with a name that is not UTF-8 */
+	serialized = g_variant_get_data (list);
+	size = g_variant_get_size (list);
+	name = memmem (serialized, size, "abc", 3);
+	g_assert_nonnull (name);
+	bytes = g_bytes_new (serialized, size);
+	name = (gchar *) g_bytes_get_data (bytes, NULL) + (name - serialized);
+	name[2] = '\xff';
+	g_clear_pointer (&list, g_variant_unref);
+	list = g_variant_ref_sink (g_variant_new_from_bytes (G_VARIANT_TYPE ("a" EV_SANDBOX_ATTACHMENT_TYPE),
+							     bytes, FALSE));
+
+	g_assert_true (_ev_sandbox_attachments_parse (list, fd, &attachments, &error));
+	g_assert_no_error (error);
+	g_assert_cmpstr (ev_attachment_get_name (attachments->data), ==, "");
+	g_list_free_full (attachments, g_object_unref);
+	close (fd);
 }
 
 static void
@@ -3530,6 +3694,70 @@ test_dvi_fonts (gconstpointer data)
 	g_object_unref (document);
 }
 
+/* A helper whose attachments the viewer must refuse, until a valid reply */
+static void
+test_bad_attachments (void)
+{
+	static const gchar *refused[] = {
+		"*Invalid number of attachments*",
+		"*Invalid size of attachments*",
+		"*Invalid size of attachments*",
+		"*Data is too short",
+		"*Data is too long",
+		"*Data is not a sealed memfd",
+		"*Invalid attachment name*",
+		"*Invalid optional value*",
+		"*No file descriptor in the reply",
+	};
+	static const gchar *names[] = {
+		"x", "dir",
+	};
+	g_autofree gchar *uri = get_data_uri ("4-page.pdf");
+	g_autoptr(GError) error = NULL;
+	gchar *real = use_fake_helper ("bad-attachments");
+	EvDocumentAttachments *document_attachments;
+	EvAttachment *last;
+	EvDocument *document;
+	GList *attachments, *l;
+	guint i;
+
+	document = _ev_sandbox_document_new (EV_SANDBOX_METHOD_NONE, EV_SANDBOX_FLAGS_NONE,
+					     NULL, &error);
+	g_assert_no_error (error);
+	document = _ev_sandbox_document_load_typed (document, uri, NULL, -1, NULL,
+						    EV_DOCUMENT_LOAD_FLAG_NONE, NULL, &error);
+	g_assert_no_error (error);
+	g_assert_true (EV_IS_DOCUMENT_ATTACHMENTS (document));
+	document_attachments = EV_DOCUMENT_ATTACHMENTS (document);
+	g_assert_true (ev_document_attachments_has_attachments (document_attachments));
+
+	for (i = 0; i < G_N_ELEMENTS (refused); i++) {
+		expect_refused (refused[i]);
+		g_assert_null (ev_document_attachments_get_attachments (document_attachments));
+		g_test_assert_expected_messages ();
+	}
+
+	attachments = ev_document_attachments_get_attachments (document_attachments);
+	g_assert_cmpuint (g_list_length (attachments), ==, G_N_ELEMENTS (names));
+	for (l = attachments, i = 0; l != NULL; l = l->next, i++) {
+		g_autofree gchar *contents = NULL;
+		gsize length;
+
+		g_assert_cmpstr (ev_attachment_get_name (l->data), ==, names[i]);
+		contents = get_attachment_data (l->data, &length);
+		g_assert_cmpuint (length, ==, i + 1 < G_N_ELEMENTS (names) ? 1 : 2);
+		g_assert_cmpint (contents[0], ==, 'a' + i);
+	}
+	last = g_list_last (attachments)->data;
+	g_assert_cmpstr (ev_attachment_get_description (last), ==, "d");
+	g_assert_null (ev_attachment_get_modification_datetime (last));
+	g_assert_nonnull (ev_attachment_get_creation_datetime (last));
+	g_list_free_full (attachments, g_object_unref);
+
+	g_object_unref (document);
+	restore_helper (real);
+}
+
 /* Pages larger than a surface may be, as in-process */
 static void
 test_large_page (void)
@@ -4461,6 +4689,7 @@ add_tests (const gchar    *prefix,
 		{ "locale-collate", test_helper_collate },
 		{ "synctex", test_synctex },
 		{ "synctex-not-in-viewer", test_synctex_not_in_viewer },
+		{ "attachments", test_attachments },
 		{ "document-dir-djvu", test_document_dir_djvu },
 		{ "document-dir-dvi", test_document_dir_dvi },
 		{ "document-dir-home", test_document_dir_home },
@@ -4505,11 +4734,13 @@ main (int argc, char *argv[])
 	g_test_add_func ("/sandbox/marshal/text-attrs", test_marshal_text_attrs);
 	g_test_add_func ("/sandbox/marshal/region", test_marshal_region);
 	g_test_add_func ("/sandbox/marshal/synctex", test_marshal_synctex);
+	g_test_add_func ("/sandbox/marshal/attachments", test_marshal_attachments);
 	g_test_add_func ("/sandbox/helper/hung-handshake", test_hung_handshake);
 	g_test_add_func ("/sandbox/helper/hung-load", test_hung_load);
 	g_test_add_func ("/sandbox/helper/remote-errors", test_remote_errors);
 	g_test_add_func ("/sandbox/helper/bad-replies", test_bad_replies);
 	g_test_add_func ("/sandbox/helper/odd-replies", test_odd_replies);
+	g_test_add_func ("/sandbox/helper/bad-attachments", test_bad_attachments);
 	g_test_add_func ("/sandbox/helper/large-page", test_large_page);
 	g_test_add_func ("/sandbox/helper/encrypted-no-backend", test_encrypted_no_backend);
 	g_test_add_func ("/sandbox/helper/check", test_check);

@@ -39,6 +39,10 @@
  *                        points
  *   FAKE_NO_BACKEND      answers Load() with an encrypted document error
  *                        and GetBackend() with a failure
+ *   FAKE_BAD_ATTACHMENTS loads any document as a 1-page PDF with
+ *                        attachments, then answers each GetAttachments()
+ *                        with another reply that the viewer must refuse,
+ *                        and finally with a valid one
  */
 
 #include "config.h"
@@ -68,6 +72,7 @@
 #define FAKE_HANG_CHECK     7
 #define FAKE_LARGE_PAGE     8
 #define FAKE_NO_BACKEND     9
+#define FAKE_BAD_ATTACHMENTS 10
 
 #if FAKE_HELPER_MODE == FAKE_BAD_ERRORS
 static guint n_calls;
@@ -329,6 +334,118 @@ large_page_reply (const gchar           *method_name,
 }
 #endif
 
+#if FAKE_HELPER_MODE == FAKE_BAD_ATTACHMENTS
+static guint n_attachment_calls;
+
+static void
+add_attachment (GVariantBuilder *builder,
+		const gchar     *name,
+		guint64          size)
+{
+	g_variant_builder_add (builder, "(s@as@as@ast)", name,
+			       g_variant_new_strv (NULL, 0), g_variant_new_strv (NULL, 0),
+			       g_variant_new_strv (NULL, 0), size);
+}
+
+/* Replies "(a(sasasast)h)" with @data in a memfd, sealed if @sealed */
+static void
+return_attachments (GDBusMethodInvocation *invocation,
+		    GVariantBuilder       *builder,
+		    const gchar           *data,
+		    gboolean               sealed)
+{
+	g_autoptr(GUnixFDList) fd_list = NULL;
+	gint fd = _ev_sandbox_memfd_new ("fake", NULL);
+
+	g_assert_true (_ev_sandbox_memfd_write (fd, data, strlen (data), NULL));
+	if (sealed)
+		g_assert_true (_ev_sandbox_memfd_seal (fd, NULL));
+	fd_list = g_unix_fd_list_new_from_array (&fd, 1);
+	g_dbus_method_invocation_return_value_with_unix_fd_list (invocation,
+								 g_variant_new ("(a(sasasast)h)", builder, 0),
+								 fd_list);
+}
+
+static void
+bad_attachments_reply (const gchar           *method_name,
+		       GDBusMethodInvocation *invocation)
+{
+	g_autofree gchar *long_name = NULL;
+	GVariantBuilder builder;
+	guint i;
+
+	if (g_str_equal (method_name, "Load")) {
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new_parsed ("({'n-pages': <1>, "
+									     "'page-sizes': <[(100.0, 100.0)]>, "
+									     "'backend': <'PdfDocument'>, "
+									     "'module': <'pdfdocument'>, "
+									     "'capabilities': <['EvDocumentAttachments']>, "
+									     "'has-attachments': <true>},)"));
+		return;
+	}
+
+	if (!g_str_equal (method_name, "GetAttachments")) {
+		g_dbus_method_invocation_return_error_literal (invocation, G_IO_ERROR,
+							       G_IO_ERROR_FAILED, "fake");
+		return;
+	}
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a(sasasast)"));
+	switch (n_attachment_calls++) {
+	case 0:
+		for (i = 0; i <= EV_SANDBOX_MAX_ATTACHMENTS; i++)
+			add_attachment (&builder, "a", 0);
+		return_attachments (invocation, &builder, "", TRUE);
+		break;
+	case 1:
+		add_attachment (&builder, "a", EV_SANDBOX_MAX_ATTACHMENTS_SIZE + 1);
+		return_attachments (invocation, &builder, "", TRUE);
+		break;
+	case 2:
+		/* Each within the limit, not together; would overflow */
+		add_attachment (&builder, "a", EV_SANDBOX_MAX_ATTACHMENTS_SIZE);
+		add_attachment (&builder, "b", G_MAXUINT64);
+		return_attachments (invocation, &builder, "", TRUE);
+		break;
+	case 3:
+		add_attachment (&builder, "a", 10);
+		return_attachments (invocation, &builder, "12345", TRUE);
+		break;
+	case 4:
+		add_attachment (&builder, "a", 5);
+		return_attachments (invocation, &builder, "1234567890", TRUE);
+		break;
+	case 5:
+		add_attachment (&builder, "a", 5);
+		return_attachments (invocation, &builder, "12345", FALSE);
+		break;
+	case 6:
+		long_name = g_strnfill (EV_SANDBOX_MAX_STRING_LENGTH + 1, 'x');
+		add_attachment (&builder, long_name, 0);
+		return_attachments (invocation, &builder, "", TRUE);
+		break;
+	case 7:
+		g_variant_builder_add_parsed (&builder, "('a', ['1', '2'], @as [], @as [], uint64 0)");
+		return_attachments (invocation, &builder, "", TRUE);
+		break;
+	case 8:
+		/* No memfd */
+		add_attachment (&builder, "a", 0);
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new ("(a(sasasast)h)", &builder, 0));
+		break;
+	default:
+		/* Accepted, with dates that do not parse left out */
+		add_attachment (&builder, "x", 1);
+		g_variant_builder_add_parsed (&builder, "('dir', ['d'], ['yesterday'], "
+					      "['2026-01-02T03:04:05+01:00'], uint64 2)");
+		return_attachments (invocation, &builder, "abc", TRUE);
+		break;
+	}
+}
+#endif
+
 static void
 method_call (GDBusConnection       *connection,
 	     const gchar           *sender,
@@ -343,6 +460,8 @@ method_call (GDBusConnection       *connection,
 	bad_reply (method_name, parameters, invocation);
 #elif FAKE_HELPER_MODE == FAKE_LARGE_PAGE
 	large_page_reply (method_name, parameters, invocation);
+#elif FAKE_HELPER_MODE == FAKE_BAD_ATTACHMENTS
+	bad_attachments_reply (method_name, invocation);
 #elif FAKE_HELPER_MODE == FAKE_NO_BACKEND
 	if (g_str_equal (method_name, "Load"))
 		g_dbus_method_invocation_return_error_literal (invocation, EV_DOCUMENT_ERROR,
