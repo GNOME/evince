@@ -1475,6 +1475,31 @@ handle_get_fonts_summary (Helper                *helper,
 	g_dbus_method_invocation_return_value (invocation, g_variant_new_tuple (&maybe, 1));
 }
 
+/* Arguments "(i)": the page */
+static void
+handle_get_page_transition (Helper                *helper,
+			    GVariant              *parameters,
+			    GDBusMethodInvocation *invocation)
+{
+	EvDocumentTransition *document_transition;
+	g_autoptr(EvTransitionEffect) effect = NULL;
+	gint32 index;
+
+	g_variant_get (parameters, "(i)", &index);
+
+	if (!require_interface (helper, EV_TYPE_DOCUMENT_TRANSITION, invocation) ||
+	    !get_page_arg (helper, index, invocation))
+		return;
+
+	document_transition = EV_DOCUMENT_TRANSITION (helper->document);
+	effect = ev_document_transition_get_effect (document_transition, index);
+	g_dbus_method_invocation_return_value (invocation,
+					       g_variant_new ("(d@a{sv})",
+							      ev_document_transition_get_page_duration (document_transition,
+													index),
+							      _ev_sandbox_transition_effect_serialize (effect)));
+}
+
 static void
 method_call (GDBusConnection       *connection,
 	     const gchar           *sender,
@@ -1545,6 +1570,8 @@ method_call (GDBusConnection       *connection,
 		handle_get_fonts (helper, parameters, invocation);
 	else if (g_str_equal (method_name, "GetFontsSummary"))
 		handle_get_fonts_summary (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "GetPageTransition"))
+		handle_get_page_transition (helper, parameters, invocation);
 	else
 		g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
 						       G_DBUS_ERROR_UNKNOWN_METHOD,

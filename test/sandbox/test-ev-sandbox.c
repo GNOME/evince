@@ -603,6 +603,7 @@ static GType (* const proxied_interfaces[]) (void) = {
 	ev_document_images_get_type,
 	ev_document_layers_get_type,
 	ev_document_fonts_get_type,
+	ev_document_transition_get_type,
 };
 
 /* Not yet: the proxy must not claim them */
@@ -611,7 +612,6 @@ static GType (* const unproxied_interfaces[]) (void) = {
 	ev_document_forms_get_type,
 	ev_document_media_get_type,
 	ev_document_print_get_type,
-	ev_document_transition_get_type,
 	ev_file_exporter_get_type,
 };
 

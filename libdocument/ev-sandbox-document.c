@@ -49,6 +49,7 @@
 #include "ev-document-links.h"
 #include "ev-document-security.h"
 #include "ev-document-text.h"
+#include "ev-document-transition.h"
 #include "ev-render-context.h"
 #include "ev-selection.h"
 #include "ev-sandbox-document.h"
@@ -76,6 +77,13 @@ typedef struct {
 	gint n_chars;
 	gint n_bytes;
 } TextLength;
+
+/* What the helper sent for a page, once checked: the effect is NULL if
+ * it was refused */
+typedef struct {
+	gdouble   duration;
+	GVariant *effect;
+} PageTransition;
 
 /* Moved to the typed proxy by transfer_state(): keep both in sync */
 struct _EvSandboxDocument {
@@ -140,6 +148,9 @@ struct _EvSandboxDocument {
 	/* Every fonts summary returned, kept for the document's life as
 	 * callers do not own it */
 	GHashTable      *fonts_summaries;
+	/* PageTransitions by page: the presentation asks for the effect
+	 * of the page at every frame of its transition */
+	GHashTable      *transitions;
 };
 
 struct _EvSandboxDocumentClass {
@@ -172,6 +183,8 @@ clear_document_data (EvSandboxDocument *self)
 	g_mutex_lock (&self->cache_lock);
 	if (self->named_pages != NULL)
 		g_hash_table_remove_all (self->named_pages);
+	if (self->transitions != NULL)
+		g_hash_table_remove_all (self->transitions);
 	g_clear_pointer (&self->text_lengths, g_free);
 	g_mutex_unlock (&self->cache_lock);
 }
@@ -220,6 +233,7 @@ ev_sandbox_document_finalize (GObject *object)
 	g_free (self->module);
 	g_clear_pointer (&self->named_pages, g_hash_table_unref);
 	g_clear_pointer (&self->fonts_summaries, g_hash_table_unref);
+	g_clear_pointer (&self->transitions, g_hash_table_unref);
 	g_mutex_clear (&self->cache_lock);
 
 	G_OBJECT_CLASS (_ev_sandbox_document_parent_class)->finalize (object);
@@ -2203,6 +2217,110 @@ ev_sandbox_document_fonts_iface_init (gpointer g_iface,
 	iface->get_fonts_summary = ev_sandbox_document_fonts_get_fonts_summary;
 }
 
+static void
+page_transition_free (gpointer data)
+{
+	PageTransition *transition = data;
+
+	g_clear_pointer (&transition->effect, g_variant_unref);
+	g_free (transition);
+}
+
+/* From the helper, or the cache: FALSE if the helper failed */
+static gboolean
+get_page_transition (EvSandboxDocument  *self,
+		     gint                page,
+		     gdouble            *duration,
+		     GVariant          **effect)
+{
+	g_autoptr(GVariant) reply = NULL;
+	g_autoptr(GVariant) dict = NULL;
+	g_autoptr(EvTransitionEffect) checked = NULL;
+	g_autoptr(GError) error = NULL;
+	PageTransition *transition;
+	gdouble value;
+
+	if (page < 0 || page >= self->n_pages)
+		return FALSE;
+
+	g_mutex_lock (&self->cache_lock);
+	transition = g_hash_table_lookup (self->transitions, GINT_TO_POINTER (page));
+	if (transition != NULL) {
+		*duration = transition->duration;
+		*effect = transition->effect != NULL ? g_variant_ref (transition->effect) : NULL;
+	}
+	g_mutex_unlock (&self->cache_lock);
+	if (transition != NULL)
+		return TRUE;
+
+	reply = call_helper (self, "GetPageTransition", g_variant_new ("(i)", page),
+			     "(da{sv})", get_query_timeout (), &error);
+	if (reply == NULL) {
+		report_failure (self, "Sandboxed transition of page %d failed: %s", page, error->message);
+		return FALSE;
+	}
+
+	g_variant_get (reply, "(d@a{sv})", &value, &dict);
+	transition = g_new0 (PageTransition, 1);
+	transition->duration = _ev_sandbox_page_duration_parse (value, &error);
+	if (error != NULL) {
+		report_failure (self, "Sandboxed duration of page %d refused: %s", page, error->message);
+		g_clear_error (&error);
+	}
+
+	checked = _ev_sandbox_transition_effect_parse (dict, &error);
+	if (checked != NULL)
+		transition->effect = g_variant_ref (dict);
+	else
+		report_failure (self, "Sandboxed transition of page %d refused: %s", page, error->message);
+
+	*duration = transition->duration;
+	*effect = transition->effect != NULL ? g_variant_ref (transition->effect) : NULL;
+
+	g_mutex_lock (&self->cache_lock);
+	g_hash_table_replace (self->transitions, GINT_TO_POINTER (page), transition);
+	g_mutex_unlock (&self->cache_lock);
+
+	return TRUE;
+}
+
+static gdouble
+ev_sandbox_document_transition_get_page_duration (EvDocumentTransition *document_transition,
+						  gint                  page)
+{
+	g_autoptr(GVariant) effect = NULL;
+	gdouble duration;
+
+	if (!get_page_transition (EV_SANDBOX_DOCUMENT (document_transition), page, &duration, &effect))
+		return -1;
+
+	return duration;
+}
+
+static EvTransitionEffect *
+ev_sandbox_document_transition_get_effect (EvDocumentTransition *document_transition,
+					   gint                  page)
+{
+	g_autoptr(GVariant) effect = NULL;
+	gdouble duration;
+
+	if (!get_page_transition (EV_SANDBOX_DOCUMENT (document_transition), page, &duration, &effect) ||
+	    effect == NULL)
+		return NULL;
+
+	return _ev_sandbox_transition_effect_parse (effect, NULL);
+}
+
+static void
+ev_sandbox_document_transition_iface_init (gpointer g_iface,
+					   gpointer data)
+{
+	EvDocumentTransitionInterface *iface = g_iface;
+
+	iface->get_page_duration = ev_sandbox_document_transition_get_page_duration;
+	iface->get_effect = ev_sandbox_document_transition_get_effect;
+}
+
 static GList *
 ev_sandbox_document_find_find_text (EvDocumentFind *document_find,
 				    EvPage         *page,
@@ -2353,6 +2471,7 @@ static const struct {
 	{ EV_SANDBOX_CAP_IMAGES, ev_document_images_get_type, ev_sandbox_document_images_iface_init },
 	{ EV_SANDBOX_CAP_LAYERS, ev_document_layers_get_type, ev_sandbox_document_layers_iface_init },
 	{ EV_SANDBOX_CAP_FONTS, ev_document_fonts_get_type, ev_sandbox_document_fonts_iface_init },
+	{ EV_SANDBOX_CAP_TRANSITION, ev_document_transition_get_type, ev_sandbox_document_transition_iface_init },
 };
 
 /*
@@ -2599,6 +2718,7 @@ _ev_sandbox_document_init (EvSandboxDocument *self)
 			   (gpointer) &sandbox_synctex);
 	self->named_pages = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
 	self->fonts_summaries = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+	self->transitions = g_hash_table_new_full (NULL, NULL, NULL, page_transition_free);
 }
 
 static void

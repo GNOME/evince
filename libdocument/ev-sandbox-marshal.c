@@ -1872,3 +1872,131 @@ _ev_sandbox_fonts_parse (GVariant  *value,
 
 	return G_LIST_MODEL (fonts);
 }
+
+/**
+ * _ev_sandbox_transition_effect_serialize:
+ * @effect: an effect from ev_document_transition_get_effect()
+ *
+ * Returns: an "a{sv}" with the properties of @effect by name
+ */
+GVariant *
+_ev_sandbox_transition_effect_serialize (EvTransitionEffect *effect)
+{
+	EvTransitionEffectType type;
+	EvTransitionEffectAlignment alignment;
+	EvTransitionEffectDirection direction;
+	gint duration, angle;
+	gdouble duration_real, scale;
+	gboolean rectangular;
+	GVariantBuilder builder;
+
+	g_object_get (effect,
+		      "type", &type,
+		      "alignment", &alignment,
+		      "direction", &direction,
+		      "duration", &duration,
+		      "duration-real", &duration_real,
+		      "angle", &angle,
+		      "scale", &scale,
+		      "rectangular", &rectangular,
+		      NULL);
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE_VARDICT);
+	g_variant_builder_add (&builder, "{sv}", "type", g_variant_new_uint32 (type));
+	g_variant_builder_add (&builder, "{sv}", "alignment", g_variant_new_uint32 (alignment));
+	g_variant_builder_add (&builder, "{sv}", "direction", g_variant_new_uint32 (direction));
+	g_variant_builder_add (&builder, "{sv}", "duration", g_variant_new_int32 (duration));
+	g_variant_builder_add (&builder, "{sv}", "duration-real", g_variant_new_double (duration_real));
+	g_variant_builder_add (&builder, "{sv}", "angle", g_variant_new_int32 (angle));
+	g_variant_builder_add (&builder, "{sv}", "scale", g_variant_new_double (scale));
+	g_variant_builder_add (&builder, "{sv}", "rectangular", g_variant_new_boolean (rectangular));
+
+	return g_variant_builder_end (&builder);
+}
+
+/* Leaves @value as it is if @key is missing */
+static gboolean
+lookup_effect_property (GVariant    *dict,
+			const gchar *key,
+			const gchar *type,
+			gpointer     value)
+{
+	g_autoptr(GVariant) child = g_variant_lookup_value (dict, key, NULL);
+
+	if (child == NULL)
+		return TRUE;
+	if (!g_variant_is_of_type (child, G_VARIANT_TYPE (type)))
+		return FALSE;
+
+	g_variant_get (child, type, value);
+	return TRUE;
+}
+
+/**
+ * _ev_sandbox_transition_effect_parse:
+ * @value: an "a{sv}" from _ev_sandbox_transition_effect_serialize()
+ *
+ * Properties that are missing keep their default values; unknown ones
+ * are ignored.  Values out of the ranges of the properties are refused.
+ *
+ * Returns: (transfer full) (nullable): the effect
+ */
+EvTransitionEffect *
+_ev_sandbox_transition_effect_parse (GVariant  *value,
+				     GError   **error)
+{
+	guint32 type = EV_TRANSITION_EFFECT_REPLACE;
+	guint32 alignment = EV_TRANSITION_ALIGNMENT_HORIZONTAL;
+	guint32 direction = EV_TRANSITION_DIRECTION_INWARD;
+	gint32 duration = 0, angle = 0;
+	gdouble duration_real = 0, scale = 1;
+	gboolean rectangular = FALSE;
+
+	if (!lookup_effect_property (value, "type", "u", &type) ||
+	    !lookup_effect_property (value, "alignment", "u", &alignment) ||
+	    !lookup_effect_property (value, "direction", "u", &direction) ||
+	    !lookup_effect_property (value, "duration", "i", &duration) ||
+	    !lookup_effect_property (value, "duration-real", "d", &duration_real) ||
+	    !lookup_effect_property (value, "angle", "i", &angle) ||
+	    !lookup_effect_property (value, "scale", "d", &scale) ||
+	    !lookup_effect_property (value, "rectangular", "b", &rectangular) ||
+	    type > EV_TRANSITION_EFFECT_FADE ||
+	    alignment > EV_TRANSITION_ALIGNMENT_VERTICAL ||
+	    direction > EV_TRANSITION_DIRECTION_OUTWARD ||
+	    duration < 0 ||
+	    !(duration_real >= 0 && duration_real <= EV_SANDBOX_MAX_DURATION) ||
+	    angle < 0 || angle > 360 ||
+	    !(scale >= 0 && scale <= 1)) {
+		set_invalid (error, "transition effect");
+		return NULL;
+	}
+
+	return ev_transition_effect_new (type,
+					 "alignment", alignment,
+					 "direction", direction,
+					 "duration", duration,
+					 "duration-real", duration_real,
+					 "angle", angle,
+					 "scale", scale,
+					 "rectangular", rectangular,
+					 NULL);
+}
+
+/**
+ * _ev_sandbox_page_duration_parse:
+ * @duration: the duration of a page, in seconds
+ *
+ * Returns: @duration, or -1 if it is negative (the page has none) or
+ *   not a valid duration, with @error set in the latter case
+ */
+gdouble
+_ev_sandbox_page_duration_parse (gdouble   duration,
+				 GError  **error)
+{
+	if (!isfinite (duration) || duration > EV_SANDBOX_MAX_DURATION) {
+		set_invalid (error, "page duration");
+		return -1;
+	}
+
+	return duration < 0 ? -1 : duration;
+}

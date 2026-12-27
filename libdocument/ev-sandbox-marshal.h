@@ -30,6 +30,7 @@
 #include "ev-link-action.h"
 #include "ev-link-dest.h"
 #include "ev-mapping-list.h"
+#include "ev-transition-effect.h"
 
 G_BEGIN_DECLS
 
@@ -99,6 +100,8 @@ G_BEGIN_DECLS
 /* Glyphs of a page (text layout), rectangles of a region */
 #define EV_SANDBOX_MAX_RECTANGLES      (1 << 22)
 #define EV_SANDBOX_MAX_REGION_COORDINATE (1 << 24)
+/* Seconds: a day, the maximum of EvTransitionEffect's duration-real */
+#define EV_SANDBOX_MAX_DURATION        86400.
 
 GVariant      *_ev_sandbox_optional_new             (const gchar    *type,
 						     GVariant       *value);
@@ -191,6 +194,12 @@ GListModel    *_ev_sandbox_layers_model_parse       (GVariant              *valu
 
 GVariant      *_ev_sandbox_fonts_serialize          (GListModel            *fonts);
 GListModel    *_ev_sandbox_fonts_parse              (GVariant              *value,
+						     GError               **error);
+
+GVariant      *_ev_sandbox_transition_effect_serialize (EvTransitionEffect *effect);
+EvTransitionEffect *_ev_sandbox_transition_effect_parse (GVariant          *value,
+							GError           **error);
+gdouble        _ev_sandbox_page_duration_parse      (gdouble                duration,
 						     GError               **error);
 
 G_END_DECLS

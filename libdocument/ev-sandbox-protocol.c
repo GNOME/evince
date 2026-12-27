@@ -33,6 +33,7 @@
 #include "ev-document-links.h"
 #include "ev-document-security.h"
 #include "ev-document-text.h"
+#include "ev-document-transition.h"
 #include "ev-selection.h"
 #include "ev-sandbox-protocol.h"
 
@@ -105,6 +106,7 @@ static const CapEntry cap_entries[] = {
 	IFACE ("EvDocumentImages", EV_SANDBOX_CAP_IMAGES, ev_document_images_get_type),
 	IFACE ("EvDocumentLayers", EV_SANDBOX_CAP_LAYERS, ev_document_layers_get_type),
 	IFACE ("EvDocumentFonts", EV_SANDBOX_CAP_FONTS, ev_document_fonts_get_type),
+	IFACE ("EvDocumentTransition", EV_SANDBOX_CAP_TRANSITION, ev_document_transition_get_type),
 };
 
 /**

@@ -83,6 +83,9 @@ G_BEGIN_DECLS
  * an optional value (see _ev_sandbox_optional_new()): nothing before
  * the scan, and then up to EV_SANDBOX_MAX_LIST_LENGTH fonts.
  *
+ * GetPageTransition() returns the duration of a page and its effect,
+ * with the properties of EvTransitionEffect by name.
+ *
  * GetBackend() describes the backend that took the document: "backend"
  * (its type name), "module" (its module name) and "capabilities" (see
  * EvSandboxCaps).  It also works after Load() failed with
@@ -116,7 +119,8 @@ typedef enum {
 	EV_SANDBOX_CAP_ATTACHMENTS             = 1 << 14,
 	EV_SANDBOX_CAP_IMAGES                  = 1 << 15,
 	EV_SANDBOX_CAP_LAYERS                  = 1 << 16,
-	EV_SANDBOX_CAP_FONTS                   = 1 << 17
+	EV_SANDBOX_CAP_FONTS                   = 1 << 17,
+	EV_SANDBOX_CAP_TRANSITION              = 1 << 18
 } EvSandboxCaps;
 
 /* FindText() calls one of these; only EV_SANDBOX_FIND_TEXT_EXTENDED
@@ -288,6 +292,11 @@ typedef enum {
 	"    </method>" \
 	"    <method name='GetFontsSummary'>" \
 	"      <arg type='as' name='summary' direction='out'/>" \
+	"    </method>" \
+	"    <method name='GetPageTransition'>" \
+	"      <arg type='i' name='page' direction='in'/>" \
+	"      <arg type='d' name='duration' direction='out'/>" \
+	"      <arg type='a{sv}' name='effect' direction='out'/>" \
 	"    </method>" \
 	"    <method name='SynctexForwardSearch'>" \
 	"      <arg type='ay' name='filename' direction='in'/>" \
