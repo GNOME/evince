@@ -3072,8 +3072,6 @@ assert_filtered (Probe       *probe,
 	g_autofree gchar *filter_name = g_strconcat ("seccomp", name, NULL);
 	const gchar *before = probe_get (probe, kernel_name);
 
-	assert_errno (probe, filter_name, filter_errnum);
-
 	if (!g_str_equal (before, kernel_result)) {
 		g_autofree gchar *message = NULL;
 
@@ -3084,7 +3082,10 @@ assert_filtered (Probe       *probe,
 		if (sandbox_required ())
 			g_error ("%s", message);
 		g_test_incomplete (message);
+		return;
 	}
+
+	assert_errno (probe, filter_name, filter_errnum);
 }
 
 /*

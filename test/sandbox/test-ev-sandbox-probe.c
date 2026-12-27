@@ -56,15 +56,24 @@ static GString *report;
 static int document_fd = -1;
 
 static void
-add_result (const gchar *name,
-	    gboolean     success,
-	    int          errsv)
+record_result (const gchar *name,
+	       gboolean     success,
+	       int          errsv)
 {
 	if (success)
 		g_string_append_printf (report, "%s=allowed\n", name);
 	else
 		g_string_append_printf (report, "%s=denied:%s\n", name, g_strerror (errsv));
 }
+
+/*
+ * The arguments of a function are evaluated in no given order, so
+ * errno could be read before the call that @success makes
+ */
+#define add_result(name, success, errsv) G_STMT_START {		\
+	gboolean add_result_success = (success);		\
+	record_result ((name), add_result_success, (errsv));	\
+} G_STMT_END
 
 static void
 add_value (const gchar *name,
