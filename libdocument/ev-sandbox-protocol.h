@@ -62,6 +62,13 @@ G_BEGIN_DECLS
  * would go over EV_SANDBOX_MAX_ATTACHMENTS or
  * EV_SANDBOX_MAX_ATTACHMENTS_SIZE.
  *
+ * GetImageMapping() returns the images of a page, by the id that the
+ * backend gives them in the page, with their areas.  GetImage() returns
+ * one of them by page and id as a sealed memfd with its pixels as
+ * GdkPixbuf keeps them (8-bit RGB or RGBA, not premultiplied, rows of
+ * gdk_pixbuf_calculate_rowstride() bytes, the last one unpadded), with
+ * whether it has alpha, its width, height and rowstride.
+ *
  * GetBackend() describes the backend that took the document: "backend"
  * (its type name), "module" (its module name) and "capabilities" (see
  * EvSandboxCaps).  It also works after Load() failed with
@@ -92,7 +99,8 @@ typedef enum {
 	EV_SANDBOX_CAP_SELECTION               = 1 << 11,
 	EV_SANDBOX_CAP_SELECTION_RENDER        = 1 << 12,
 	EV_SANDBOX_CAP_SELECTION_REGION        = 1 << 13,
-	EV_SANDBOX_CAP_ATTACHMENTS             = 1 << 14
+	EV_SANDBOX_CAP_ATTACHMENTS             = 1 << 14,
+	EV_SANDBOX_CAP_IMAGES                  = 1 << 15
 } EvSandboxCaps;
 
 /* FindText() calls one of these; only EV_SANDBOX_FIND_TEXT_EXTENDED
@@ -116,6 +124,10 @@ typedef enum {
  * EvAttachment keeps the size. */
 #define EV_SANDBOX_MAX_ATTACHMENTS      4096
 #define EV_SANDBOX_MAX_ATTACHMENTS_SIZE ((guint64) 1 << 30)
+/* Backends make images from cairo surfaces, of at most
+ * EV_SANDBOX_MAX_SURFACE_SIZE a side; GdkPixbuf keeps sizes in gints.
+ * 1 GiB, as for attachments, holds a page scanned at 1200 dpi. */
+#define EV_SANDBOX_MAX_IMAGE_SIZE       ((guint64) 1 << 30)
 
 #define EV_SANDBOX_INTROSPECTION_XML \
 	"<node>" \
@@ -228,6 +240,19 @@ typedef enum {
 	"      <arg type='a" EV_SANDBOX_ATTACHMENT_TYPE "' name='attachments' direction='out'/>" \
 	"      <arg type='h' name='data' direction='out'/>" \
 	"    </method>" \
+	"    <method name='GetImageMapping'>" \
+	"      <arg type='i' name='page' direction='in'/>" \
+	"      <arg type='a" EV_SANDBOX_IMAGE_MAPPING_TYPE "' name='images' direction='out'/>" \
+	"    </method>" \
+	"    <method name='GetImage'>" \
+	"      <arg type='i' name='page' direction='in'/>" \
+	"      <arg type='i' name='id' direction='in'/>" \
+	"      <arg type='h' name='pixels' direction='out'/>" \
+	"      <arg type='b' name='has_alpha' direction='out'/>" \
+	"      <arg type='i' name='width' direction='out'/>" \
+	"      <arg type='i' name='height' direction='out'/>" \
+	"      <arg type='i' name='rowstride' direction='out'/>" \
+	"    </method>" \
 	"    <method name='SynctexForwardSearch'>" \
 	"      <arg type='ay' name='filename' direction='in'/>" \
 	"      <arg type='i' name='line' direction='in'/>" \
@@ -263,6 +288,15 @@ cairo_surface_t *_ev_sandbox_surface_from_memfd (gint             fd,
 						 gint             width,
 						 gint             height,
 						 gint             stride,
+						 GError         **error);
+gint             _ev_sandbox_memfd_from_pixbuf  (GdkPixbuf       *pixbuf,
+						 gint            *rowstride,
+						 GError         **error);
+GdkPixbuf       *_ev_sandbox_pixbuf_from_memfd  (gint             fd,
+						 gboolean         has_alpha,
+						 gint             width,
+						 gint             height,
+						 gint             rowstride,
 						 GError         **error);
 
 G_END_DECLS

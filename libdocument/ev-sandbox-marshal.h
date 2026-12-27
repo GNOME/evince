@@ -69,6 +69,8 @@ G_BEGIN_DECLS
 /* An EvAttachment: name, description, modification and creation dates
  * (ISO 8601), size of its data */
 #define EV_SANDBOX_ATTACHMENT_TYPE "(sasasast)"
+/* An EvMapping of an EvImage: the backend's id of the image, area */
+#define EV_SANDBOX_IMAGE_MAPPING_TYPE "(i" EV_SANDBOX_RECTANGLE_TYPE ")"
 
 /* Upper bounds the viewer accepts from the helper */
 #define EV_SANDBOX_MAX_STRING_LENGTH   (64 * 1024)
@@ -119,6 +121,11 @@ GVariant      *_ev_sandbox_attachment_serialize     (EvAttachment   *attachment,
 gboolean       _ev_sandbox_attachments_parse        (GVariant       *value,
 						     gint            fd,
 						     GList         **attachments,
+						     GError        **error);
+
+GVariant      *_ev_sandbox_image_mapping_serialize  (EvMappingList  *mapping_list);
+EvMappingList *_ev_sandbox_image_mapping_parse      (GVariant       *value,
+						     guint           page,
 						     GError        **error);
 
 GVariant      *_ev_sandbox_document_info_serialize  (EvDocumentInfo *info);

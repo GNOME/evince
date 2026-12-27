@@ -27,6 +27,7 @@
 #include "ev-document.h"
 #include "ev-document-attachments.h"
 #include "ev-document-find.h"
+#include "ev-document-images.h"
 #include "ev-document-links.h"
 #include "ev-document-security.h"
 #include "ev-document-text.h"
@@ -99,6 +100,7 @@ static const CapEntry cap_entries[] = {
 	       EV_SANDBOX_CAP_SELECTION, ev_selection_get_type, EvSelectionInterface,
 	       get_selection_region),
 	IFACE ("EvDocumentAttachments", EV_SANDBOX_CAP_ATTACHMENTS, ev_document_attachments_get_type),
+	IFACE ("EvDocumentImages", EV_SANDBOX_CAP_IMAGES, ev_document_images_get_type),
 };
 
 /**
@@ -457,4 +459,102 @@ _ev_sandbox_surface_from_memfd (gint     fd,
 				     mapped, mapping_free);
 
 	return surface;
+}
+
+static guint64
+get_pixbuf_size (gboolean has_alpha,
+		 gint     width,
+		 gint     height,
+		 gint     rowstride)
+{
+	return (guint64) rowstride * (height - 1) + (guint64) width * (has_alpha ? 4 : 3);
+}
+
+/**
+ * _ev_sandbox_memfd_from_pixbuf:
+ *
+ * Helper side: a sealed memfd with the pixels of @pixbuf, in rows of
+ * @rowstride bytes as the viewer expects them.
+ *
+ * Returns: the memfd, or -1 on error
+ */
+gint
+_ev_sandbox_memfd_from_pixbuf (GdkPixbuf *pixbuf,
+			       gint      *rowstride,
+			       GError   **error)
+{
+	g_autoptr(GdkPixbuf) copy = NULL;
+	gboolean has_alpha = gdk_pixbuf_get_has_alpha (pixbuf);
+	gint width = gdk_pixbuf_get_width (pixbuf);
+	gint height = gdk_pixbuf_get_height (pixbuf);
+	gint fd;
+
+	*rowstride = gdk_pixbuf_calculate_rowstride (GDK_COLORSPACE_RGB, has_alpha, 8, width, height);
+	if (gdk_pixbuf_get_colorspace (pixbuf) != GDK_COLORSPACE_RGB ||
+	    gdk_pixbuf_get_bits_per_sample (pixbuf) != 8 ||
+	    get_pixbuf_size (has_alpha, width, height, *rowstride) > EV_SANDBOX_MAX_IMAGE_SIZE) {
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+				     "Unsupported image");
+		return -1;
+	}
+
+	if (gdk_pixbuf_get_rowstride (pixbuf) != *rowstride) {
+		copy = gdk_pixbuf_new (GDK_COLORSPACE_RGB, has_alpha, 8, width, height);
+		if (copy == NULL) {
+			g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+					     "Cannot copy image");
+			return -1;
+		}
+		gdk_pixbuf_copy_area (pixbuf, 0, 0, width, height, copy, 0, 0);
+		pixbuf = copy;
+	}
+
+	fd = _ev_sandbox_memfd_new ("evince-image", error);
+	if (fd != -1 &&
+	    (!_ev_sandbox_memfd_write (fd, gdk_pixbuf_read_pixels (pixbuf),
+				       gdk_pixbuf_get_byte_length (pixbuf), error) ||
+	     !_ev_sandbox_memfd_seal (fd, error))) {
+		close (fd);
+		fd = -1;
+	}
+
+	return fd;
+}
+
+/**
+ * _ev_sandbox_pixbuf_from_memfd:
+ *
+ * Viewer side: validates an image received from the helper and maps
+ * it, read-only, as the data of a #GdkPixbuf.  @fd is not consumed.
+ *
+ * Returns: (transfer full): a #GdkPixbuf, or %NULL on error
+ */
+GdkPixbuf *
+_ev_sandbox_pixbuf_from_memfd (gint      fd,
+			       gboolean  has_alpha,
+			       gint      width,
+			       gint      height,
+			       gint      rowstride,
+			       GError  **error)
+{
+	g_autoptr(GBytes) bytes = NULL;
+	guint64 size;
+
+	if (width <= 0 || width > EV_SANDBOX_MAX_SURFACE_SIZE ||
+	    height <= 0 || height > EV_SANDBOX_MAX_SURFACE_SIZE ||
+	    rowstride != gdk_pixbuf_calculate_rowstride (GDK_COLORSPACE_RGB, has_alpha, 8,
+							 width, height) ||
+	    (size = get_pixbuf_size (has_alpha, width, height, rowstride)) > EV_SANDBOX_MAX_IMAGE_SIZE) {
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+			     "Invalid image geometry %dx%d, rowstride %d",
+			     width, height, rowstride);
+		return NULL;
+	}
+
+	bytes = _ev_sandbox_memfd_map (fd, size, error);
+	if (bytes == NULL)
+		return NULL;
+
+	return gdk_pixbuf_new_from_bytes (bytes, GDK_COLORSPACE_RGB, has_alpha, 8,
+					  width, height, rowstride);
 }

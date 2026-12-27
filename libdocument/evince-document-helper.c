@@ -1277,6 +1277,77 @@ handle_get_attachments (Helper                *helper,
 }
 
 static void
+handle_get_image_mapping (Helper                *helper,
+			  GVariant              *parameters,
+			  GDBusMethodInvocation *invocation)
+{
+	EvMappingList *mapping_list;
+	EvPage *page;
+	GVariant *images;
+	gint32 index;
+
+	g_variant_get (parameters, "(i)", &index);
+
+	if (!require_interface (helper, EV_TYPE_DOCUMENT_IMAGES, invocation) ||
+	    !get_page_arg (helper, index, invocation))
+		return;
+
+	page = get_page (helper, index);
+	mapping_list = ev_document_images_get_image_mapping (EV_DOCUMENT_IMAGES (helper->document), page);
+	g_object_unref (page);
+
+	images = _ev_sandbox_image_mapping_serialize (mapping_list);
+	if (mapping_list != NULL)
+		ev_mapping_list_unref (mapping_list);
+	g_dbus_method_invocation_return_value (invocation, g_variant_new_tuple (&images, 1));
+}
+
+/* Arguments "(ii)": page and id of the image.  The backend finds the
+ * image by id in the page, and returns NULL for an id it does not know. */
+static void
+handle_get_image (Helper                *helper,
+		  GVariant              *parameters,
+		  GDBusMethodInvocation *invocation)
+{
+	g_autoptr(GUnixFDList) fd_list = NULL;
+	g_autoptr(GdkPixbuf) pixbuf = NULL;
+	g_autoptr(EvImage) image = NULL;
+	GError *error = NULL;
+	gint32 index, id;
+	gint rowstride;
+	gint fd;
+
+	g_variant_get (parameters, "(ii)", &index, &id);
+
+	if (!require_interface (helper, EV_TYPE_DOCUMENT_IMAGES, invocation) ||
+	    !get_page_arg (helper, index, invocation))
+		return;
+
+	image = ev_image_new (index, id);
+	pixbuf = ev_document_images_get_image (EV_DOCUMENT_IMAGES (helper->document), image);
+	if (pixbuf == NULL) {
+		g_dbus_method_invocation_return_error (invocation, G_IO_ERROR, G_IO_ERROR_FAILED,
+						       "No image %d in page %d", id, index);
+		return;
+	}
+
+	fd = _ev_sandbox_memfd_from_pixbuf (pixbuf, &rowstride, &error);
+	if (fd == -1) {
+		return_error (invocation, error);
+		return;
+	}
+
+	fd_list = g_unix_fd_list_new_from_array (&fd, 1);
+	g_dbus_method_invocation_return_value_with_unix_fd_list (invocation,
+								 g_variant_new ("(hbiii)", 0,
+										gdk_pixbuf_get_has_alpha (pixbuf),
+										gdk_pixbuf_get_width (pixbuf),
+										gdk_pixbuf_get_height (pixbuf),
+										rowstride),
+								 fd_list);
+}
+
+static void
 method_call (GDBusConnection       *connection,
 	     const gchar           *sender,
 	     const gchar           *object_path,
@@ -1328,6 +1399,10 @@ method_call (GDBusConnection       *connection,
 		handle_synctex_forward_search (helper, parameters, invocation);
 	else if (g_str_equal (method_name, "GetAttachments"))
 		handle_get_attachments (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "GetImageMapping"))
+		handle_get_image_mapping (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "GetImage"))
+		handle_get_image (helper, parameters, invocation);
 	else
 		g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
 						       G_DBUS_ERROR_UNKNOWN_METHOD,

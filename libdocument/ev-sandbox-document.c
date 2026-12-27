@@ -41,6 +41,7 @@
 
 #include "ev-document-attachments.h"
 #include "ev-document-find.h"
+#include "ev-document-images.h"
 #include "ev-document-info.h"
 #include "ev-document-misc.h"
 #include "ev-document-links.h"
@@ -1921,6 +1922,77 @@ ev_sandbox_document_attachments_iface_init (gpointer g_iface,
 	iface->get_attachments = ev_sandbox_document_attachments_get_attachments;
 }
 
+static EvMappingList *
+ev_sandbox_document_images_get_image_mapping (EvDocumentImages *document_images,
+					      EvPage           *page)
+{
+	EvSandboxDocument *self = EV_SANDBOX_DOCUMENT (document_images);
+	g_autoptr(GVariant) reply = NULL;
+	g_autoptr(GVariant) images = NULL;
+	g_autoptr(GError) error = NULL;
+	EvMappingList *mapping_list;
+
+	reply = call_helper (self, "GetImageMapping", g_variant_new ("(i)", page->index),
+			     "(a" EV_SANDBOX_IMAGE_MAPPING_TYPE ")",
+			     render_timeout_ms, &error);
+	if (reply == NULL) {
+		report_failure (self, "Sandboxed images of page %d failed: %s", page->index, error->message);
+		return ev_mapping_list_new (page->index, NULL, g_object_unref);
+	}
+
+	g_variant_get (reply, "(@a" EV_SANDBOX_IMAGE_MAPPING_TYPE ")", &images);
+	mapping_list = _ev_sandbox_image_mapping_parse (images, page->index, &error);
+	if (mapping_list == NULL) {
+		report_failure (self, "Sandboxed images of page %d refused: %s", page->index, error->message);
+		return ev_mapping_list_new (page->index, NULL, g_object_unref);
+	}
+
+	return mapping_list;
+}
+
+static GdkPixbuf *
+ev_sandbox_document_images_get_image (EvDocumentImages *document_images,
+				      EvImage          *image)
+{
+	EvSandboxDocument *self = EV_SANDBOX_DOCUMENT (document_images);
+	g_autoptr(GUnixFDList) fd_list = NULL;
+	g_autoptr(GVariant) reply = NULL;
+	g_autoptr(GError) error = NULL;
+	GdkPixbuf *pixbuf = NULL;
+	gboolean has_alpha;
+	gint32 handle, width, height, rowstride;
+	gint fd;
+
+	reply = call_helper_full (self, "GetImage",
+				  g_variant_new ("(ii)", ev_image_get_page (image), ev_image_get_id (image)),
+				  "(hbiii)", render_timeout_ms, &fd_list, &error);
+	if (reply == NULL) {
+		report_failure (self, "Sandboxed image failed: %s", error->message);
+		return NULL;
+	}
+
+	g_variant_get (reply, "(hbiii)", &handle, &has_alpha, &width, &height, &rowstride);
+	fd = get_reply_fd (fd_list, handle, &error);
+	if (fd != -1) {
+		pixbuf = _ev_sandbox_pixbuf_from_memfd (fd, has_alpha, width, height, rowstride, &error);
+		close (fd);
+	}
+	if (pixbuf == NULL)
+		report_failure (self, "Sandboxed image refused: %s", error->message);
+
+	return pixbuf;
+}
+
+static void
+ev_sandbox_document_images_iface_init (gpointer g_iface,
+				       gpointer data)
+{
+	EvDocumentImagesInterface *iface = g_iface;
+
+	iface->get_image_mapping = ev_sandbox_document_images_get_image_mapping;
+	iface->get_image = ev_sandbox_document_images_get_image;
+}
+
 static GList *
 ev_sandbox_document_find_find_text (EvDocumentFind *document_find,
 				    EvPage         *page,
@@ -2068,6 +2140,7 @@ static const struct {
 	{ EV_SANDBOX_CAP_FIND, ev_document_find_get_type, ev_sandbox_document_find_iface_init },
 	{ EV_SANDBOX_CAP_SELECTION, ev_selection_get_type, ev_sandbox_document_selection_iface_init },
 	{ EV_SANDBOX_CAP_ATTACHMENTS, ev_document_attachments_get_type, ev_sandbox_document_attachments_iface_init },
+	{ EV_SANDBOX_CAP_IMAGES, ev_document_images_get_type, ev_sandbox_document_images_iface_init },
 };
 
 /*

@@ -24,6 +24,7 @@
 #include <pango/pango.h>
 
 #include "ev-document-links.h"
+#include "ev-image.h"
 #include "ev-sandbox-marshal.h"
 #include "ev-sandbox-protocol.h"
 
@@ -1164,6 +1165,73 @@ _ev_sandbox_link_mapping_parse (GVariant  *value,
 		mapping = g_new (EvMapping, 1);
 		mapping->area = rectangle;
 		mapping->data = link;
+		list = g_list_prepend (list, mapping);
+	}
+
+	return ev_mapping_list_new (page, g_list_reverse (list), g_object_unref);
+}
+
+GVariant *
+_ev_sandbox_image_mapping_serialize (EvMappingList *mapping_list)
+{
+	GVariantBuilder builder;
+	GList *l;
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_IMAGE_MAPPING_TYPE));
+	for (l = mapping_list != NULL ? ev_mapping_list_get_list (mapping_list) : NULL; l != NULL; l = l->next) {
+		EvMapping *mapping = l->data;
+
+		if (!EV_IS_IMAGE (mapping->data))
+			continue;
+		g_variant_builder_add (&builder, EV_SANDBOX_IMAGE_MAPPING_TYPE,
+				       ev_image_get_id (mapping->data),
+				       mapping->area.x1, mapping->area.y1,
+				       mapping->area.x2, mapping->area.y2);
+	}
+
+	return g_variant_builder_end (&builder);
+}
+
+/**
+ * _ev_sandbox_image_mapping_parse:
+ * @value: an array of %EV_SANDBOX_IMAGE_MAPPING_TYPE
+ *
+ * Images of @page, which keep the id that the helper gave them.  As
+ * for links, an image whose area fails the checks is left out; a list
+ * that is too long is refused.
+ */
+EvMappingList *
+_ev_sandbox_image_mapping_parse (GVariant  *value,
+				 guint      page,
+				 GError   **error)
+{
+	GList *list = NULL;
+	gsize i, n;
+
+	n = g_variant_n_children (value);
+	if (n > EV_SANDBOX_MAX_LIST_LENGTH) {
+		set_invalid (error, "image list");
+		return NULL;
+	}
+
+	for (i = 0; i < n; i++) {
+		g_autoptr(GVariant) child = g_variant_get_child_value (value, i);
+		g_autoptr(GVariant) area = NULL;
+		g_autoptr(GError) image_error = NULL;
+		EvRectangle rectangle;
+		EvMapping *mapping;
+		gint32 id;
+
+		g_variant_get (child, "(i@(dddd))", &id, &area);
+		if (!_ev_sandbox_rectangle_parse (area, &rectangle, &image_error)) {
+			g_debug ("Image %" G_GSIZE_FORMAT " of page %u left out: %s",
+				 i, page, image_error->message);
+			continue;
+		}
+
+		mapping = g_new (EvMapping, 1);
+		mapping->area = rectangle;
+		mapping->data = ev_image_new (page, id);
 		list = g_list_prepend (list, mapping);
 	}
 
