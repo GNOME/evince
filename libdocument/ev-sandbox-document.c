@@ -699,9 +699,12 @@ load_fd_with_name (EvSandboxDocument   *self,
 }
 
 /*
- * The helper must only get read-only descriptors: Landlock checks the
+ * The helper gets a file of its own, read-only: Landlock checks the
  * access when a file is opened, so a writable fd stays writable in the
- * helper.  Takes ownership of @fd.
+ * helper; and through a shared one the helper could move the offset of
+ * the caller's descriptors.  A read-only fd that cannot be reopened
+ * (the file's mode or a security module may refuse it by path) is sent
+ * as it is.  Takes ownership of @fd.
  */
 static int
 reopen_read_only (int           fd,
@@ -712,8 +715,6 @@ reopen_read_only (int           fd,
 	int flags, new_fd, errsv;
 
 	flags = fcntl (fd, F_GETFL);
-	if (flags != -1 && (flags & O_ACCMODE) == O_RDONLY)
-		return fd;
 
 	if (fstat (fd, &before) == -1) {
 		errsv = errno;
@@ -736,6 +737,12 @@ reopen_read_only (int           fd,
 	close (fd);
 	return new_fd;
  fail:
+	if (flags != -1 && (flags & O_ACCMODE) == O_RDONLY) {
+		g_debug ("Sandbox: sending the document's descriptor as it is: %s",
+			 g_strerror (errsv));
+		return fd;
+	}
+
 	close (fd);
 	g_set_error (error, G_FILE_ERROR, g_file_error_from_errno (errsv),
 		     "Cannot reopen the document read-only: %s", g_strerror (errsv));

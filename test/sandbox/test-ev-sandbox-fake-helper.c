@@ -60,6 +60,8 @@
  *                        transitions, and answers GetPageTransition()
  *                        with another reply for each page, most of
  *                        which the viewer must refuse
+ *   FAKE_SEEK_DOCUMENT   as FAKE_LARGE_PAGE, after moving the offset of
+ *                        the document's descriptor to its end
  */
 
 #include "config.h"
@@ -94,6 +96,7 @@
 #define FAKE_BAD_LAYERS     12
 #define FAKE_BAD_FONTS      13
 #define FAKE_BAD_TRANSITIONS 14
+#define FAKE_SEEK_DOCUMENT  15
 
 #if FAKE_HELPER_MODE == FAKE_BAD_ERRORS
 static guint n_calls;
@@ -339,7 +342,7 @@ odd_reply (const gchar           *method_name,
 }
 #endif
 
-#if FAKE_HELPER_MODE == FAKE_LARGE_PAGE
+#if FAKE_HELPER_MODE == FAKE_LARGE_PAGE || FAKE_HELPER_MODE == FAKE_SEEK_DOCUMENT
 #define LARGE_PAGE_WIDTH  40000.0
 #define LARGE_PAGE_HEIGHT 50000.0
 
@@ -903,6 +906,16 @@ method_call (GDBusConnection       *connection,
 #if FAKE_HELPER_MODE == FAKE_BAD_REPLIES
 	bad_reply (method_name, parameters, invocation);
 #elif FAKE_HELPER_MODE == FAKE_LARGE_PAGE
+	large_page_reply (method_name, parameters, invocation);
+#elif FAKE_HELPER_MODE == FAKE_SEEK_DOCUMENT
+	if (g_str_equal (method_name, "Load")) {
+		GDBusMessage *message = g_dbus_method_invocation_get_message (invocation);
+		GUnixFDList *fd_list = g_dbus_message_get_unix_fd_list (message);
+		const gint *fds = fd_list != NULL ? g_unix_fd_list_peek_fds (fd_list, NULL) : NULL;
+
+		if (fds != NULL)
+			lseek (fds[0], 0, SEEK_END);
+	}
 	large_page_reply (method_name, parameters, invocation);
 #elif FAKE_HELPER_MODE == FAKE_BAD_ATTACHMENTS
 	bad_attachments_reply (method_name, invocation);

@@ -19,7 +19,8 @@ foreach mode: [['hang-handshake', 'FAKE_HANG_HANDSHAKE'],
                ['bad-images', 'FAKE_BAD_IMAGES'],
                ['bad-layers', 'FAKE_BAD_LAYERS'],
                ['bad-fonts', 'FAKE_BAD_FONTS'],
-               ['bad-transitions', 'FAKE_BAD_TRANSITIONS']]
+               ['bad-transitions', 'FAKE_BAD_TRANSITIONS'],
+               ['seek-document', 'FAKE_SEEK_DOCUMENT']]
   test_sandbox_fake_helpers += executable(
     'test-ev-sandbox-fake-helper-' + mode[0],
     'test-ev-sandbox-fake-helper.c',

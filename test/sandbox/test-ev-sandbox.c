@@ -4798,6 +4798,35 @@ test_large_page (void)
 	restore_helper (real);
 }
 
+/* The helper cannot move the offset of the caller's descriptors */
+static void
+test_fd_offset (void)
+{
+	g_autofree gchar *path = get_data_path ("4-page.pdf");
+	g_autoptr(GError) error = NULL;
+	gchar *real = use_fake_helper ("seek-document");
+	EvDocument *document;
+	int fd, copy;
+
+	fd = open (path, O_RDONLY | O_CLOEXEC);
+	g_assert_cmpint (fd, !=, -1);
+	copy = fcntl (fd, F_DUPFD_CLOEXEC, 3);
+	g_assert_cmpint (copy, !=, -1);
+
+	document = _ev_sandbox_document_new (EV_SANDBOX_METHOD_NONE, EV_SANDBOX_FLAGS_NONE,
+					     NULL, &error);
+	g_assert_no_error (error);
+	document = _ev_sandbox_document_load_typed (document, NULL, NULL, fd, "application/pdf",
+						    EV_DOCUMENT_LOAD_FLAG_NONE, NULL, &error);
+	g_assert_no_error (error);
+	g_assert_nonnull (document);
+	g_assert_cmpint (lseek (copy, 0, SEEK_CUR), ==, 0);
+
+	close (copy);
+	g_object_unref (document);
+	restore_helper (real);
+}
+
 /* The failure of GetBackend() after an encrypted document is reported
  * alone, not over the first error */
 static void
@@ -6100,6 +6129,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/sandbox/helper/bad-fonts", test_bad_fonts);
 	g_test_add_func ("/sandbox/helper/bad-transitions", test_bad_transitions);
 	g_test_add_func ("/sandbox/helper/large-page", test_large_page);
+	g_test_add_func ("/sandbox/helper/fd-offset", test_fd_offset);
 	g_test_add_func ("/sandbox/helper/encrypted-no-backend", test_encrypted_no_backend);
 	g_test_add_func ("/sandbox/helper/check", test_check);
 	g_test_add_func ("/sandbox/helper/check-timeout", test_check_timeout);
