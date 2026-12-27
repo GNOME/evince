@@ -22,6 +22,7 @@ RUN apt-get -yqq update \
     desktop-file-utils gi-docgen \
     dbus mutter xvfb xauth libxtst-dev \
     texlive-binaries \
+    libseccomp-dev bubblewrap \
 && apt-get clean \
 && useradd -u 1984 -ms /bin/sh user
 
