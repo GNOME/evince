@@ -4150,7 +4150,8 @@ test_document_dir_dvi (gconstpointer data)
 
 /*
  * A document directly in $HOME is loaded without its directory, which
- * would be all of $HOME; one in a directory of its own, with it.  Run
+ * would be all of $HOME, as is one in a hidden directory of $HOME; one
+ * in a directory of its own, with it.  Run
  * with a temporary $HOME, as GLib reads it once per process.
  */
 static void
@@ -4180,11 +4181,22 @@ test_document_dir_home (gconstpointer data)
 			"/", g_get_home_dir (), g_get_tmp_dir (), "/tmp",
 			g_get_user_runtime_dir (), g_get_user_cache_dir ()
 		};
+		const gchar *hidden[] = { ".ssh", ".mozilla/firefox", "notes/.git" };
 		guint i;
 
 		for (i = 0; i < G_N_ELEMENTS (refused); i++) {
 			g_autofree gchar *file = g_build_filename (refused[i], "x.pdf", NULL);
 
+			dir = _ev_sandbox_get_document_dir (file);
+			g_assert_cmpstr (dir, ==, NULL);
+		}
+
+		/* Hidden directories in the home, at any depth */
+		for (i = 0; i < G_N_ELEMENTS (hidden); i++) {
+			g_autofree gchar *subdir = g_build_filename (g_get_home_dir (), hidden[i], NULL);
+			g_autofree gchar *file = g_build_filename (subdir, "x.pdf", NULL);
+
+			g_assert_cmpint (g_mkdir_with_parents (subdir, 0700), ==, 0);
 			dir = _ev_sandbox_get_document_dir (file);
 			g_assert_cmpstr (dir, ==, NULL);
 		}

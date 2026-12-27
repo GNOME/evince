@@ -368,6 +368,23 @@ is_private_path (const gchar *real,
 	return FALSE;
 }
 
+/* Whether the real path @real is in a hidden directory of the home */
+static gboolean
+is_hidden_in_home (const gchar *real)
+{
+	g_autofree gchar *home = realpath (g_get_home_dir (), NULL);
+	gsize len;
+
+	if (home == NULL || !path_is_under (real, home))
+		return FALSE;
+
+	len = strlen (home);
+	if (len > 0 && home[len - 1] == '/')
+		len--;
+
+	return strstr (real + len, "/.") != NULL;
+}
+
 /*
  * Adds a read-only bind mount for software installed outside /usr
  * (jhbuild prefix, build tree).  @paths holds pairs of real path and
@@ -413,9 +430,10 @@ add_ro_path (GPtrArray   *paths,
  * The directory of @path that the helper may read, so that backends
  * find the files a document refers to (the pages of an indirect DjVu
  * document, the figures of a DVI file).  Never the home directory
- * itself, the user's data, config, cache or runtime directories, a
- * temporary directory itself, or a system directory: documents there
- * are loaded without their directory.
+ * itself or a hidden directory in it (such as ~/.ssh), the user's data,
+ * config, cache or runtime directories, a temporary directory itself,
+ * or a system directory: documents there are loaded without their
+ * directory.
  *
  * Returns: (transfer full) (nullable): the real path of the directory,
  *   or %NULL if it must not be exposed
@@ -434,7 +452,7 @@ _ev_sandbox_get_document_dir (const gchar *path)
 	if (real == NULL || !g_file_test (real, G_FILE_TEST_IS_DIR))
 		return NULL;
 
-	if (is_private_path (real, TRUE)) {
+	if (is_private_path (real, TRUE) || is_hidden_in_home (real)) {
 		g_debug ("Sandbox: not exposing the document's directory %s", real);
 		return NULL;
 	}
