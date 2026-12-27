@@ -47,6 +47,11 @@
  *                        then answers each GetImageMapping() and
  *                        GetImage() with another reply that the viewer
  *                        must refuse, and finally with valid ones
+ *   FAKE_BAD_LAYERS      loads any document as a 1-page PDF with layers,
+ *                        then answers each GetLayers() with another
+ *                        tree that the viewer must refuse, and finally
+ *                        with a valid one; its links have layers that
+ *                        the viewer must refuse, but one
  */
 
 #include "config.h"
@@ -78,6 +83,7 @@
 #define FAKE_NO_BACKEND     9
 #define FAKE_BAD_ATTACHMENTS 10
 #define FAKE_BAD_IMAGES     11
+#define FAKE_BAD_LAYERS     12
 
 #if FAKE_HELPER_MODE == FAKE_BAD_ERRORS
 static guint n_calls;
@@ -99,6 +105,29 @@ return_large_surface (GDBusMethodInvocation *invocation)
 								 g_variant_new ("(hiii)", 0, width,
 										height, stride),
 								 fd_list);
+}
+#endif
+
+#if FAKE_HELPER_MODE == FAKE_BAD_REPLIES || FAKE_HELPER_MODE == FAKE_BAD_LAYERS
+/* A link of @type whose action toggles @n_layers layers of @handle */
+static GVariant *
+layers_link (EvLinkActionType type,
+	     gint32           handle,
+	     guint            n_layers)
+{
+	GVariantBuilder builder;
+	guint i;
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_LINK_LAYER_TYPE));
+	for (i = 0; i < n_layers; i++)
+		g_variant_builder_add (&builder, EV_SANDBOX_LINK_LAYER_TYPE, handle, FALSE, 0);
+
+	return g_variant_new_parsed ("(@as [], [(%u, @a" EV_SANDBOX_LINK_DEST_TYPE " [], "
+				     "@as [], @as [], @as [], @as [], @as [], false, "
+				     "@a" EV_SANDBOX_LINK_LAYER_TYPE " [], "
+				     "@a" EV_SANDBOX_LINK_LAYER_TYPE " [], %@a"
+				     EV_SANDBOX_LINK_LAYER_TYPE ")])",
+				     (guint32) type, g_variant_builder_end (&builder));
 }
 #endif
 
@@ -198,7 +227,8 @@ bad_reply (const gchar           *method_name,
 						       g_variant_new_parsed ("([[(uint32 1, ['A'], false, "
 									     "@a" EV_SANDBOX_LINK_TYPE " [], -2)]],)"));
 	} else if (g_str_equal (method_name, "GetLinks")) {
-		/* A NaN area: the link is left out */
+		/* A NaN area, and layers in a document without layers: the
+		 * links are left out */
 		g_autoptr(EvLinkDest) dest = ev_link_dest_new_page (0);
 		g_autoptr(EvLinkAction) action = ev_link_action_new_dest (dest);
 		g_autoptr(EvLink) link = ev_link_new ("x", action);
@@ -207,6 +237,8 @@ bad_reply (const gchar           *method_name,
 		g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_LINK_MAPPING_TYPE));
 		g_variant_builder_add (&builder, "((dddd)@" EV_SANDBOX_LINK_TYPE ")", NAN, 0.0, 1.0, 1.0,
 				       _ev_sandbox_link_serialize (link, NULL));
+		g_variant_builder_add (&builder, "((dddd)@" EV_SANDBOX_LINK_TYPE ")", 0.0, 0.0, 1.0, 1.0,
+				       layers_link (EV_LINK_ACTION_TYPE_LAYERS_STATE, 0, 1));
 		g_dbus_method_invocation_return_value (invocation, g_variant_new ("(a" EV_SANDBOX_LINK_MAPPING_TYPE ")",
 										  &builder));
 	} else if (g_str_equal (method_name, "FindLinkPage")) {
@@ -573,6 +605,128 @@ bad_images_reply (const gchar           *method_name,
 }
 #endif
 
+#if FAKE_HELPER_MODE == FAKE_BAD_LAYERS
+static guint n_layers_calls;
+/* Of handles 3 (in the tree) and 7 (in a link) */
+static gboolean layer_visible[8];
+
+static void
+bad_layers_tree_reply (GDBusMethodInvocation *invocation)
+{
+	g_autofree gchar *long_title = NULL;
+	GVariantBuilder builder;
+	guint i;
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_LAYER_ITEM_TYPE));
+	switch (n_layers_calls++) {
+	case 0:
+		for (i = 0; i <= EV_SANDBOX_MAX_LIST_LENGTH; i++)
+			g_variant_builder_add (&builder, EV_SANDBOX_LAYER_ITEM_TYPE,
+					       0, "many", -1, FALSE, 0);
+		break;
+	case 1:
+		for (i = 0; i <= EV_SANDBOX_MAX_OUTLINE_DEPTH + 1; i++)
+			g_variant_builder_add (&builder, EV_SANDBOX_LAYER_ITEM_TYPE,
+					       i, "deep", -1, FALSE, 0);
+		break;
+	case 2:
+		g_variant_builder_add (&builder, EV_SANDBOX_LAYER_ITEM_TYPE,
+				       1, "first", -1, FALSE, 0);
+		break;
+	case 3:
+		g_variant_builder_add (&builder, EV_SANDBOX_LAYER_ITEM_TYPE,
+				       0, "a", -1, FALSE, 0);
+		g_variant_builder_add (&builder, EV_SANDBOX_LAYER_ITEM_TYPE,
+				       2, "b", -1, FALSE, 0);
+		break;
+	case 4:
+		long_title = g_strnfill (EV_SANDBOX_MAX_STRING_LENGTH + 1, 'a');
+		g_variant_builder_add (&builder, EV_SANDBOX_LAYER_ITEM_TYPE,
+				       0, long_title, 3, FALSE, 0);
+		break;
+	case 5:
+		g_variant_builder_add (&builder, EV_SANDBOX_LAYER_ITEM_TYPE,
+				       0, "a", -2, FALSE, 0);
+		break;
+	case 6:
+		g_variant_builder_add (&builder, EV_SANDBOX_LAYER_ITEM_TYPE,
+				       0, "a", EV_SANDBOX_MAX_LAYERS, FALSE, 0);
+		break;
+	default:
+		g_variant_builder_add (&builder, EV_SANDBOX_LAYER_ITEM_TYPE,
+				       0, "Fake", 3, TRUE, 1);
+		break;
+	}
+	g_dbus_method_invocation_return_value (invocation,
+					       g_variant_new ("(@aa" EV_SANDBOX_LAYER_ITEM_TYPE ")",
+							      _ev_sandbox_optional_new ("a" EV_SANDBOX_LAYER_ITEM_TYPE,
+											g_variant_builder_end (&builder))));
+}
+
+static void
+bad_layer_links_reply (GDBusMethodInvocation *invocation)
+{
+	GVariant *links[] = {
+		layers_link (EV_LINK_ACTION_TYPE_LAYERS_STATE, -1, 1),
+		layers_link (EV_LINK_ACTION_TYPE_LAYERS_STATE, EV_SANDBOX_MAX_LAYERS, 1),
+		layers_link (EV_LINK_ACTION_TYPE_LAYERS_STATE, 7, EV_SANDBOX_MAX_LIST_LENGTH + 1),
+		layers_link (EV_LINK_ACTION_TYPE_NAMED, 7, 1),
+		/* Kept */
+		layers_link (EV_LINK_ACTION_TYPE_LAYERS_STATE, 7, 1),
+	};
+	GVariantBuilder builder;
+	guint i;
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_LINK_MAPPING_TYPE));
+	for (i = 0; i < G_N_ELEMENTS (links); i++)
+		g_variant_builder_add (&builder, "((dddd)@" EV_SANDBOX_LINK_TYPE ")",
+				       0.0, 0.0, 1.0, 1.0, links[i]);
+	g_dbus_method_invocation_return_value (invocation,
+					       g_variant_new ("(a" EV_SANDBOX_LINK_MAPPING_TYPE ")", &builder));
+}
+
+static void
+bad_layers_reply (const gchar           *method_name,
+		  GVariant              *parameters,
+		  GDBusMethodInvocation *invocation)
+{
+	gint32 handle;
+
+	if (g_str_equal (method_name, "Load")) {
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new_parsed ("({'n-pages': <1>, "
+									     "'page-sizes': <[(100.0, 100.0)]>, "
+									     "'backend': <'PdfDocument'>, "
+									     "'module': <'pdfdocument'>, "
+									     "'capabilities': <['EvDocumentLinks', "
+									     "'EvDocumentLayers']>, "
+									     "'has-layers': <true>},)"));
+	} else if (g_str_equal (method_name, "GetLayers")) {
+		bad_layers_tree_reply (invocation);
+	} else if (g_str_equal (method_name, "GetLinks")) {
+		bad_layer_links_reply (invocation);
+	} else if (g_str_equal (method_name, "ShowLayer") || g_str_equal (method_name, "HideLayer") ||
+		   g_str_equal (method_name, "IsLayerVisible")) {
+		/* As the helper, refuses the handles it did not send */
+		g_variant_get (parameters, "(i)", &handle);
+		if (handle != 3 && handle != 7) {
+			g_dbus_method_invocation_return_error (invocation, G_IO_ERROR,
+							       G_IO_ERROR_INVALID_ARGUMENT,
+							       "Invalid layer %d", handle);
+		} else if (g_str_equal (method_name, "IsLayerVisible")) {
+			g_dbus_method_invocation_return_value (invocation,
+							       g_variant_new ("(b)", layer_visible[handle]));
+		} else {
+			layer_visible[handle] = g_str_equal (method_name, "ShowLayer");
+			g_dbus_method_invocation_return_value (invocation, NULL);
+		}
+	} else {
+		g_dbus_method_invocation_return_error_literal (invocation, G_IO_ERROR,
+							       G_IO_ERROR_FAILED, "fake");
+	}
+}
+#endif
+
 static void
 method_call (GDBusConnection       *connection,
 	     const gchar           *sender,
@@ -591,6 +745,8 @@ method_call (GDBusConnection       *connection,
 	bad_attachments_reply (method_name, invocation);
 #elif FAKE_HELPER_MODE == FAKE_BAD_IMAGES
 	bad_images_reply (method_name, invocation);
+#elif FAKE_HELPER_MODE == FAKE_BAD_LAYERS
+	bad_layers_reply (method_name, parameters, invocation);
 #elif FAKE_HELPER_MODE == FAKE_NO_BACKEND
 	if (g_str_equal (method_name, "Load"))
 		g_dbus_method_invocation_return_error_literal (invocation, EV_DOCUMENT_ERROR,

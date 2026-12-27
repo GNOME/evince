@@ -732,6 +732,46 @@ action_new_dest (EvLinkDest *dest)
 	return action;
 }
 
+/* Radio button groups are ids that the backend makes from pointers:
+ * only whether a layer has one can be compared across processes */
+static void
+assert_layers_equal (EvLayer *expected,
+		     EvLayer *actual)
+{
+	g_assert_true (EV_IS_LAYER (actual));
+	g_assert_cmpint (ev_layer_is_parent (actual), ==, ev_layer_is_parent (expected));
+	g_assert_cmpint (ev_layer_get_rb_group (actual) != 0, ==, ev_layer_get_rb_group (expected) != 0);
+}
+
+/* What EvView does when a layers-state link is followed */
+static void
+follow_layers_link (EvDocument   *document,
+		    EvLinkAction *action)
+{
+	EvDocumentLayers *document_layers = EV_DOCUMENT_LAYERS (document);
+	GList *l;
+
+	for (l = ev_link_action_get_show_list (action); l != NULL; l = l->next)
+		ev_document_layers_show_layer (document_layers, l->data);
+	for (l = ev_link_action_get_hide_list (action); l != NULL; l = l->next)
+		ev_document_layers_hide_layer (document_layers, l->data);
+	for (l = ev_link_action_get_toggle_list (action); l != NULL; l = l->next) {
+		if (ev_document_layers_layer_is_visible (document_layers, l->data))
+			ev_document_layers_hide_layer (document_layers, l->data);
+		else
+			ev_document_layers_show_layer (document_layers, l->data);
+	}
+}
+
+static void
+assert_layer_lists_equal (GList *expected,
+			  GList *actual)
+{
+	g_assert_cmpuint (g_list_length (actual), ==, g_list_length (expected));
+	for (; expected != NULL; expected = expected->next, actual = actual->next)
+		assert_layers_equal (expected->data, actual->data);
+}
+
 static void
 assert_links_equal (EvLink *expected,
 		    EvLink *actual)
@@ -752,6 +792,16 @@ assert_links_equal (EvLink *expected,
 	}
 	g_assert_cmpint (ev_link_action_get_action_type (actual_action), ==,
 			 ev_link_action_get_action_type (expected_action));
+	if (ev_link_action_get_action_type (expected_action) == EV_LINK_ACTION_TYPE_LAYERS_STATE) {
+		/* Not compared by ev_link_action_equal() */
+		assert_layer_lists_equal (ev_link_action_get_show_list (expected_action),
+					  ev_link_action_get_show_list (actual_action));
+		assert_layer_lists_equal (ev_link_action_get_hide_list (expected_action),
+					  ev_link_action_get_hide_list (actual_action));
+		assert_layer_lists_equal (ev_link_action_get_toggle_list (expected_action),
+					  ev_link_action_get_toggle_list (actual_action));
+		return;
+	}
 	g_assert_true (ev_link_action_equal (expected_action, actual_action));
 	g_assert_cmpstr (ev_link_action_get_name (actual_action), ==,
 			 ev_link_action_get_name (expected_action));
@@ -2049,6 +2099,267 @@ test_marshal_attachments (void)
 	g_assert_cmpstr (ev_attachment_get_name (attachments->data), ==, "");
 	g_list_free_full (attachments, g_object_unref);
 	close (fd);
+}
+
+typedef struct {
+	guint32      depth;
+	const gchar *title;
+	gint32       handle;
+} LayerItem;
+
+static GVariant *
+layers_value (const LayerItem *items,
+	      guint            n_items)
+{
+	GVariantBuilder builder;
+	guint i;
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_LAYER_ITEM_TYPE));
+	for (i = 0; i < n_items; i++)
+		g_variant_builder_add (&builder, EV_SANDBOX_LAYER_ITEM_TYPE, items[i].depth,
+				       items[i].title, items[i].handle, FALSE, 0);
+
+	return g_variant_ref_sink (_ev_sandbox_optional_new ("a" EV_SANDBOX_LAYER_ITEM_TYPE,
+							     g_variant_builder_end (&builder)));
+}
+
+static void
+assert_layers_refused (const LayerItem *items,
+		       guint            n_items)
+{
+	g_autoptr(GVariant) value = layers_value (items, n_items);
+	g_autoptr(GError) error = NULL;
+
+	g_assert_null (_ev_sandbox_layers_model_parse (value, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+}
+
+/* A link of @type whose action toggles @n_layers layers of @handle */
+static GVariant *
+layers_link_value (EvLinkActionType type,
+		   gint32           handle,
+		   guint            n_layers)
+{
+	GVariantBuilder builder;
+	guint i;
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_LINK_LAYER_TYPE));
+	for (i = 0; i < n_layers; i++)
+		g_variant_builder_add (&builder, EV_SANDBOX_LINK_LAYER_TYPE, handle, FALSE, 0);
+
+	return g_variant_ref_sink (g_variant_new_parsed ("(@as [], [(%u, @a" EV_SANDBOX_LINK_DEST_TYPE " [], "
+							 "@as [], @as [], @as [], @as [], @as [], false, "
+							 "@a" EV_SANDBOX_LINK_LAYER_TYPE " [], "
+							 "@a" EV_SANDBOX_LINK_LAYER_TYPE " [], %@a"
+							 EV_SANDBOX_LINK_LAYER_TYPE ")])",
+							 (guint32) type, g_variant_builder_end (&builder)));
+}
+
+static void
+assert_layers_link_refused (EvLinkActionType type,
+			    gint32           handle,
+			    guint            n_layers,
+			    gboolean         with_layers)
+{
+	g_autoptr(GVariant) value = layers_link_value (type, handle, n_layers);
+	g_autoptr(GError) error = NULL;
+
+	g_assert_null (_ev_sandbox_link_parse (value, 1, with_layers, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+}
+
+static void
+assert_layer (EvLayer  *layer,
+	      gint32    handle,
+	      gboolean  is_parent,
+	      gint      rb_group)
+{
+	g_assert_true (EV_IS_LAYER (layer));
+	g_assert_cmpint (_ev_sandbox_layer_get_handle (layer), ==, handle);
+	g_assert_cmpint (ev_layer_is_parent (layer), ==, is_parent);
+	g_assert_cmpint (ev_layer_get_rb_group (layer), ==, rb_group);
+}
+
+static void
+append_layer_item (GListStore  *store,
+		   const gchar *title,
+		   EvLayer     *layer,
+		   GListStore  *children)
+{
+	g_autoptr(EvLayerItem) item = ev_layer_item_new (title, layer, G_LIST_MODEL (children));
+
+	g_list_store_append (store, item);
+}
+
+/* The item at @position of @model, or of its children if @child >= 0 */
+static EvLayerItem *
+get_layer_item (GListModel *model,
+		guint       position,
+		gint        child)
+{
+	g_autoptr(EvLayerItem) item = g_list_model_get_item (model, position);
+
+	g_assert_nonnull (item);
+	if (child < 0)
+		return g_steal_pointer (&item);
+
+	return g_list_model_get_item (ev_layer_item_get_children (item), child);
+}
+
+/*
+ * The layers keep their structure and the layers their handles, in the
+ * order the helper sent them; titles are plain text, kept as they are.
+ * Layers in links get handles of their own.
+ */
+static void
+test_marshal_layers (void)
+{
+	static const LayerItem first_deep[] = { { 1, "a", 0 } };
+	static const LayerItem jump[] = { { 0, "a", 0 }, { 2, "b", 1 } };
+	static const LayerItem bad_handle[] = { { 0, "a", -2 } };
+	static const LayerItem large_handle[] = { { 0, "a", EV_SANDBOX_MAX_LAYERS } };
+	g_autoptr(GPtrArray) layers = g_ptr_array_new_with_free_func (g_object_unref);
+	g_autoptr(GListStore) store = g_list_store_new (EV_TYPE_LAYER_ITEM);
+	g_autoptr(GListStore) children = g_list_store_new (EV_TYPE_LAYER_ITEM);
+	g_autoptr(GListStore) options = g_list_store_new (EV_TYPE_LAYER_ITEM);
+	g_autoptr(GListModel) model = NULL;
+	g_autoptr(GVariant) value = NULL;
+	g_autoptr(GVariant) none = NULL;
+	g_autoptr(GVariant) link_value = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(EvLayer) parent = ev_layer_new (TRUE, 0);
+	g_autoptr(EvLayer) child = ev_layer_new (FALSE, 5);
+	g_autoptr(EvLayer) option = ev_layer_new (FALSE, 5);
+	g_autoptr(EvLayerItem) first = NULL;
+	g_autoptr(EvLink) link = NULL;
+	g_autofree gchar *long_title = g_strnfill (EV_SANDBOX_MAX_STRING_LENGTH + 1, 'a');
+	g_autofree LayerItem *items = NULL;
+	EvLinkAction *action;
+	struct {
+		const gchar *title;
+		gint         rb_group;
+		gint32       handle;
+	} rows[4] = {
+		{ "One &amp; two", 0, 0 },
+		{ "<span size='900000'>Big</span>", 5, 1 },
+		{ "Not <markup", 0, -1 },
+		{ "Option", 5, 2 },
+	};
+	guint i;
+
+	append_layer_item (children, rows[1].title, child, NULL);
+	append_layer_item (store, rows[0].title, parent, children);
+	append_layer_item (options, rows[3].title, option, NULL);
+	append_layer_item (store, rows[2].title, NULL, options);
+
+	value = g_variant_ref_sink (_ev_sandbox_layers_model_serialize (G_LIST_MODEL (store), layers));
+	g_assert_cmpuint (layers->len, ==, 3);
+	g_assert_true (layers->pdata[0] == parent);
+	g_assert_true (layers->pdata[1] == child);
+	g_assert_true (layers->pdata[2] == option);
+
+	model = _ev_sandbox_layers_model_parse (value, &error);
+	g_assert_no_error (error);
+	g_assert_nonnull (model);
+	g_assert_cmpuint (g_list_model_get_n_items (model), ==, 2);
+
+	for (i = 0; i < G_N_ELEMENTS (rows); i++) {
+		g_autoptr(EvLayerItem) item = get_layer_item (model, i / 2, i % 2 == 0 ? -1 : 0);
+		EvLayer *layer = ev_layer_item_get_layer (item);
+
+		g_assert_cmpstr (ev_layer_item_get_title (item), ==, rows[i].title);
+		if (rows[i].handle == -1)
+			g_assert_null (layer);
+		else
+			assert_layer (layer, rows[i].handle, i == 0, rows[i].rb_group);
+		/* Items without children have no list of them */
+		if (i % 2 == 0)
+			g_assert_cmpuint (g_list_model_get_n_items (ev_layer_item_get_children (item)), ==, 1);
+		else
+			g_assert_null (ev_layer_item_get_children (item));
+	}
+
+	/* No layers at all */
+	none = g_variant_ref_sink (_ev_sandbox_layers_model_serialize (NULL, layers));
+	g_assert_null (_ev_sandbox_layers_model_parse (none, &error));
+	g_assert_no_error (error);
+
+	/* The layers of a link get handles after those of the tree */
+	link = link_new ("Layers", ev_link_action_new_layers_state (g_list_prepend (NULL, g_object_ref (parent)),
+								     NULL,
+								     g_list_prepend (NULL, g_object_ref (option))));
+	link_value = g_variant_ref_sink (_ev_sandbox_link_serialize (link, layers));
+	g_assert_cmpuint (layers->len, ==, 5);
+	g_clear_object (&link);
+	link = _ev_sandbox_link_parse (link_value, 1, TRUE, &error);
+	g_assert_no_error (error);
+	action = ev_link_get_action (link);
+	g_assert_cmpint (ev_link_action_get_action_type (action), ==, EV_LINK_ACTION_TYPE_LAYERS_STATE);
+	g_assert_cmpuint (g_list_length (ev_link_action_get_show_list (action)), ==, 1);
+	g_assert_null (ev_link_action_get_hide_list (action));
+	g_assert_cmpuint (g_list_length (ev_link_action_get_toggle_list (action)), ==, 1);
+	assert_layer (ev_link_action_get_show_list (action)->data, 3, TRUE, 0);
+	assert_layer (ev_link_action_get_toggle_list (action)->data, 4, FALSE, 5);
+	g_clear_object (&link);
+
+	/* Only in a document with layers */
+	g_assert_null (_ev_sandbox_link_parse (link_value, 1, FALSE, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+	g_clear_error (&error);
+
+	assert_layers_link_refused (EV_LINK_ACTION_TYPE_LAYERS_STATE, -1, 1, TRUE);
+	assert_layers_link_refused (EV_LINK_ACTION_TYPE_LAYERS_STATE, EV_SANDBOX_MAX_LAYERS, 1, TRUE);
+	assert_layers_link_refused (EV_LINK_ACTION_TYPE_LAYERS_STATE, 7,
+				    EV_SANDBOX_MAX_LIST_LENGTH + 1, TRUE);
+	/* Other links have no layers */
+	assert_layers_link_refused (EV_LINK_ACTION_TYPE_NAMED, 7, 1, TRUE);
+	g_clear_pointer (&link_value, g_variant_unref);
+	link_value = layers_link_value (EV_LINK_ACTION_TYPE_LAYERS_STATE, 7, 1);
+	link = _ev_sandbox_link_parse (link_value, 1, TRUE, &error);
+	g_assert_no_error (error);
+	assert_layer (ev_link_action_get_toggle_list (ev_link_get_action (link))->data, 7, FALSE, 0);
+	g_clear_object (&link);
+
+	/* Once the helper keeps too many layers, the items of the tree
+	 * have no layer and those of links are left out */
+	while (layers->len < EV_SANDBOX_MAX_LAYERS)
+		g_ptr_array_add (layers, g_object_ref (parent));
+	g_assert_cmpint (_ev_sandbox_layers_add (layers, parent), ==, -1);
+	link = link_new ("Layers", ev_link_action_new_layers_state (g_list_prepend (NULL, g_object_ref (parent)),
+								     NULL, NULL));
+	g_clear_pointer (&link_value, g_variant_unref);
+	link_value = g_variant_ref_sink (_ev_sandbox_link_serialize (link, layers));
+	g_clear_object (&link);
+	link = _ev_sandbox_link_parse (link_value, 1, TRUE, &error);
+	g_assert_no_error (error);
+	g_assert_null (ev_link_action_get_show_list (ev_link_get_action (link)));
+	g_clear_pointer (&value, g_variant_unref);
+	value = g_variant_ref_sink (_ev_sandbox_layers_model_serialize (G_LIST_MODEL (store), layers));
+	g_clear_object (&model);
+	model = _ev_sandbox_layers_model_parse (value, &error);
+	g_assert_no_error (error);
+	first = get_layer_item (model, 0, -1);
+	g_assert_cmpstr (ev_layer_item_get_title (first), ==, rows[0].title);
+	g_assert_null (ev_layer_item_get_layer (first));
+
+	assert_layers_refused (first_deep, G_N_ELEMENTS (first_deep));
+	assert_layers_refused (jump, G_N_ELEMENTS (jump));
+	assert_layers_refused (bad_handle, G_N_ELEMENTS (bad_handle));
+	assert_layers_refused (large_handle, G_N_ELEMENTS (large_handle));
+	items = g_new0 (LayerItem, EV_SANDBOX_MAX_LIST_LENGTH + 1);
+	for (i = 0; i <= EV_SANDBOX_MAX_OUTLINE_DEPTH + 1; i++) {
+		items[i].depth = i;
+		items[i].title = "deep";
+	}
+	assert_layers_refused (items, EV_SANDBOX_MAX_OUTLINE_DEPTH + 2);
+	items[0].title = long_title;
+	assert_layers_refused (items, 1);
+	for (i = 0; i <= EV_SANDBOX_MAX_LIST_LENGTH; i++) {
+		items[i].depth = 0;
+		items[i].title = "many";
+		items[i].handle = -1;
+	}
+	assert_layers_refused (items, EV_SANDBOX_MAX_LIST_LENGTH + 1);
 }
 
 /* Pixbufs keep their pixels, and the rows of any rowstride */
@@ -4009,6 +4320,77 @@ test_bad_images (void)
 	restore_helper (real);
 }
 
+/* A helper whose layers trees the viewer must refuse, and whose links
+ * have layers it must refuse, but one */
+static void
+test_bad_layers (void)
+{
+	g_autofree gchar *uri = get_data_uri ("4-page.pdf");
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GListModel) model = NULL;
+	g_autoptr(EvLayerItem) item = NULL;
+	gchar *real = use_fake_helper ("bad-layers");
+	EvDocumentLayers *document_layers;
+	EvMappingList *links;
+	EvLinkAction *action;
+	EvDocument *document;
+	EvLayer *layer;
+	EvPage *page;
+	guint i;
+
+	/* As for images: the over-long tree takes long to decode under ASan */
+	_ev_sandbox_document_set_timeouts (SHORT_TIMEOUT_MS, SHORT_TIMEOUT_MS, 0);
+
+	document = _ev_sandbox_document_new (EV_SANDBOX_METHOD_NONE, EV_SANDBOX_FLAGS_NONE,
+					     NULL, &error);
+	g_assert_no_error (error);
+	document = _ev_sandbox_document_load_typed (document, uri, NULL, -1, NULL,
+						    EV_DOCUMENT_LOAD_FLAG_NONE, NULL, &error);
+	g_assert_no_error (error);
+	g_assert_true (EV_IS_DOCUMENT_LAYERS (document));
+	document_layers = EV_DOCUMENT_LAYERS (document);
+	g_assert_true (ev_document_layers_has_layers (document_layers));
+
+	/* Too many rows, too deep, first row not at the top, a level
+	 * skipped, a title too long, handles out of range */
+	for (i = 0; i < 7; i++) {
+		expect_refused ("*layers refused: Invalid layers*");
+		g_assert_null (ev_document_layers_get_layers (document_layers));
+		g_test_assert_expected_messages ();
+	}
+
+	model = ev_document_layers_get_layers (document_layers);
+	g_assert_nonnull (model);
+	item = g_list_model_get_item (model, 0);
+	g_assert_nonnull (item);
+	g_assert_cmpstr (ev_layer_item_get_title (item), ==, "Fake");
+	layer = ev_layer_item_get_layer (item);
+	g_assert_true (ev_layer_is_parent (layer));
+	g_assert_cmpint (ev_layer_get_rb_group (layer), ==, 1);
+	g_assert_false (ev_document_layers_layer_is_visible (document_layers, layer));
+	ev_document_layers_show_layer (document_layers, layer);
+	g_assert_true (ev_document_layers_layer_is_visible (document_layers, layer));
+	ev_document_layers_hide_layer (document_layers, layer);
+	g_assert_false (ev_document_layers_layer_is_visible (document_layers, layer));
+
+	/* Handles out of range, too many layers, layers in another kind
+	 * of link */
+	page = ev_document_get_page (document, 0);
+	links = ev_document_links_get_links (EV_DOCUMENT_LINKS (document), page);
+	g_object_unref (page);
+	g_assert_cmpuint (ev_mapping_list_length (links), ==, 1);
+	action = ev_link_get_action (ev_mapping_list_nth (links, 0)->data);
+	g_assert_cmpuint (g_list_length (ev_link_action_get_toggle_list (action)), ==, 1);
+	follow_layers_link (document, action);
+	g_assert_true (ev_document_layers_layer_is_visible (document_layers,
+							    ev_link_action_get_toggle_list (action)->data));
+	g_assert_false (ev_document_layers_layer_is_visible (document_layers, layer));
+	ev_mapping_list_unref (links);
+
+	g_object_unref (document);
+	restore_helper (real);
+}
+
 /* Pages larger than a surface may be, as in-process */
 static void
 test_large_page (void)
@@ -4065,6 +4447,183 @@ test_encrypted_no_backend (void)
 	restore_helper (real);
 }
 
+/* Walks two layer models, which must be equal, and collects their
+ * layers in depth-first order */
+static void
+assert_layer_models_equal (GListModel *expected,
+			   GListModel *actual,
+			   GPtrArray  *expected_layers,
+			   GPtrArray  *actual_layers,
+			   guint      *n_items)
+{
+	guint i, n = expected != NULL ? g_list_model_get_n_items (expected) : 0;
+
+	g_assert_cmpuint (actual != NULL ? g_list_model_get_n_items (actual) : 0, ==, n);
+	for (i = 0; i < n; i++) {
+		g_autoptr(EvLayerItem) a = g_list_model_get_item (expected, i);
+		g_autoptr(EvLayerItem) b = g_list_model_get_item (actual, i);
+		EvLayer *layer_a = ev_layer_item_get_layer (a);
+		EvLayer *layer_b = ev_layer_item_get_layer (b);
+
+		g_assert_cmpstr (ev_layer_item_get_title (b), ==, ev_layer_item_get_title (a));
+		if (layer_a == NULL) {
+			g_assert_null (layer_b);
+		} else {
+			assert_layers_equal (layer_a, layer_b);
+			g_ptr_array_add (expected_layers, g_object_ref (layer_a));
+			g_ptr_array_add (actual_layers, g_object_ref (layer_b));
+		}
+		(*n_items)++;
+
+		assert_layer_models_equal (ev_layer_item_get_children (a),
+					   ev_layer_item_get_children (b),
+					   expected_layers, actual_layers, n_items);
+	}
+}
+
+static guint32
+get_pixel (cairo_surface_t *surface,
+	   gint             x,
+	   gint             y)
+{
+	const guint8 *data = cairo_image_surface_get_data (surface);
+
+	return *(const guint32 *) (data + y * cairo_image_surface_get_stride (surface) + x * 4) & 0xffffff;
+}
+
+/* The colours of the squares of test-layers.pdf, white if hidden */
+static void
+assert_layer_squares (EvDocument  *document,
+		      const gchar *expected)
+{
+	static const struct {
+		gint     x, y;
+		guint32  colour;
+	} squares[] = {
+		{ 35, 45, 0x808080 }, { 75, 45, 0xff0000 }, { 115, 45, 0x00ff00 },
+		{ 155, 45, 0x0000ff }, { 35, 105, 0xffff00 },
+	};
+	cairo_surface_t *surface = render_page (document, 0, 0, 1.0);
+	gchar shown[G_N_ELEMENTS (squares) + 1] = { 0 };
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (squares); i++) {
+		guint32 pixel = get_pixel (surface, squares[i].x, squares[i].y);
+
+		g_assert_true (pixel == squares[i].colour || pixel == 0xffffff);
+		shown[i] = pixel == squares[i].colour ? '1' : '0';
+	}
+	cairo_surface_destroy (surface);
+	g_assert_cmpstr (shown, ==, expected);
+}
+
+static void
+assert_layers_visible (EvDocument  *document,
+		       GPtrArray   *layers,
+		       const gchar *expected)
+{
+	g_autofree gchar *visible = g_strnfill (layers->len, '0');
+	guint i;
+
+	for (i = 0; i < layers->len; i++)
+		if (ev_document_layers_layer_is_visible (EV_DOCUMENT_LAYERS (document), layers->pdata[i]))
+			visible[i] = '1';
+	g_assert_cmpstr (visible, ==, expected);
+}
+
+/*
+ * The layers tree is that of the in-process backend, and showing or
+ * hiding a layer, from the tree or by a link, changes the pages
+ * rendered afterwards and the visibility the tree reports, as
+ * in-process.
+ */
+static void
+test_layers (gconstpointer data)
+{
+	EvSandboxMethod method = GPOINTER_TO_INT (data);
+	g_autoptr(GPtrArray) layers_a = g_ptr_array_new_with_free_func (g_object_unref);
+	g_autoptr(GPtrArray) layers_b = g_ptr_array_new_with_free_func (g_object_unref);
+	g_autoptr(GListModel) model_a = NULL;
+	g_autoptr(GListModel) model_b = NULL;
+	g_autoptr(EvLayer) foreign = ev_layer_new (FALSE, 0);
+	EvDocument *documents[2];
+	EvMappingList *links[2];
+	EvPage *page;
+	guint i, j, n_items = 0;
+
+	if (!require_method (method) || !require_backend ("test-layers.pdf"))
+		return;
+
+	documents[0] = load_in_process ("test-layers.pdf", NULL);
+	documents[1] = load_sandboxed_or_fail (method, "test-layers.pdf");
+	g_assert_nonnull (documents[0]);
+	g_assert_true (EV_IS_DOCUMENT_LAYERS (documents[1]));
+	g_assert_true (ev_document_layers_has_layers (EV_DOCUMENT_LAYERS (documents[1])));
+
+	model_a = ev_document_layers_get_layers (EV_DOCUMENT_LAYERS (documents[0]));
+	model_b = ev_document_layers_get_layers (EV_DOCUMENT_LAYERS (documents[1]));
+	g_assert_nonnull (model_b);
+	assert_layer_models_equal (model_a, model_b, layers_a, layers_b, &n_items);
+	/* "Options" is a title */
+	g_assert_cmpuint (n_items, ==, 6);
+	g_assert_cmpuint (layers_b->len, ==, 5);
+
+	/* Parent, Child <one> & co, Child two, Option A, Option B */
+	for (i = 0; i < 2; i++) {
+		GPtrArray *layers = i == 0 ? layers_a : layers_b;
+
+		assert_layers_visible (documents[i], layers, "11010");
+		assert_layer_squares (documents[i], "11010");
+
+		/* As the layers sidebar does */
+		ev_document_layers_hide_layer (EV_DOCUMENT_LAYERS (documents[i]), layers->pdata[1]);
+		ev_document_layers_show_layer (EV_DOCUMENT_LAYERS (documents[i]), layers->pdata[2]);
+		assert_layers_visible (documents[i], layers, "10110");
+		assert_layer_squares (documents[i], "10110");
+
+		page = ev_document_get_page (documents[i], 0);
+		links[i] = ev_document_links_get_links (EV_DOCUMENT_LINKS (documents[i]), page);
+		g_object_unref (page);
+		g_assert_cmpuint (ev_mapping_list_length (links[i]), ==, 2);
+	}
+
+	for (j = 0; j < 2; j++)
+		assert_links_equal (ev_mapping_list_nth (links[0], j)->data,
+				    ev_mapping_list_nth (links[1], j)->data);
+
+	for (i = 0; i < 2; i++) {
+		GPtrArray *layers = i == 0 ? layers_a : layers_b;
+
+		/* Shows Option B, which hides Option A, of its radio group */
+		follow_layers_link (documents[i],
+				    ev_link_get_action (ev_mapping_list_get_data (links[i], 40, 270)));
+		assert_layers_visible (documents[i], layers, "10101");
+		assert_layer_squares (documents[i], "10101");
+
+		/* Hides Child <one> & co, toggles Parent and Child two */
+		follow_layers_link (documents[i],
+				    ev_link_get_action (ev_mapping_list_get_data (links[i], 90, 270)));
+		assert_layers_visible (documents[i], layers, "00001");
+		assert_layer_squares (documents[i], "00001");
+
+		ev_mapping_list_unref (links[i]);
+	}
+
+	/* A layer that did not come from the helper */
+	g_test_expect_message ("EvinceDocument", G_LOG_LEVEL_WARNING, "*not from the document helper*");
+	g_assert_false (ev_document_layers_layer_is_visible (EV_DOCUMENT_LAYERS (documents[1]),
+							     foreign));
+	g_test_assert_expected_messages ();
+
+	g_object_unref (documents[0]);
+	g_object_unref (documents[1]);
+
+	documents[1] = load_sandboxed_or_fail (method, "shapes.pdf");
+	g_assert_false (ev_document_layers_has_layers (EV_DOCUMENT_LAYERS (documents[1])));
+	g_assert_null (ev_document_layers_get_layers (EV_DOCUMENT_LAYERS (documents[1])));
+	g_object_unref (documents[1]);
+}
+
 /* Layers-state links keep their layers, which act on the document's */
 static void
 test_layer_links (gconstpointer data)
@@ -4092,25 +4651,19 @@ test_layer_links (gconstpointer data)
 	g_assert_cmpuint (ev_mapping_list_length (list_b), ==, ev_mapping_list_length (list_a));
 
 	for (i = 0; i < ev_mapping_list_length (list_a); i++) {
-		EvLinkAction *action_a = ev_link_get_action (ev_mapping_list_nth (list_a, i)->data);
-		EvLinkAction *action_b = ev_link_get_action (ev_mapping_list_nth (list_b, i)->data);
+		EvLink *link_a = ev_mapping_list_nth (list_a, i)->data;
+		EvLink *link_b = ev_mapping_list_nth (list_b, i)->data;
+		EvLinkAction *action = ev_link_get_action (link_b);
 		EvLayer *layer;
 
-		if (action_a == NULL ||
-		    ev_link_action_get_action_type (action_a) != EV_LINK_ACTION_TYPE_LAYERS_STATE)
+		assert_links_equal (link_a, link_b);
+		if (action == NULL ||
+		    ev_link_action_get_action_type (action) != EV_LINK_ACTION_TYPE_LAYERS_STATE)
 			continue;
 
-		n_layers++;
-		g_assert_nonnull (action_b);
-		g_assert_cmpint (ev_link_action_get_action_type (action_b), ==,
-				 EV_LINK_ACTION_TYPE_LAYERS_STATE);
-		g_assert_null (ev_link_action_get_show_list (action_b));
-		g_assert_null (ev_link_action_get_hide_list (action_b));
-		g_assert_cmpuint (g_list_length (ev_link_action_get_toggle_list (action_b)), ==,
-				  g_list_length (ev_link_action_get_toggle_list (action_a)));
-
 		/* The toggled layer, "Hidden layer", is off by default */
-		layer = ev_link_action_get_toggle_list (action_b)->data;
+		n_layers++;
+		layer = ev_link_action_get_toggle_list (action)->data;
 		g_assert_false (ev_document_layers_layer_is_visible (EV_DOCUMENT_LAYERS (document), layer));
 		ev_document_layers_show_layer (EV_DOCUMENT_LAYERS (document), layer);
 		g_assert_true (ev_document_layers_layer_is_visible (EV_DOCUMENT_LAYERS (document), layer));
@@ -4951,6 +5504,7 @@ add_tests (const gchar    *prefix,
 		{ "synctex-not-in-viewer", test_synctex_not_in_viewer },
 		{ "attachments", test_attachments },
 		{ "images", test_images },
+		{ "layers", test_layers },
 		{ "document-dir-djvu", test_document_dir_djvu },
 		{ "document-dir-dvi", test_document_dir_dvi },
 		{ "document-dir-home", test_document_dir_home },
@@ -4997,6 +5551,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/sandbox/marshal/synctex", test_marshal_synctex);
 	g_test_add_func ("/sandbox/marshal/attachments", test_marshal_attachments);
 	g_test_add_func ("/sandbox/marshal/images", test_marshal_images);
+	g_test_add_func ("/sandbox/marshal/layers", test_marshal_layers);
 	g_test_add_func ("/sandbox/helper/hung-handshake", test_hung_handshake);
 	g_test_add_func ("/sandbox/helper/hung-load", test_hung_load);
 	g_test_add_func ("/sandbox/helper/remote-errors", test_remote_errors);
@@ -5004,6 +5559,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/sandbox/helper/odd-replies", test_odd_replies);
 	g_test_add_func ("/sandbox/helper/bad-attachments", test_bad_attachments);
 	g_test_add_func ("/sandbox/helper/bad-images", test_bad_images);
+	g_test_add_func ("/sandbox/helper/bad-layers", test_bad_layers);
 	g_test_add_func ("/sandbox/helper/large-page", test_large_page);
 	g_test_add_func ("/sandbox/helper/encrypted-no-backend", test_encrypted_no_backend);
 	g_test_add_func ("/sandbox/helper/check", test_check);
