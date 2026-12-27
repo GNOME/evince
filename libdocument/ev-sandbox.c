@@ -331,13 +331,6 @@ path_is_under_or_contains (const gchar *path,
 }
 
 /*
- * Adds a read-only bind mount for software installed outside /usr
- * (jhbuild prefix, build tree).  @paths holds pairs of real path and
- * mount point.  Refuses anything that is, or contains, the home, data,
- * config, cache or runtime directories of the user, and system
- * directories with sockets or kernel interfaces.
- */
-/*
  * Whether the real path @real is, or contains, the home, data, config,
  * cache or runtime directories of the user, or is under or contains a
  * system directory with sockets or kernel interfaces.  The temporary
@@ -375,6 +368,13 @@ is_private_path (const gchar *real,
 	return FALSE;
 }
 
+/*
+ * Adds a read-only bind mount for software installed outside /usr
+ * (jhbuild prefix, build tree).  @paths holds pairs of real path and
+ * mount point.  Refuses anything that is, or contains, the home, data,
+ * config, cache or runtime directories of the user, and system
+ * directories with sockets or kernel interfaces.
+ */
 static void
 add_ro_path (GPtrArray   *paths,
 	     const gchar *path)
