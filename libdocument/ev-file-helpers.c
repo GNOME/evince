@@ -127,6 +127,24 @@ _ev_file_helpers_shutdown (void)
 	g_clear_pointer (&tmp_dir, g_free);
 }
 
+/*
+ * Whether @file is in the temporary directory of this process, at any
+ * depth: copies of remote documents, uncompressed documents, saved
+ * attachments and images.
+ */
+gboolean
+_ev_file_is_in_tmp_dir (GFile *file)
+{
+	g_autoptr(GFile) dir = NULL;
+
+	if (tmp_dir == NULL)
+		return FALSE;
+
+	dir = g_file_new_for_path (tmp_dir);
+
+	return g_file_has_prefix (file, dir);
+}
+
 /**
  * ev_mkstemp:
  * @tmpl: a template string; must contain 'XXXXXX', but not necessarily as a suffix

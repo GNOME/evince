@@ -309,7 +309,9 @@ _ev_document_factory_shutdown (void)
  * whenever it is available.  Returns %FALSE with @error set when the
  * sandbox is required but cannot be used.  The helper can read the
  * directory of @file, if it is a local file (see
- * _ev_sandbox_get_document_dir()).
+ * _ev_sandbox_get_document_dir()) outside the temporary directory of
+ * the viewer: there are only the viewer's copies of documents, never
+ * the files a document refers to.
  */
 static gboolean
 sandbox_document_new (EvDocument   **document,
@@ -343,7 +345,7 @@ sandbox_document_new (EvDocument   **document,
 			return FALSE;
 		}
 
-		if (file != NULL)
+		if (file != NULL && !_ev_file_is_in_tmp_dir (file))
 			path = g_file_get_path (file);
 		*document = _ev_sandbox_document_new_full (method, flags, path, cancellable, error);
 		return *document != NULL;

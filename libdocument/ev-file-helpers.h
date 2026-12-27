@@ -41,6 +41,8 @@ void        _ev_file_helpers_init     (void);
 
 void        _ev_file_helpers_shutdown (void);
 
+gboolean    _ev_file_is_in_tmp_dir    (GFile             *file);
+
 EV_PUBLIC
 int          ev_mkstemp               (const char        *tmpl,
                                        char             **file_name,

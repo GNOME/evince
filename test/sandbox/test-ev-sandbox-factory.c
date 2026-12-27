@@ -349,6 +349,38 @@ test_no_recursion (void)
 	g_unsetenv ("EV_SANDBOX_HELPER");
 }
 
+/* An indirect DjVu document in @dir: index.djvu and a file per page */
+static gchar *
+make_indirect_djvu (const gchar *dir)
+{
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *djvmcvt = g_find_program_in_path ("djvmcvt");
+	g_autofree gchar *bundled = get_data_path ("shapes.djvu");
+	const gchar *argv[] = { djvmcvt, "-i", bundled, dir, "index.djvu", NULL };
+	gint status;
+
+	g_spawn_sync (NULL, (gchar **) argv, NULL, G_SPAWN_STDOUT_TO_DEV_NULL,
+		      NULL, NULL, NULL, NULL, &status, &error);
+	g_assert_no_error (error);
+	g_assert_true (g_spawn_check_wait_status (status, NULL));
+
+	return g_build_filename (dir, "index.djvu", NULL);
+}
+
+static void
+remove_dir (const gchar *dir)
+{
+	g_autoptr(GDir) entries = g_dir_open (dir, 0, NULL);
+	const gchar *name;
+
+	while ((name = g_dir_read_name (entries)) != NULL) {
+		g_autofree gchar *entry = g_build_filename (dir, name, NULL);
+
+		g_unlink (entry);
+	}
+	g_rmdir (dir);
+}
+
 /*
  * The helper can read the directory of a document loaded from a URI or
  * a GFile: the pages of an indirect DjVu document are files next to it
@@ -357,33 +389,15 @@ static void
 test_document_dir (void)
 {
 	g_autoptr(GError) error = NULL;
-	g_autofree gchar *djvmcvt = g_find_program_in_path ("djvmcvt");
-	g_autofree gchar *bundled = get_data_path ("shapes.djvu");
 	g_autofree gchar *dir = NULL;
 	g_autofree gchar *path = NULL;
 	g_autofree gchar *uri = NULL;
 	g_autoptr(GFile) file = NULL;
-	g_autoptr(GDir) entries = NULL;
-	const gchar *name;
 	EvDocument *document;
-	gint status;
-
-	if (!EV_TEST_HAVE_DJVU || djvmcvt == NULL) {
-		g_test_skip ("No DjVu backend or djvmcvt");
-		return;
-	}
 
 	dir = g_dir_make_tmp ("ev-sandbox-factory-XXXXXX", &error);
 	g_assert_no_error (error);
-	{
-		const gchar *argv[] = { djvmcvt, "-i", bundled, dir, "index.djvu", NULL };
-
-		g_spawn_sync (NULL, (gchar **) argv, NULL, G_SPAWN_STDOUT_TO_DEV_NULL,
-			      NULL, NULL, NULL, NULL, &status, &error);
-		g_assert_no_error (error);
-		g_assert_true (g_spawn_check_wait_status (status, NULL));
-	}
-	path = g_build_filename (dir, "index.djvu", NULL);
+	path = make_indirect_djvu (dir);
 	uri = g_filename_to_uri (path, NULL, NULL);
 	file = g_file_new_for_path (path);
 
@@ -400,13 +414,54 @@ test_document_dir (void)
 	g_assert_true (is_sandboxed (document));
 	g_object_unref (document);
 
-	entries = g_dir_open (dir, 0, NULL);
-	while ((name = g_dir_read_name (entries)) != NULL) {
-		g_autofree gchar *entry = g_build_filename (dir, name, NULL);
+	remove_dir (dir);
+}
 
-		g_unlink (entry);
-	}
-	g_rmdir (dir);
+/*
+ * Not the viewer's temporary directory: the viewer copies remote
+ * documents there, alone, next to other temporary files of its own
+ */
+static void
+test_document_dir_tmp (void)
+{
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *uri = NULL;
+	g_autofree gchar *contents = NULL;
+	g_autoptr(GFile) copy = NULL;
+	gsize length;
+	EvDocument *document;
+
+	set_sandbox ("none");
+
+	/* A copy of a document */
+	copy = ev_mkstemp_file ("document.XXXXXX-shapes.pdf", &error);
+	g_assert_no_error (error);
+	path = get_data_path ("shapes.pdf");
+	g_file_get_contents (path, &contents, &length, &error);
+	g_assert_no_error (error);
+	g_file_replace_contents (copy, contents, length, NULL, FALSE,
+				 G_FILE_CREATE_NONE, NULL, NULL, &error);
+	g_assert_no_error (error);
+	document = ev_document_factory_get_document_for_gfile (copy, EV_DOCUMENT_LOAD_FLAG_NONE,
+							       NULL, &error);
+	g_assert_no_error (error);
+	assert_sandboxed_shapes (document);
+	g_object_unref (document);
+	g_file_delete (copy, NULL, NULL);
+
+	/* The pages are not found */
+	dir = ev_mkdtemp ("indirect.XXXXXX", &error);
+	g_assert_no_error (error);
+	g_free (path);
+	path = make_indirect_djvu (dir);
+	uri = g_filename_to_uri (path, NULL, NULL);
+	document = ev_document_factory_get_document (uri, &error);
+	g_assert_null (document);
+	g_assert_nonnull (error);
+
+	remove_dir (dir);
 }
 
 /* The policy is read once per process: each case runs in a new one */
@@ -433,6 +488,12 @@ skip_no_pdf (void)
 	g_test_skip ("PDF backend not built");
 }
 
+static void
+skip_no_djvu (void)
+{
+	g_test_skip ("No DjVu backend or djvmcvt");
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -440,6 +501,7 @@ main (int argc, char *argv[])
 		const gchar *path;
 		GTestFunc    func;
 		gboolean     needs_pdf;
+		gboolean     needs_djvu;
 	} tests[] = {
 		{ "/sandbox/factory/unset-in-process", test_unset_in_process, TRUE },
 		{ "/sandbox/factory/off-in-process", test_off_in_process, TRUE },
@@ -453,16 +515,22 @@ main (int argc, char *argv[])
 		{ "/sandbox/factory/password", test_password, TRUE },
 		{ "/sandbox/factory/invalid", test_invalid, FALSE },
 		{ "/sandbox/factory/no-recursion", test_no_recursion, TRUE },
-		{ "/sandbox/factory/document-dir", test_document_dir, FALSE },
+		{ "/sandbox/factory/document-dir", test_document_dir, FALSE, TRUE },
+		{ "/sandbox/factory/document-dir-tmp", test_document_dir_tmp, TRUE, TRUE },
 	};
+	g_autofree gchar *djvmcvt = g_find_program_in_path ("djvmcvt");
+	gboolean have_djvu = EV_TEST_HAVE_DJVU && djvmcvt != NULL;
 	guint i;
 
 	g_test_init (&argc, &argv, NULL);
 	/* No warnings are expected, also with EV_SANDBOX=none */
 
+	/* Skipped here: a subprocess that skips its test does not pass */
 	for (i = 0; i < G_N_ELEMENTS (tests); i++) {
 		if (tests[i].needs_pdf && !EV_TEST_HAVE_PDF)
 			g_test_add_func (tests[i].path, skip_no_pdf);
+		else if (tests[i].needs_djvu && !have_djvu)
+			g_test_add_func (tests[i].path, skip_no_djvu);
 		else
 			g_test_add_data_func (tests[i].path, (gconstpointer) tests[i].func,
 					      run_in_subprocess);
