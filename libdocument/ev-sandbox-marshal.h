@@ -85,6 +85,9 @@ G_BEGIN_DECLS
  * title without a layer), is parent, radio button group */
 #define EV_SANDBOX_LAYER_ITEM_TYPE "(usibi)"
 
+/* A row of the fonts model: name, details (Pango markup) */
+#define EV_SANDBOX_FONT_TYPE "(ss)"
+
 /* Upper bounds the viewer accepts from the helper */
 #define EV_SANDBOX_MAX_STRING_LENGTH   (64 * 1024)
 #define EV_SANDBOX_MAX_COORDINATE      1.0e7
@@ -184,6 +187,10 @@ gint32         _ev_sandbox_layer_get_handle         (EvLayer               *laye
 GVariant      *_ev_sandbox_layers_model_serialize   (GListModel            *model,
 						     GPtrArray             *layers);
 GListModel    *_ev_sandbox_layers_model_parse       (GVariant              *value,
+						     GError               **error);
+
+GVariant      *_ev_sandbox_fonts_serialize          (GListModel            *fonts);
+GListModel    *_ev_sandbox_fonts_parse              (GVariant              *value,
 						     GError               **error);
 
 G_END_DECLS

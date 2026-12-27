@@ -41,6 +41,7 @@
 
 #include "ev-document-attachments.h"
 #include "ev-document-find.h"
+#include "ev-document-fonts.h"
 #include "ev-document-images.h"
 #include "ev-document-layers.h"
 #include "ev-document-info.h"
@@ -63,6 +64,8 @@
 
 /* Named destinations resolved to pages, per document */
 #define MAX_NAMED_PAGES      (64 * 1024)
+/* Distinct fonts summaries kept, per document: backends have two */
+#define MAX_FONTS_SUMMARIES  16
 
 /* Can be shortened by tests */
 static gint handshake_timeout_ms = HANDSHAKE_TIMEOUT_MS;
@@ -130,10 +133,13 @@ struct _EvSandboxDocument {
 	/* The helper exited or was stopped: every call fails at once */
 	gboolean         helper_lost;
 
-	/* Not moved: per instance; protects named_pages, text_lengths and
-	 * the page sizes and labels fetched after a load without cache */
+	/* Not moved: per instance; protects the tables below, text_lengths
+	 * and the page sizes and labels fetched after a load without cache */
 	GMutex           cache_lock;
 	GHashTable      *named_pages;
+	/* Every fonts summary returned, kept for the document's life as
+	 * callers do not own it */
+	GHashTable      *fonts_summaries;
 };
 
 struct _EvSandboxDocumentClass {
@@ -213,6 +219,7 @@ ev_sandbox_document_finalize (GObject *object)
 	g_free (self->backend);
 	g_free (self->module);
 	g_clear_pointer (&self->named_pages, g_hash_table_unref);
+	g_clear_pointer (&self->fonts_summaries, g_hash_table_unref);
 	g_mutex_clear (&self->cache_lock);
 
 	G_OBJECT_CLASS (_ev_sandbox_document_parent_class)->finalize (object);
@@ -2102,6 +2109,100 @@ ev_sandbox_document_layers_iface_init (gpointer g_iface,
 	iface->layer_is_visible = ev_sandbox_document_layers_layer_is_visible;
 }
 
+static void
+ev_sandbox_document_fonts_scan (EvDocumentFonts *document_fonts)
+{
+	EvSandboxDocument *self = EV_SANDBOX_DOCUMENT (document_fonts);
+	g_autoptr(GVariant) reply = NULL;
+	g_autoptr(GError) error = NULL;
+
+	reply = call_helper (self, "ScanFonts", NULL, "()", render_timeout_ms, &error);
+	if (reply == NULL)
+		report_failure (self, "Sandboxed fonts scan failed: %s", error->message);
+}
+
+static GListModel *
+ev_sandbox_document_fonts_get_fonts (EvDocumentFonts *document_fonts)
+{
+	EvSandboxDocument *self = EV_SANDBOX_DOCUMENT (document_fonts);
+	g_autoptr(GVariant) reply = NULL;
+	g_autoptr(GVariant) maybe = NULL;
+	g_autoptr(GVariant) value = NULL;
+	g_autoptr(GError) error = NULL;
+	GListModel *fonts = NULL;
+
+	reply = call_helper (self, "GetFonts", NULL, "(aa" EV_SANDBOX_FONT_TYPE ")",
+			     render_timeout_ms, &error);
+	if (reply == NULL) {
+		report_failure (self, "Sandboxed fonts failed: %s", error->message);
+		return NULL;
+	}
+
+	g_variant_get (reply, "(@aa" EV_SANDBOX_FONT_TYPE ")", &maybe);
+	if (_ev_sandbox_optional_get (maybe, &value, &error) && value != NULL)
+		fonts = _ev_sandbox_fonts_parse (value, &error);
+	if (error != NULL)
+		report_failure (self, "Sandboxed fonts refused: %s", error->message);
+
+	return fonts;
+}
+
+static const gchar *
+ev_sandbox_document_fonts_get_fonts_summary (EvDocumentFonts *document_fonts)
+{
+	EvSandboxDocument *self = EV_SANDBOX_DOCUMENT (document_fonts);
+	g_autoptr(GVariant) reply = NULL;
+	g_autoptr(GVariant) maybe = NULL;
+	g_autoptr(GVariant) value = NULL;
+	g_autoptr(GError) error = NULL;
+	const gchar *summary;
+	gchar *kept;
+
+	reply = call_helper (self, "GetFontsSummary", NULL, "(as)", get_query_timeout (), &error);
+	if (reply == NULL) {
+		report_failure (self, "Sandboxed fonts summary failed: %s", error->message);
+		return NULL;
+	}
+
+	g_variant_get (reply, "(@as)", &maybe);
+	if (!_ev_sandbox_optional_get (maybe, &value, &error)) {
+		report_failure (self, "Sandboxed fonts summary refused: %s", error->message);
+		return NULL;
+	}
+	if (value == NULL)
+		return NULL;
+
+	summary = g_variant_get_string (value, NULL);
+	if (strlen (summary) > EV_SANDBOX_MAX_STRING_LENGTH) {
+		report_failure (self, "Sandboxed fonts summary refused: too long");
+		return NULL;
+	}
+
+	g_mutex_lock (&self->cache_lock);
+	kept = g_hash_table_lookup (self->fonts_summaries, summary);
+	if (kept == NULL && g_hash_table_size (self->fonts_summaries) < MAX_FONTS_SUMMARIES) {
+		kept = g_strdup (summary);
+		g_hash_table_add (self->fonts_summaries, kept);
+	}
+	g_mutex_unlock (&self->cache_lock);
+
+	if (kept == NULL)
+		report_failure (self, "Sandboxed fonts summary refused: too many summaries");
+
+	return kept;
+}
+
+static void
+ev_sandbox_document_fonts_iface_init (gpointer g_iface,
+				      gpointer data)
+{
+	EvDocumentFontsInterface *iface = g_iface;
+
+	iface->scan = ev_sandbox_document_fonts_scan;
+	iface->get_fonts = ev_sandbox_document_fonts_get_fonts;
+	iface->get_fonts_summary = ev_sandbox_document_fonts_get_fonts_summary;
+}
+
 static GList *
 ev_sandbox_document_find_find_text (EvDocumentFind *document_find,
 				    EvPage         *page,
@@ -2251,6 +2352,7 @@ static const struct {
 	{ EV_SANDBOX_CAP_ATTACHMENTS, ev_document_attachments_get_type, ev_sandbox_document_attachments_iface_init },
 	{ EV_SANDBOX_CAP_IMAGES, ev_document_images_get_type, ev_sandbox_document_images_iface_init },
 	{ EV_SANDBOX_CAP_LAYERS, ev_document_layers_get_type, ev_sandbox_document_layers_iface_init },
+	{ EV_SANDBOX_CAP_FONTS, ev_document_fonts_get_type, ev_sandbox_document_fonts_iface_init },
 };
 
 /*
@@ -2496,6 +2598,7 @@ _ev_sandbox_document_init (EvSandboxDocument *self)
 	g_object_set_data (G_OBJECT (self), EV_SANDBOX_SYNCTEX_DATA_KEY,
 			   (gpointer) &sandbox_synctex);
 	self->named_pages = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+	self->fonts_summaries = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
 }
 
 static void

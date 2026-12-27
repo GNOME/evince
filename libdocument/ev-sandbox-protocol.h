@@ -77,6 +77,12 @@ G_BEGIN_DECLS
  * thus have several handles, as it has several EvLayer objects
  * in-process.
  *
+ * ScanFonts(), GetFonts() and GetFontsSummary() call the backend's
+ * scan(), get_fonts() and get_fonts_summary() each time the viewer
+ * calls them, as the last two depend on the scan.  GetFonts() returns
+ * an optional value (see _ev_sandbox_optional_new()): nothing before
+ * the scan, and then up to EV_SANDBOX_MAX_LIST_LENGTH fonts.
+ *
  * GetBackend() describes the backend that took the document: "backend"
  * (its type name), "module" (its module name) and "capabilities" (see
  * EvSandboxCaps).  It also works after Load() failed with
@@ -109,7 +115,8 @@ typedef enum {
 	EV_SANDBOX_CAP_SELECTION_REGION        = 1 << 13,
 	EV_SANDBOX_CAP_ATTACHMENTS             = 1 << 14,
 	EV_SANDBOX_CAP_IMAGES                  = 1 << 15,
-	EV_SANDBOX_CAP_LAYERS                  = 1 << 16
+	EV_SANDBOX_CAP_LAYERS                  = 1 << 16,
+	EV_SANDBOX_CAP_FONTS                   = 1 << 17
 } EvSandboxCaps;
 
 /* FindText() calls one of these; only EV_SANDBOX_FIND_TEXT_EXTENDED
@@ -274,6 +281,13 @@ typedef enum {
 	"    <method name='IsLayerVisible'>" \
 	"      <arg type='i' name='layer' direction='in'/>" \
 	"      <arg type='b' name='visible' direction='out'/>" \
+	"    </method>" \
+	"    <method name='ScanFonts'/>" \
+	"    <method name='GetFonts'>" \
+	"      <arg type='aa" EV_SANDBOX_FONT_TYPE "' name='fonts' direction='out'/>" \
+	"    </method>" \
+	"    <method name='GetFontsSummary'>" \
+	"      <arg type='as' name='summary' direction='out'/>" \
 	"    </method>" \
 	"    <method name='SynctexForwardSearch'>" \
 	"      <arg type='ay' name='filename' direction='in'/>" \

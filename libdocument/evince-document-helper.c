@@ -1428,6 +1428,54 @@ handle_is_layer_visible (Helper                *helper,
 }
 
 static void
+handle_scan_fonts (Helper                *helper,
+		   GVariant              *parameters,
+		   GDBusMethodInvocation *invocation)
+{
+	if (!require_interface (helper, EV_TYPE_DOCUMENT_FONTS, invocation))
+		return;
+
+	ev_document_fonts_scan (EV_DOCUMENT_FONTS (helper->document));
+	g_dbus_method_invocation_return_value (invocation, NULL);
+}
+
+static void
+handle_get_fonts (Helper                *helper,
+		  GVariant              *parameters,
+		  GDBusMethodInvocation *invocation)
+{
+	g_autoptr(GListModel) fonts = NULL;
+	GVariant *maybe;
+
+	if (!require_interface (helper, EV_TYPE_DOCUMENT_FONTS, invocation))
+		return;
+
+	fonts = ev_document_fonts_get_fonts (EV_DOCUMENT_FONTS (helper->document));
+	maybe = _ev_sandbox_optional_new ("a" EV_SANDBOX_FONT_TYPE,
+					  fonts != NULL ? _ev_sandbox_fonts_serialize (fonts) : NULL);
+	g_dbus_method_invocation_return_value (invocation, g_variant_new_tuple (&maybe, 1));
+}
+
+static void
+handle_get_fonts_summary (Helper                *helper,
+			  GVariant              *parameters,
+			  GDBusMethodInvocation *invocation)
+{
+	g_autofree gchar *summary = NULL;
+	const gchar *value;
+	GVariant *maybe;
+
+	if (!require_interface (helper, EV_TYPE_DOCUMENT_FONTS, invocation))
+		return;
+
+	value = ev_document_fonts_get_fonts_summary (EV_DOCUMENT_FONTS (helper->document));
+	if (value != NULL)
+		summary = g_utf8_make_valid (value, -1);
+	maybe = _ev_sandbox_optional_new ("s", summary != NULL ? g_variant_new_string (summary) : NULL);
+	g_dbus_method_invocation_return_value (invocation, g_variant_new_tuple (&maybe, 1));
+}
+
+static void
 method_call (GDBusConnection       *connection,
 	     const gchar           *sender,
 	     const gchar           *object_path,
@@ -1491,6 +1539,12 @@ method_call (GDBusConnection       *connection,
 		handle_show_layer (helper, parameters, invocation, FALSE);
 	else if (g_str_equal (method_name, "IsLayerVisible"))
 		handle_is_layer_visible (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "ScanFonts"))
+		handle_scan_fonts (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "GetFonts"))
+		handle_get_fonts (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "GetFontsSummary"))
+		handle_get_fonts_summary (helper, parameters, invocation);
 	else
 		g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
 						       G_DBUS_ERROR_UNKNOWN_METHOD,

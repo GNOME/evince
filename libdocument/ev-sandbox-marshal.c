@@ -23,8 +23,10 @@
 
 #include <pango/pango.h>
 
+#include "ev-document-fonts.h"
 #include "ev-document-layers.h"
 #include "ev-document-links.h"
+#include "ev-font.h"
 #include "ev-image.h"
 #include "ev-sandbox-marshal.h"
 #include "ev-sandbox-protocol.h"
@@ -1720,4 +1722,153 @@ _ev_sandbox_layers_model_parse (GVariant  *value,
 	}
 
 	return G_LIST_MODEL (stores[0]);
+}
+
+/**
+ * _ev_sandbox_fonts_serialize:
+ * @fonts: a list of #EvFont
+ *
+ * Returns: an array of %EV_SANDBOX_FONT_TYPE, the fonts of @fonts
+ */
+GVariant *
+_ev_sandbox_fonts_serialize (GListModel *fonts)
+{
+	GVariantBuilder builder;
+	guint i, n = MIN (g_list_model_get_n_items (fonts), EV_SANDBOX_MAX_LIST_LENGTH);
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_FONT_TYPE));
+	for (i = 0; i < n; i++) {
+		g_autoptr(EvFont) font = g_list_model_get_item (fonts, i);
+		const gchar *name = ev_font_get_name (font);
+		const gchar *details = ev_font_get_details (font);
+		g_autofree gchar *valid_name = g_utf8_make_valid (name != NULL ? name : "", -1);
+		g_autofree gchar *valid_details = g_utf8_make_valid (details != NULL ? details : "", -1);
+
+		g_variant_builder_add (&builder, EV_SANDBOX_FONT_TYPE, valid_name, valid_details);
+	}
+
+	return g_variant_builder_end (&builder);
+}
+
+/*
+ * Keeps the text of @markup and escapes it again, so that a helper
+ * cannot send markup of its own (or markup that does not parse).
+ */
+static gchar *
+sanitize_markup (const gchar *markup)
+{
+	g_autofree gchar *text = NULL;
+
+	if (pango_parse_markup (markup, -1, 0, NULL, &text, NULL, NULL))
+		return g_markup_escape_text (text, -1);
+
+	return g_markup_escape_text (markup, -1);
+}
+
+static void
+bold_start_element (GMarkupParseContext  *context,
+		    const gchar          *element_name,
+		    const gchar         **attribute_names,
+		    const gchar         **attribute_values,
+		    gpointer              user_data,
+		    GError              **error)
+{
+	GString *out = user_data;
+	gboolean root = g_markup_parse_context_get_element_stack (context)->next == NULL;
+
+	if (attribute_names[0] != NULL ||
+	    !g_str_equal (element_name, root ? "markup" : "b")) {
+		g_set_error_literal (error, G_MARKUP_ERROR, G_MARKUP_ERROR_UNKNOWN_ELEMENT,
+				     "Unexpected element");
+		return;
+	}
+
+	if (!root)
+		g_string_append (out, "<b>");
+}
+
+static void
+bold_end_element (GMarkupParseContext  *context,
+		  const gchar          *element_name,
+		  gpointer              user_data,
+		  GError              **error)
+{
+	if (g_markup_parse_context_get_element_stack (context)->next != NULL)
+		g_string_append (user_data, "</b>");
+}
+
+static void
+bold_text (GMarkupParseContext  *context,
+	   const gchar          *text,
+	   gsize                 text_len,
+	   gpointer              user_data,
+	   GError              **error)
+{
+	g_autofree gchar *escaped = g_markup_escape_text (text, text_len);
+
+	g_string_append (user_data, escaped);
+}
+
+/*
+ * Font details are Pango markup where backends only put <b> (poppler,
+ * around the substitute font): keep those, without attributes, and
+ * escape the text again.  Anything else is left as text.
+ */
+static gchar *
+sanitize_font_details (const gchar *details)
+{
+	static const GMarkupParser parser = {
+		bold_start_element, bold_end_element, bold_text, NULL, NULL
+	};
+	g_autoptr(GMarkupParseContext) context = NULL;
+	g_autoptr(GString) out = g_string_new (NULL);
+
+	context = g_markup_parse_context_new (&parser, 0, out, NULL);
+	if (g_markup_parse_context_parse (context, "<markup>", -1, NULL) &&
+	    g_markup_parse_context_parse (context, details, -1, NULL) &&
+	    g_markup_parse_context_parse (context, "</markup>", -1, NULL) &&
+	    g_markup_parse_context_end_parse (context, NULL))
+		return g_string_free (g_steal_pointer (&out), FALSE);
+
+	return sanitize_markup (details);
+}
+
+/**
+ * _ev_sandbox_fonts_parse:
+ * @value: an array of %EV_SANDBOX_FONT_TYPE
+ *
+ * Fonts whose name or details are too long are left out.
+ *
+ * Returns: (transfer full): a list of #EvFont, or %NULL if there are too
+ *   many fonts
+ */
+GListModel *
+_ev_sandbox_fonts_parse (GVariant  *value,
+			 GError   **error)
+{
+	GListStore *fonts;
+	gsize i, n = g_variant_n_children (value);
+
+	if (n > EV_SANDBOX_MAX_LIST_LENGTH) {
+		set_invalid (error, "fonts");
+		return NULL;
+	}
+
+	fonts = g_list_store_new (EV_TYPE_FONT);
+	for (i = 0; i < n; i++) {
+		g_autoptr(EvFont) font = NULL;
+		g_autofree gchar *details = NULL;
+		const gchar *name, *markup;
+
+		g_variant_get_child (value, i, "(&s&s)", &name, &markup);
+		if (strlen (name) > EV_SANDBOX_MAX_STRING_LENGTH ||
+		    strlen (markup) > EV_SANDBOX_MAX_STRING_LENGTH)
+			continue;
+
+		details = sanitize_font_details (markup);
+		font = ev_font_new (name, details);
+		g_list_store_append (fonts, font);
+	}
+
+	return G_LIST_MODEL (fonts);
 }
