@@ -56,6 +56,10 @@
  *                        then answers each GetFonts() and
  *                        GetFontsSummary() with another reply that the
  *                        viewer must refuse, and finally with valid ones
+ *   FAKE_BAD_TRANSITIONS loads any document as a 7-page PDF with page
+ *                        transitions, and answers GetPageTransition()
+ *                        with another reply for each page, most of
+ *                        which the viewer must refuse
  */
 
 #include "config.h"
@@ -89,6 +93,7 @@
 #define FAKE_BAD_IMAGES     11
 #define FAKE_BAD_LAYERS     12
 #define FAKE_BAD_FONTS      13
+#define FAKE_BAD_TRANSITIONS 14
 
 #if FAKE_HELPER_MODE == FAKE_BAD_ERRORS
 static guint n_calls;
@@ -814,6 +819,77 @@ bad_fonts_reply (const gchar           *method_name,
 }
 #endif
 
+#if FAKE_HELPER_MODE == FAKE_BAD_TRANSITIONS
+static void
+bad_transition_reply (GVariant              *parameters,
+		      GDBusMethodInvocation *invocation)
+{
+	GVariantBuilder builder;
+	gdouble duration = 1;
+	gint32 page;
+
+	g_variant_get (parameters, "(i)", &page);
+	g_variant_builder_init (&builder, G_VARIANT_TYPE_VARDICT);
+
+	switch (page) {
+	case 0:
+		duration = NAN;
+		break;
+	case 1:
+		duration = 1e10;
+		g_variant_builder_add (&builder, "{sv}", "type", g_variant_new_uint32 (99));
+		break;
+	case 2:
+		duration = -5;
+		g_variant_builder_add (&builder, "{sv}", "angle", g_variant_new_int32 (400));
+		break;
+	case 3:
+		g_variant_builder_add (&builder, "{sv}", "scale", g_variant_new_double (NAN));
+		break;
+	case 4:
+		g_variant_builder_add (&builder, "{sv}", "type", g_variant_new_string ("wipe"));
+		break;
+	case 5:
+		/* Valid, with a key the viewer does not know */
+		duration = 2.5;
+		g_variant_builder_add (&builder, "{sv}", "type",
+				       g_variant_new_uint32 (EV_TRANSITION_EFFECT_WIPE));
+		g_variant_builder_add (&builder, "{sv}", "angle", g_variant_new_int32 (90));
+		g_variant_builder_add (&builder, "{sv}", "colour", g_variant_new_string ("red"));
+		break;
+	default:
+		g_variant_builder_clear (&builder);
+		g_dbus_method_invocation_return_error_literal (invocation, G_IO_ERROR,
+							       G_IO_ERROR_FAILED, "fake");
+		return;
+	}
+
+	g_dbus_method_invocation_return_value (invocation,
+					       g_variant_new ("(da{sv})", duration, &builder));
+}
+
+static void
+bad_transitions_reply (const gchar           *method_name,
+		       GVariant              *parameters,
+		       GDBusMethodInvocation *invocation)
+{
+	if (g_str_equal (method_name, "Load"))
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new_parsed ("({'n-pages': <7>, "
+									     "'page-sizes': <[(100.0, 100.0), (100.0, 100.0), "
+									     "(100.0, 100.0), (100.0, 100.0), (100.0, 100.0), "
+									     "(100.0, 100.0), (100.0, 100.0)]>, "
+									     "'backend': <'PdfDocument'>, "
+									     "'module': <'pdfdocument'>, "
+									     "'capabilities': <['EvDocumentTransition']>},)"));
+	else if (g_str_equal (method_name, "GetPageTransition"))
+		bad_transition_reply (parameters, invocation);
+	else
+		g_dbus_method_invocation_return_error_literal (invocation, G_IO_ERROR,
+							       G_IO_ERROR_FAILED, "fake");
+}
+#endif
+
 static void
 method_call (GDBusConnection       *connection,
 	     const gchar           *sender,
@@ -836,6 +912,8 @@ method_call (GDBusConnection       *connection,
 	bad_layers_reply (method_name, parameters, invocation);
 #elif FAKE_HELPER_MODE == FAKE_BAD_FONTS
 	bad_fonts_reply (method_name, invocation);
+#elif FAKE_HELPER_MODE == FAKE_BAD_TRANSITIONS
+	bad_transitions_reply (method_name, parameters, invocation);
 #elif FAKE_HELPER_MODE == FAKE_NO_BACKEND
 	if (g_str_equal (method_name, "Load"))
 		g_dbus_method_invocation_return_error_literal (invocation, EV_DOCUMENT_ERROR,

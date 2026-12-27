@@ -1245,6 +1245,29 @@ def make_fonts_pdf():
     w.write(out('test-fonts.pdf'), catalog)
 
 
+def make_transition_timing_pdf():
+    w = PDFWriter()
+    catalog = w.reserve()
+    pages = w.reserve()
+    timing = [
+        '/Dur 0.5 /Trans << /Type /Trans /S /Fly /SS 0.5 /B true '
+        '/Di 270 /D 0.25 >>',
+        '/Dur 0 /Trans << /Type /Trans /S /Box /M /O /D 3 >>',
+        '',
+        # Longer than a day
+        '/Dur 100000 /Trans << /Type /Trans /S /Fade /D 1 >>',
+    ]
+    kids = []
+    for extra in timing:
+        kids.append(w.add('<< /Type /Page /Parent %d 0 R '
+                          '/MediaBox [0 0 %d %d] %s >>'
+                          % (pages, WIDTH, HEIGHT, extra)))
+    w.set(pages, '<< /Type /Pages /Kids [%s] /Count %d >>'
+          % (' '.join('%d 0 R' % n for n in kids), len(kids)))
+    w.set(catalog, '<< /Type /Catalog /Pages %d 0 R >>' % pages)
+    w.write(out('test-transition-timing.pdf'), catalog)
+
+
 def make_a11y_pdf():
     w = PDFWriter()
     catalog = w.reserve()
@@ -1331,6 +1354,7 @@ def main():
     make_attachments_pdf()
     make_images_pdf()
     make_fonts_pdf()
+    make_transition_timing_pdf()
     make_ps()
     make_descend_no_pages_ps()
     make_tiff()

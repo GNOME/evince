@@ -231,6 +231,14 @@ test-fonts.pdf
 	the standard 14 fonts, and page two in "Ev&Font<Test>", a TrueType
 	font that is neither embedded nor one of the standard 14.
 
+test-transition-timing.pdf
+	Four empty pages: page one lasts 0.5 seconds, with a Fly transition
+	of 0.25 seconds at 270 degrees, scale 0.5 and a rectangular area;
+	page two lasts 0 seconds, with an outward Box transition of 3
+	seconds; page three has neither a duration nor a transition; page
+	four lasts 100000 seconds, longer than a day, with a Fade of 1
+	second.
+
 Documents of the sandbox tests
 ------------------------------
 

@@ -2536,6 +2536,141 @@ test_marshal_fonts (void)
 	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
 }
 
+typedef struct {
+	EvTransitionEffectType type;
+	EvTransitionEffectAlignment alignment;
+	EvTransitionEffectDirection direction;
+	gint duration;
+	gdouble duration_real;
+	gint angle;
+	gdouble scale;
+	gboolean rectangular;
+} EffectValues;
+
+static void
+get_effect_values (EvTransitionEffect *effect,
+		   EffectValues       *values)
+{
+	g_assert_true (EV_IS_TRANSITION_EFFECT (effect));
+	g_object_get (effect,
+		      "type", &values->type,
+		      "alignment", &values->alignment,
+		      "direction", &values->direction,
+		      "duration", &values->duration,
+		      "duration-real", &values->duration_real,
+		      "angle", &values->angle,
+		      "scale", &values->scale,
+		      "rectangular", &values->rectangular,
+		      NULL);
+}
+
+static void
+assert_effects_equal (EvTransitionEffect *expected,
+		      EvTransitionEffect *actual)
+{
+	EffectValues e, a;
+
+	get_effect_values (expected, &e);
+	get_effect_values (actual, &a);
+	g_assert_cmpint (a.type, ==, e.type);
+	g_assert_cmpint (a.alignment, ==, e.alignment);
+	g_assert_cmpint (a.direction, ==, e.direction);
+	g_assert_cmpint (a.duration, ==, e.duration);
+	g_assert_cmpfloat (a.duration_real, ==, e.duration_real);
+	g_assert_cmpint (a.angle, ==, e.angle);
+	g_assert_cmpfloat (a.scale, ==, e.scale);
+	g_assert_cmpint (a.rectangular, ==, e.rectangular);
+}
+
+/* Effects keep every property; values out of their ranges are refused */
+static void
+test_marshal_transition (void)
+{
+	static const gchar *refused[] = {
+		"{'type': <uint32 12>}",
+		"{'type': <'fly'>}",
+		"{'alignment': <uint32 2>}",
+		"{'direction': <uint32 2>}",
+		"{'duration': <-1>}",
+		"{'duration-real': <-1.0>}",
+		"{'duration-real': <86400.5>}",
+		"{'angle': <-1>}",
+		"{'angle': <361>}",
+		"{'scale': <-0.5>}",
+		"{'scale': <1.5>}",
+		"{'rectangular': <uint32 1>}",
+	};
+	static const gdouble not_finite[] = { NAN, INFINITY, -INFINITY };
+	g_autoptr(EvTransitionEffect) effect = NULL;
+	g_autoptr(EvTransitionEffect) parsed = NULL;
+	g_autoptr(EvTransitionEffect) replace = NULL;
+	g_autoptr(GVariant) value = NULL;
+	g_autoptr(GError) error = NULL;
+	EffectValues values;
+	guint i;
+
+	effect = ev_transition_effect_new (EV_TRANSITION_EFFECT_FLY,
+					   "alignment", EV_TRANSITION_ALIGNMENT_VERTICAL,
+					   "direction", EV_TRANSITION_DIRECTION_OUTWARD,
+					   "duration", 2,
+					   "duration-real", 1.25,
+					   "angle", 270,
+					   "scale", 0.5,
+					   "rectangular", TRUE,
+					   NULL);
+	value = g_variant_ref_sink (_ev_sandbox_transition_effect_serialize (effect));
+	parsed = _ev_sandbox_transition_effect_parse (value, &error);
+	g_assert_no_error (error);
+	assert_effects_equal (effect, parsed);
+	g_clear_pointer (&value, g_variant_unref);
+	g_clear_object (&parsed);
+
+	/* Missing properties keep their defaults; unknown ones are ignored */
+	replace = ev_transition_effect_new (EV_TRANSITION_EFFECT_REPLACE, NULL);
+	value = g_variant_ref_sink (g_variant_new_parsed ("@a{sv} {'colour': <'red'>}"));
+	parsed = _ev_sandbox_transition_effect_parse (value, &error);
+	g_assert_no_error (error);
+	assert_effects_equal (replace, parsed);
+	get_effect_values (parsed, &values);
+	g_assert_cmpfloat (values.scale, ==, 1);
+	g_clear_pointer (&value, g_variant_unref);
+	g_clear_object (&parsed);
+
+	for (i = 0; i < G_N_ELEMENTS (refused); i++) {
+		value = g_variant_ref_sink (g_variant_new_parsed (refused[i]));
+		g_assert_null (_ev_sandbox_transition_effect_parse (value, &error));
+		g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+		g_clear_error (&error);
+		g_clear_pointer (&value, g_variant_unref);
+	}
+
+	for (i = 0; i < G_N_ELEMENTS (not_finite); i++) {
+		GVariantBuilder builder;
+
+		g_variant_builder_init (&builder, G_VARIANT_TYPE_VARDICT);
+		g_variant_builder_add (&builder, "{sv}", i % 2 ? "scale" : "duration-real",
+				       g_variant_new_double (not_finite[i]));
+		value = g_variant_ref_sink (g_variant_builder_end (&builder));
+		g_assert_null (_ev_sandbox_transition_effect_parse (value, &error));
+		g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+		g_clear_error (&error);
+		g_clear_pointer (&value, g_variant_unref);
+
+		g_assert_cmpfloat (_ev_sandbox_page_duration_parse (not_finite[i], &error), ==, -1);
+		g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+		g_clear_error (&error);
+	}
+
+	/* Negative durations mean none, as in-process */
+	g_assert_cmpfloat (_ev_sandbox_page_duration_parse (-5, &error), ==, -1);
+	g_assert_cmpfloat (_ev_sandbox_page_duration_parse (0, &error), ==, 0);
+	g_assert_cmpfloat (_ev_sandbox_page_duration_parse (EV_SANDBOX_MAX_DURATION, &error), ==,
+			   EV_SANDBOX_MAX_DURATION);
+	g_assert_no_error (error);
+	g_assert_cmpfloat (_ev_sandbox_page_duration_parse (EV_SANDBOX_MAX_DURATION + 0.5, &error), ==, -1);
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+}
+
 static void
 test_missing_file (gconstpointer data)
 {
@@ -4555,6 +4690,80 @@ test_bad_fonts (void)
 	restore_helper (real);
 }
 
+/* A helper whose page transitions the viewer must refuse */
+static void
+test_bad_transitions (void)
+{
+	g_autofree gchar *uri = get_data_uri ("4-page.pdf");
+	g_autoptr(GError) error = NULL;
+	g_autoptr(EvTransitionEffect) replace = ev_transition_effect_new (EV_TRANSITION_EFFECT_REPLACE, NULL);
+	gchar *real = use_fake_helper ("bad-transitions");
+	EvDocumentTransition *document_transition;
+	EvTransitionEffect *effect;
+	EvDocument *document;
+	EffectValues values;
+	gint page;
+
+	document = _ev_sandbox_document_new (EV_SANDBOX_METHOD_NONE, EV_SANDBOX_FLAGS_NONE,
+					     NULL, &error);
+	g_assert_no_error (error);
+	document = _ev_sandbox_document_load_typed (document, uri, NULL, -1, NULL,
+						    EV_DOCUMENT_LOAD_FLAG_NONE, NULL, &error);
+	g_assert_no_error (error);
+	g_assert_true (EV_IS_DOCUMENT_TRANSITION (document));
+	document_transition = EV_DOCUMENT_TRANSITION (document);
+
+	/* Refused once per page, then remembered */
+	for (page = 0; page < 2; page++) {
+		expect_refused ("*Sandboxed duration of page*refused*Invalid page duration*");
+		if (page == 1)
+			expect_refused ("*Sandboxed transition of page 1 refused*Invalid transition effect*");
+		g_assert_cmpfloat (ev_document_transition_get_page_duration (document_transition, page), ==, -1);
+		g_test_assert_expected_messages ();
+		g_assert_cmpfloat (ev_document_transition_get_page_duration (document_transition, page), ==, -1);
+	}
+
+	/* A negative duration is none */
+	expect_refused ("*Sandboxed transition of page 2 refused*");
+	g_assert_cmpfloat (ev_document_transition_get_page_duration (document_transition, 2), ==, -1);
+	g_test_assert_expected_messages ();
+
+	/* Refused effects give the default one */
+	for (page = 1; page < 5; page++) {
+		if (page > 2)
+			expect_refused ("*Sandboxed transition of page*refused*Invalid transition effect*");
+		effect = ev_document_transition_get_effect (document_transition, page);
+		g_test_assert_expected_messages ();
+		assert_effects_equal (replace, effect);
+		g_object_unref (effect);
+	}
+	g_assert_cmpfloat (ev_document_transition_get_page_duration (document_transition, 3), ==, 1);
+
+	g_assert_cmpfloat (ev_document_transition_get_page_duration (document_transition, 5), ==, 2.5);
+	effect = ev_document_transition_get_effect (document_transition, 5);
+	get_effect_values (effect, &values);
+	g_assert_cmpint (values.type, ==, EV_TRANSITION_EFFECT_WIPE);
+	g_assert_cmpint (values.angle, ==, 90);
+	g_object_unref (effect);
+
+	/* A failed call is not remembered */
+	expect_refused ("*Sandboxed transition of page 6 failed*fake*");
+	g_assert_cmpfloat (ev_document_transition_get_page_duration (document_transition, 6), ==, -1);
+	g_test_assert_expected_messages ();
+	expect_refused ("*Sandboxed transition of page 6 failed*fake*");
+	effect = ev_document_transition_get_effect (document_transition, 6);
+	g_test_assert_expected_messages ();
+	assert_effects_equal (replace, effect);
+	g_object_unref (effect);
+
+	/* Pages out of range are not asked for */
+	g_assert_cmpfloat (ev_document_transition_get_page_duration (document_transition, 7), ==, -1);
+	g_assert_cmpfloat (ev_document_transition_get_page_duration (document_transition, -1), ==, -1);
+
+	g_object_unref (document);
+	restore_helper (real);
+}
+
 /* Pages larger than a surface may be, as in-process */
 static void
 test_large_page (void)
@@ -4873,6 +5082,76 @@ test_fonts (gconstpointer data)
 	g_assert_cmpstr (ev_document_fonts_get_fonts_summary (reference_fonts), !=, summary);
 	g_assert_cmpstr (ev_document_fonts_get_fonts_summary (document_fonts), ==,
 			 ev_document_fonts_get_fonts_summary (reference_fonts));
+
+	g_object_unref (reference);
+	g_object_unref (document);
+}
+
+/*
+ * The durations and effects of the pages are those of the in-process
+ * backend, but for durations longer than a day, which are refused;
+ * each call gives an effect of its own, as in-process.
+ */
+static void
+test_transitions (gconstpointer data)
+{
+	EvSandboxMethod method = GPOINTER_TO_INT (data);
+	EvDocumentTransition *reference_transition, *document_transition;
+	EvDocument *reference, *document;
+	EffectValues values;
+	gint page;
+
+	if (!require_method (method) || !require_backend ("test-transition-timing.pdf"))
+		return;
+
+	reference = load_reference ("test-transition-timing.pdf");
+	document = load_sandboxed_or_fail (method, "test-transition-timing.pdf");
+	g_assert_true (EV_IS_DOCUMENT_TRANSITION (document));
+	reference_transition = EV_DOCUMENT_TRANSITION (reference);
+	document_transition = EV_DOCUMENT_TRANSITION (document);
+
+	for (page = 0; page < 4; page++) {
+		g_autoptr(EvTransitionEffect) expected = NULL;
+		g_autoptr(EvTransitionEffect) effect = NULL;
+		g_autoptr(EvTransitionEffect) again = NULL;
+		gdouble expected_duration;
+
+		expected_duration = ev_document_transition_get_page_duration (reference_transition, page);
+		if (page == 3) {
+			g_assert_cmpfloat (expected_duration, ==, 100000);
+			expected_duration = -1;
+			expect_refused ("*Sandboxed duration of page 3 refused*");
+		}
+		g_assert_cmpfloat (ev_document_transition_get_page_duration (document_transition, page), ==,
+				   expected_duration);
+		g_test_assert_expected_messages ();
+
+		expected = ev_document_transition_get_effect (reference_transition, page);
+		effect = ev_document_transition_get_effect (document_transition, page);
+		again = ev_document_transition_get_effect (document_transition, page);
+		assert_effects_equal (expected, effect);
+		assert_effects_equal (expected, again);
+		g_assert_true (effect != again);
+	}
+
+	g_assert_cmpfloat (ev_document_transition_get_page_duration (document_transition, 0), ==, 0.5);
+	g_assert_cmpfloat (ev_document_transition_get_page_duration (document_transition, 1), ==, 0);
+	g_assert_cmpfloat (ev_document_transition_get_page_duration (document_transition, 2), ==, -1);
+	/* Out of range: no duration, without a warning (in-process,
+	 * poppler logs a critical warning) */
+	g_assert_cmpfloat (ev_document_transition_get_page_duration (document_transition, 4), ==, -1);
+	g_assert_cmpfloat (ev_document_transition_get_page_duration (document_transition, -1), ==, -1);
+
+	{
+		g_autoptr(EvTransitionEffect) effect = ev_document_transition_get_effect (document_transition, 0);
+
+		get_effect_values (effect, &values);
+		g_assert_cmpint (values.type, ==, EV_TRANSITION_EFFECT_FLY);
+		g_assert_cmpfloat (values.duration_real, ==, 0.25);
+		g_assert_cmpint (values.angle, ==, 270);
+		g_assert_cmpfloat (values.scale, ==, 0.5);
+		g_assert_true (values.rectangular);
+	}
 
 	g_object_unref (reference);
 	g_object_unref (document);
@@ -5760,6 +6039,7 @@ add_tests (const gchar    *prefix,
 		{ "images", test_images },
 		{ "layers", test_layers },
 		{ "fonts", test_fonts },
+		{ "transitions", test_transitions },
 		{ "document-dir-djvu", test_document_dir_djvu },
 		{ "document-dir-dvi", test_document_dir_dvi },
 		{ "document-dir-home", test_document_dir_home },
@@ -5808,6 +6088,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/sandbox/marshal/images", test_marshal_images);
 	g_test_add_func ("/sandbox/marshal/layers", test_marshal_layers);
 	g_test_add_func ("/sandbox/marshal/fonts", test_marshal_fonts);
+	g_test_add_func ("/sandbox/marshal/transition", test_marshal_transition);
 	g_test_add_func ("/sandbox/helper/hung-handshake", test_hung_handshake);
 	g_test_add_func ("/sandbox/helper/hung-load", test_hung_load);
 	g_test_add_func ("/sandbox/helper/remote-errors", test_remote_errors);
@@ -5817,6 +6098,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/sandbox/helper/bad-images", test_bad_images);
 	g_test_add_func ("/sandbox/helper/bad-layers", test_bad_layers);
 	g_test_add_func ("/sandbox/helper/bad-fonts", test_bad_fonts);
+	g_test_add_func ("/sandbox/helper/bad-transitions", test_bad_transitions);
 	g_test_add_func ("/sandbox/helper/large-page", test_large_page);
 	g_test_add_func ("/sandbox/helper/encrypted-no-backend", test_encrypted_no_backend);
 	g_test_add_func ("/sandbox/helper/check", test_check);
