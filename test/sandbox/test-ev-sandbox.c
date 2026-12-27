@@ -2438,6 +2438,105 @@ test_marshal_images (void)
 }
 
 static void
+assert_font (GListModel  *fonts,
+	     guint        index,
+	     const gchar *name,
+	     const gchar *details)
+{
+	g_autoptr(EvFont) font = g_list_model_get_item (fonts, index);
+
+	g_assert_nonnull (font);
+	g_assert_cmpstr (ev_font_get_name (font), ==, name);
+	g_assert_cmpstr (ev_font_get_details (font), ==, details);
+}
+
+/* Font details keep their <b> and nothing else of the markup */
+static void
+test_marshal_fonts (void)
+{
+	static const struct {
+		const gchar *details;
+		const gchar *expected;
+	} details[] = {
+		{ "Type 1\nSubstituting with <b>A &amp; B</b>\n(/x/&lt;y&gt;)",
+		  "Type 1\nSubstituting with <b>A &amp; B</b>\n(/x/&lt;y&gt;)" },
+		{ "<b><b>x</b></b>", "<b><b>x</b></b>" },
+		{ "<i>it</i> &#x41;", "it A" },
+		{ "<b>x</b><span size='99999'>y</span>", "xy" },
+		{ "<b a='1'>x</b>", "&lt;b a=&apos;1&apos;&gt;x&lt;/b&gt;" },
+		{ "<b>x", "&lt;b&gt;x" },
+		{ "a & b <", "a &amp; b &lt;" },
+		{ "</markup><b>x</b>", "&lt;/markup&gt;&lt;b&gt;x&lt;/b&gt;" },
+		{ "<markup>x</markup>", "x" },
+	};
+	const struct {
+		const gchar *name;
+		const gchar *details;
+	} fonts[] = {
+		{ "Ev&Font<Test>", details[0].details },
+		{ NULL, NULL },
+		{ "bad \xff", "" },
+	};
+	g_autoptr(GListStore) store = g_list_store_new (EV_TYPE_FONT);
+	g_autoptr(GListModel) parsed = NULL;
+	g_autoptr(GVariant) value = NULL;
+	g_autoptr(GVariant) too_many = NULL;
+	g_autoptr(GVariant) too_long = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *long_string = g_strnfill (EV_SANDBOX_MAX_STRING_LENGTH + 1, 'x');
+	GVariantBuilder builder;
+	guint i;
+
+	for (i = 0; i < G_N_ELEMENTS (fonts); i++) {
+		g_autoptr(EvFont) font = ev_font_new (fonts[i].name, fonts[i].details);
+
+		g_list_store_append (store, font);
+	}
+
+	/* Unset and invalid strings are sent as valid ones */
+	value = g_variant_ref_sink (_ev_sandbox_fonts_serialize (G_LIST_MODEL (store)));
+	parsed = _ev_sandbox_fonts_parse (value, &error);
+	g_assert_no_error (error);
+	g_assert_cmpuint (g_list_model_get_n_items (parsed), ==, 3);
+	assert_font (parsed, 0, "Ev&Font<Test>", details[0].expected);
+	assert_font (parsed, 1, "", "");
+	assert_font (parsed, 2, "bad \xef\xbf\xbd", "");
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_FONT_TYPE));
+	for (i = 0; i < G_N_ELEMENTS (details); i++)
+		g_variant_builder_add (&builder, EV_SANDBOX_FONT_TYPE, "Font", details[i].details);
+	g_clear_pointer (&value, g_variant_unref);
+	value = g_variant_ref_sink (g_variant_builder_end (&builder));
+	g_clear_object (&parsed);
+	parsed = _ev_sandbox_fonts_parse (value, &error);
+	g_assert_no_error (error);
+	for (i = 0; i < G_N_ELEMENTS (details); i++) {
+		assert_font (parsed, i, "Font", details[i].expected);
+		g_assert_true (pango_parse_markup (details[i].expected, -1, 0, NULL, NULL, NULL, NULL));
+	}
+
+	/* Too long: left out */
+	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_FONT_TYPE));
+	g_variant_builder_add (&builder, EV_SANDBOX_FONT_TYPE, long_string, "");
+	g_variant_builder_add (&builder, EV_SANDBOX_FONT_TYPE, "Font", long_string);
+	g_variant_builder_add (&builder, EV_SANDBOX_FONT_TYPE, "Kept", "");
+	too_long = g_variant_ref_sink (g_variant_builder_end (&builder));
+	g_clear_object (&parsed);
+	parsed = _ev_sandbox_fonts_parse (too_long, &error);
+	g_assert_no_error (error);
+	g_assert_cmpuint (g_list_model_get_n_items (parsed), ==, 1);
+	assert_font (parsed, 0, "Kept", "");
+
+	/* Too many: none */
+	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_FONT_TYPE));
+	for (i = 0; i <= EV_SANDBOX_MAX_LIST_LENGTH; i++)
+		g_variant_builder_add (&builder, EV_SANDBOX_FONT_TYPE, "Font", "");
+	too_many = g_variant_ref_sink (g_variant_builder_end (&builder));
+	g_assert_null (_ev_sandbox_fonts_parse (too_many, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+}
+
+static void
 test_missing_file (gconstpointer data)
 {
 	EvSandboxMethod method = GPOINTER_TO_INT (data);
@@ -4391,6 +4490,71 @@ test_bad_layers (void)
 	restore_helper (real);
 }
 
+/* A helper whose fonts the viewer must refuse */
+static void
+test_bad_fonts (void)
+{
+	g_autofree gchar *uri = get_data_uri ("4-page.pdf");
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GListModel) fonts = NULL;
+	const gchar *summaries[17];
+	gchar *real = use_fake_helper ("bad-fonts");
+	EvDocumentFonts *document_fonts;
+	EvDocument *document;
+	guint i;
+
+	/* As for images: the over-long list takes long to decode under ASan */
+	_ev_sandbox_document_set_timeouts (SHORT_TIMEOUT_MS, SHORT_TIMEOUT_MS, 0);
+
+	document = _ev_sandbox_document_new (EV_SANDBOX_METHOD_NONE, EV_SANDBOX_FLAGS_NONE,
+					     NULL, &error);
+	g_assert_no_error (error);
+	document = _ev_sandbox_document_load_typed (document, uri, NULL, -1, NULL,
+						    EV_DOCUMENT_LOAD_FLAG_NONE, NULL, &error);
+	g_assert_no_error (error);
+	g_assert_true (EV_IS_DOCUMENT_FONTS (document));
+	document_fonts = EV_DOCUMENT_FONTS (document);
+	ev_document_fonts_scan (document_fonts);
+
+	expect_refused ("*Sandboxed fonts refused*Invalid fonts*");
+	g_assert_null (ev_document_fonts_get_fonts (document_fonts));
+	g_test_assert_expected_messages ();
+
+	/* Fonts with names or details too long are left out, and the
+	 * details keep only their bold text */
+	fonts = ev_document_fonts_get_fonts (document_fonts);
+	g_assert_nonnull (fonts);
+	g_assert_cmpuint (g_list_model_get_n_items (fonts), ==, 1);
+	assert_font (fonts, 0, "<i>Font</i>", "Sub big");
+
+	expect_refused ("*Sandboxed fonts summary refused: too long*");
+	g_assert_null (ev_document_fonts_get_fonts_summary (document_fonts));
+	g_test_assert_expected_messages ();
+	expect_refused ("*Sandboxed fonts summary refused*Invalid optional value*");
+	g_assert_null (ev_document_fonts_get_fonts_summary (document_fonts));
+	g_test_assert_expected_messages ();
+	g_assert_null (ev_document_fonts_get_fonts_summary (document_fonts));
+
+	/* Each summary stays valid for the document's life, up to 16 */
+	for (i = 0; i < G_N_ELEMENTS (summaries); i++) {
+		g_autofree gchar *expected = g_strdup_printf ("Summary %u", i);
+
+		if (i == 16)
+			expect_refused ("*Sandboxed fonts summary refused: too many summaries*");
+		summaries[i] = ev_document_fonts_get_fonts_summary (document_fonts);
+		g_test_assert_expected_messages ();
+		if (i < 16)
+			g_assert_cmpstr (summaries[i], ==, expected);
+		else
+			g_assert_null (summaries[i]);
+	}
+	g_assert_true (ev_document_fonts_get_fonts_summary (document_fonts) == summaries[0]);
+	g_assert_cmpstr (summaries[0], ==, "Summary 0");
+
+	g_object_unref (document);
+	restore_helper (real);
+}
+
 /* Pages larger than a surface may be, as in-process */
 static void
 test_large_page (void)
@@ -4622,6 +4786,96 @@ test_layers (gconstpointer data)
 	g_assert_false (ev_document_layers_has_layers (EV_DOCUMENT_LAYERS (documents[1])));
 	g_assert_null (ev_document_layers_get_layers (EV_DOCUMENT_LAYERS (documents[1])));
 	g_object_unref (documents[1]);
+}
+
+/*
+ * The substitute of a font that is not embedded is the one fontconfig
+ * finds for the helper, which does not see the user's fonts
+ * (docs/backend-sandbox.md): compare the details up to it.
+ */
+static gchar *
+dup_details_without_substitute (EvFont *font)
+{
+	gchar *details = g_strdup (ev_font_get_details (font));
+	gchar *substitute = details != NULL ? strstr (details, "\nSubstituting with <b>") : NULL;
+
+	if (substitute != NULL)
+		*substitute = '\0';
+
+	return details;
+}
+
+static void
+assert_fonts_equal (GListModel *expected,
+		    GListModel *actual)
+{
+	guint i, n = g_list_model_get_n_items (expected);
+
+	g_assert_cmpuint (g_list_model_get_n_items (actual), ==, n);
+
+	for (i = 0; i < n; i++) {
+		g_autoptr(EvFont) expected_font = g_list_model_get_item (expected, i);
+		g_autoptr(EvFont) font = g_list_model_get_item (actual, i);
+		g_autofree gchar *expected_details = dup_details_without_substitute (expected_font);
+		g_autofree gchar *details = dup_details_without_substitute (font);
+
+		g_assert_cmpstr (ev_font_get_name (font), ==, ev_font_get_name (expected_font));
+		g_assert_true (pango_parse_markup (ev_font_get_details (font), -1, 0,
+						   NULL, NULL, NULL, NULL));
+		g_assert_cmpstr (details, ==, expected_details);
+	}
+}
+
+/*
+ * The fonts and the summary are those of the in-process backend: no
+ * list before the scan, and the summary changes once the scan finds a
+ * font that is missing.
+ */
+static void
+test_fonts (gconstpointer data)
+{
+	EvSandboxMethod method = GPOINTER_TO_INT (data);
+	g_autoptr(GListModel) expected = NULL;
+	g_autoptr(GListModel) actual = NULL;
+	g_autoptr(EvFont) font = NULL;
+	EvDocumentFonts *reference_fonts, *document_fonts;
+	EvDocument *reference, *document;
+	const gchar *summary;
+
+	if (!require_method (method) || !require_backend ("test-fonts.pdf"))
+		return;
+
+	reference = load_reference ("test-fonts.pdf");
+	document = load_sandboxed_or_fail (method, "test-fonts.pdf");
+	g_assert_true (EV_IS_DOCUMENT_FONTS (document));
+	reference_fonts = EV_DOCUMENT_FONTS (reference);
+	document_fonts = EV_DOCUMENT_FONTS (document);
+
+	g_assert_null (ev_document_fonts_get_fonts (reference_fonts));
+	g_assert_null (ev_document_fonts_get_fonts (document_fonts));
+
+	summary = ev_document_fonts_get_fonts_summary (reference_fonts);
+	g_assert_nonnull (summary);
+	g_assert_cmpstr (ev_document_fonts_get_fonts_summary (document_fonts), ==, summary);
+
+	ev_document_fonts_scan (reference_fonts);
+	ev_document_fonts_scan (document_fonts);
+	expected = ev_document_fonts_get_fonts (reference_fonts);
+	actual = ev_document_fonts_get_fonts (document_fonts);
+	g_assert_nonnull (actual);
+	g_assert_cmpuint (g_list_model_get_n_items (actual), ==, 2);
+	assert_fonts_equal (expected, actual);
+
+	font = g_list_model_get_item (actual, 1);
+	g_assert_cmpstr (ev_font_get_name (font), ==, "Ev&Font<Test>");
+	g_assert_nonnull (strstr (ev_font_get_details (font), "Not one of the Standard 14"));
+
+	g_assert_cmpstr (ev_document_fonts_get_fonts_summary (reference_fonts), !=, summary);
+	g_assert_cmpstr (ev_document_fonts_get_fonts_summary (document_fonts), ==,
+			 ev_document_fonts_get_fonts_summary (reference_fonts));
+
+	g_object_unref (reference);
+	g_object_unref (document);
 }
 
 /* Layers-state links keep their layers, which act on the document's */
@@ -5505,6 +5759,7 @@ add_tests (const gchar    *prefix,
 		{ "attachments", test_attachments },
 		{ "images", test_images },
 		{ "layers", test_layers },
+		{ "fonts", test_fonts },
 		{ "document-dir-djvu", test_document_dir_djvu },
 		{ "document-dir-dvi", test_document_dir_dvi },
 		{ "document-dir-home", test_document_dir_home },
@@ -5552,6 +5807,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/sandbox/marshal/attachments", test_marshal_attachments);
 	g_test_add_func ("/sandbox/marshal/images", test_marshal_images);
 	g_test_add_func ("/sandbox/marshal/layers", test_marshal_layers);
+	g_test_add_func ("/sandbox/marshal/fonts", test_marshal_fonts);
 	g_test_add_func ("/sandbox/helper/hung-handshake", test_hung_handshake);
 	g_test_add_func ("/sandbox/helper/hung-load", test_hung_load);
 	g_test_add_func ("/sandbox/helper/remote-errors", test_remote_errors);
@@ -5560,6 +5816,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/sandbox/helper/bad-attachments", test_bad_attachments);
 	g_test_add_func ("/sandbox/helper/bad-images", test_bad_images);
 	g_test_add_func ("/sandbox/helper/bad-layers", test_bad_layers);
+	g_test_add_func ("/sandbox/helper/bad-fonts", test_bad_fonts);
 	g_test_add_func ("/sandbox/helper/large-page", test_large_page);
 	g_test_add_func ("/sandbox/helper/encrypted-no-backend", test_encrypted_no_backend);
 	g_test_add_func ("/sandbox/helper/check", test_check);

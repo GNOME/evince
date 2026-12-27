@@ -52,6 +52,10 @@
  *                        tree that the viewer must refuse, and finally
  *                        with a valid one; its links have layers that
  *                        the viewer must refuse, but one
+ *   FAKE_BAD_FONTS       loads any document as a 1-page PDF with fonts,
+ *                        then answers each GetFonts() and
+ *                        GetFontsSummary() with another reply that the
+ *                        viewer must refuse, and finally with valid ones
  */
 
 #include "config.h"
@@ -84,6 +88,7 @@
 #define FAKE_BAD_ATTACHMENTS 10
 #define FAKE_BAD_IMAGES     11
 #define FAKE_BAD_LAYERS     12
+#define FAKE_BAD_FONTS      13
 
 #if FAKE_HELPER_MODE == FAKE_BAD_ERRORS
 static guint n_calls;
@@ -727,6 +732,88 @@ bad_layers_reply (const gchar           *method_name,
 }
 #endif
 
+#if FAKE_HELPER_MODE == FAKE_BAD_FONTS
+static guint n_fonts_calls;
+static guint n_summary_calls;
+
+static void
+bad_fonts_list_reply (GDBusMethodInvocation *invocation)
+{
+	g_autofree gchar *long_string = g_strnfill (EV_SANDBOX_MAX_STRING_LENGTH + 1, 'x');
+	GVariantBuilder builder;
+	GVariant *fonts;
+	guint i;
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_FONT_TYPE));
+	if (n_fonts_calls++ == 0) {
+		for (i = 0; i <= EV_SANDBOX_MAX_LIST_LENGTH; i++)
+			g_variant_builder_add (&builder, EV_SANDBOX_FONT_TYPE, "Font", "Details");
+	} else {
+		/* Only the last one is kept, as text and bold */
+		g_variant_builder_add (&builder, EV_SANDBOX_FONT_TYPE, long_string, "Details");
+		g_variant_builder_add (&builder, EV_SANDBOX_FONT_TYPE, "Font", long_string);
+		g_variant_builder_add (&builder, EV_SANDBOX_FONT_TYPE, "<i>Font</i>",
+				       "<b>Sub</b> <span size='99999'>big</span>");
+	}
+	fonts = g_variant_builder_end (&builder);
+	g_dbus_method_invocation_return_value (invocation,
+					       g_variant_new ("(@aa" EV_SANDBOX_FONT_TYPE ")",
+							      g_variant_new_array (NULL, &fonts, 1)));
+}
+
+static void
+bad_fonts_summary_reply (GDBusMethodInvocation *invocation)
+{
+	g_autofree gchar *long_string = NULL;
+	g_autofree gchar *summary = NULL;
+	guint n = n_summary_calls++;
+
+	switch (n) {
+	case 0:
+		long_string = g_strnfill (EV_SANDBOX_MAX_STRING_LENGTH + 1, 'x');
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new_parsed ("([%s],)", long_string));
+		break;
+	case 1:
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new_parsed ("(['one', 'two'],)"));
+		break;
+	case 2:
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new_parsed ("(@as [],)"));
+		break;
+	default:
+		/* Summaries 0 to 16, then 0 again */
+		summary = g_strdup_printf ("Summary %u", n - 3 <= 16 ? n - 3 : 0);
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new_parsed ("([%s],)", summary));
+		break;
+	}
+}
+
+static void
+bad_fonts_reply (const gchar           *method_name,
+		 GDBusMethodInvocation *invocation)
+{
+	if (g_str_equal (method_name, "Load"))
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new_parsed ("({'n-pages': <1>, "
+									     "'page-sizes': <[(100.0, 100.0)]>, "
+									     "'backend': <'PdfDocument'>, "
+									     "'module': <'pdfdocument'>, "
+									     "'capabilities': <['EvDocumentFonts']>},)"));
+	else if (g_str_equal (method_name, "ScanFonts"))
+		g_dbus_method_invocation_return_value (invocation, NULL);
+	else if (g_str_equal (method_name, "GetFonts"))
+		bad_fonts_list_reply (invocation);
+	else if (g_str_equal (method_name, "GetFontsSummary"))
+		bad_fonts_summary_reply (invocation);
+	else
+		g_dbus_method_invocation_return_error_literal (invocation, G_IO_ERROR,
+							       G_IO_ERROR_FAILED, "fake");
+}
+#endif
+
 static void
 method_call (GDBusConnection       *connection,
 	     const gchar           *sender,
@@ -747,6 +834,8 @@ method_call (GDBusConnection       *connection,
 	bad_images_reply (method_name, invocation);
 #elif FAKE_HELPER_MODE == FAKE_BAD_LAYERS
 	bad_layers_reply (method_name, parameters, invocation);
+#elif FAKE_HELPER_MODE == FAKE_BAD_FONTS
+	bad_fonts_reply (method_name, invocation);
 #elif FAKE_HELPER_MODE == FAKE_NO_BACKEND
 	if (g_str_equal (method_name, "Load"))
 		g_dbus_method_invocation_return_error_literal (invocation, EV_DOCUMENT_ERROR,

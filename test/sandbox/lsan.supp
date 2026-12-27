@@ -24,3 +24,7 @@ leak:libpaper.so
 # synctex_reader_init_with_output_file()): the in-process references
 # of the SyncTeX tests
 leak:synctex_scanner_new
+# Fontconfig parsing its configuration, the first time poppler looks
+# for a font that is not embedded: the in-process references of the
+# fonts tests
+leak:libfontconfig.so

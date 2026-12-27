@@ -1222,6 +1222,29 @@ def make_images_pdf():
     w.write(out('test-images.pdf'), catalog)
 
 
+def make_fonts_pdf():
+    w = PDFWriter()
+    catalog = w.reserve()
+    pages = w.reserve()
+    kids = [w.reserve() for i in range(2)]
+    standard = w.add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica '
+                     '/Encoding /WinAnsiEncoding >>')
+    # "Ev&Font<Test>", not embedded and not one of the standard 14
+    other = w.add('<< /Type /Font /Subtype /TrueType '
+                  '/BaseFont /Ev#26Font#3CTest#3E '
+                  '/Encoding /MacRomanEncoding >>')
+    for kid, font, text in ((kids[0], standard, 'Standard font'),
+                            (kids[1], other, 'Missing font')):
+        content = w.stream('', 'BT /F1 12 Tf 20 270 Td (%s) Tj ET' % text)
+        w.set(kid, '<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %d %d] '
+                   '/Resources << /Font << /F1 %d 0 R >> >> /Contents %d 0 R >>'
+                   % (pages, WIDTH, HEIGHT, font, content))
+    w.set(pages, '<< /Type /Pages /Kids [%s] /Count 2 >>'
+          % ' '.join('%d 0 R' % n for n in kids))
+    w.set(catalog, '<< /Type /Catalog /Pages %d 0 R >>' % pages)
+    w.write(out('test-fonts.pdf'), catalog)
+
+
 def make_a11y_pdf():
     w = PDFWriter()
     catalog = w.reserve()
@@ -1307,6 +1330,7 @@ def main():
     make_many_pages_pdf()
     make_attachments_pdf()
     make_images_pdf()
+    make_fonts_pdf()
     make_ps()
     make_descend_no_pages_ps()
     make_tiff()
