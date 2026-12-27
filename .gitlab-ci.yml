@@ -36,7 +36,7 @@ meson:
     stage: build
 
     script:
-        - meson setup "${MESON_BUILD_DIR}"
+        - meson setup -Dsandbox=enabled "${MESON_BUILD_DIR}"
         - ninja -C "${MESON_BUILD_DIR}" all
 
     artifacts:
@@ -68,7 +68,7 @@ test:
             - BACKEND: [wayland, x11]
 
     script:
-        - meson setup "${MESON_BUILD_DIR}"
+        - meson setup -Dsandbox=enabled "${MESON_BUILD_DIR}"
         - ninja -C "${MESON_BUILD_DIR}" all
         - .gitlab-ci/run-tests.sh "${BACKEND}" "${MESON_BUILD_DIR}"
 
