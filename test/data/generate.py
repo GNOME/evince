@@ -1194,6 +1194,34 @@ def make_attachments_pdf():
     w.write(out('test-attachments.pdf'), catalog)
 
 
+def make_images_pdf():
+    w = PDFWriter()
+    catalog = w.reserve()
+    pages = w.reserve()
+    page = w.reserve()
+    # 3x2 pixels, so that rows need padding: red, green, blue /
+    # (10, 20, 30), (200, 100, 50), white
+    pixels = (b'\xff\x00\x00\x00\xff\x00\x00\x00\xff'
+              b'\x0a\x14\x1e\xc8\x64\x32\xff\xff\xff')
+    opaque = w.stream('/Type /XObject /Subtype /Image /Width 3 /Height 2 '
+                      '/ColorSpace /DeviceRGB /BitsPerComponent 8', pixels)
+    mask = w.stream('/Type /XObject /Subtype /Image /Width 3 /Height 2 '
+                    '/ColorSpace /DeviceGray /BitsPerComponent 8',
+                    b'\x00\x01\x80\xc8\xfe\xff')
+    alpha = w.stream('/Type /XObject /Subtype /Image /Width 3 /Height 2 '
+                     '/ColorSpace /DeviceRGB /BitsPerComponent 8 '
+                     '/SMask %d 0 R' % mask, pixels)
+    content = w.stream('', 'q 60 0 0 40 20 240 cm /Im1 Do Q\n'
+                           'q 60 0 0 40 100 160 cm /Im2 Do Q')
+    w.set(page, '<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %d %d] '
+                '/Resources << /XObject << /Im1 %d 0 R /Im2 %d 0 R >> >> '
+                '/Contents %d 0 R >>'
+                % (pages, WIDTH, HEIGHT, opaque, alpha, content))
+    w.set(pages, '<< /Type /Pages /Kids [%d 0 R] /Count 1 >>' % page)
+    w.set(catalog, '<< /Type /Catalog /Pages %d 0 R >>' % pages)
+    w.write(out('test-images.pdf'), catalog)
+
+
 def make_a11y_pdf():
     w = PDFWriter()
     catalog = w.reserve()
@@ -1278,6 +1306,7 @@ def main():
     make_a11y_pdf()
     make_many_pages_pdf()
     make_attachments_pdf()
+    make_images_pdf()
     make_ps()
     make_descend_no_pages_ps()
     make_tiff()

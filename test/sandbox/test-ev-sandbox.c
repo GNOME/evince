@@ -1883,6 +1883,107 @@ test_attachments (gconstpointer data)
 	g_object_unref (document);
 }
 
+static void
+assert_pixbufs_equal (GdkPixbuf *expected,
+		      GdkPixbuf *actual)
+{
+	gint height = gdk_pixbuf_get_height (expected);
+	gsize row = gdk_pixbuf_get_width (expected) * gdk_pixbuf_get_n_channels (expected);
+	gint y;
+
+	g_assert_cmpint (gdk_pixbuf_get_width (actual), ==, gdk_pixbuf_get_width (expected));
+	g_assert_cmpint (gdk_pixbuf_get_height (actual), ==, height);
+	g_assert_cmpint (gdk_pixbuf_get_has_alpha (actual), ==, gdk_pixbuf_get_has_alpha (expected));
+	g_assert_cmpint (gdk_pixbuf_get_n_channels (actual), ==, gdk_pixbuf_get_n_channels (expected));
+
+	for (y = 0; y < height; y++)
+		g_assert_cmpmem (gdk_pixbuf_read_pixels (actual) + y * gdk_pixbuf_get_rowstride (actual), row,
+				 gdk_pixbuf_read_pixels (expected) + y * gdk_pixbuf_get_rowstride (expected), row);
+}
+
+static EvMappingList *
+get_image_mapping (EvDocument *document,
+		   gint        index)
+{
+	g_autoptr(EvPage) page = ev_document_get_page (document, index);
+
+	return ev_document_images_get_image_mapping (EV_DOCUMENT_IMAGES (document), page);
+}
+
+/* The images of test-images.pdf, the second one with transparent,
+ * translucent and opaque pixels */
+static void
+test_images (gconstpointer data)
+{
+	EvSandboxMethod method = GPOINTER_TO_INT (data);
+	EvDocument *reference, *document;
+	EvMappingList *expected, *actual;
+	g_autoptr(EvImage) unknown = NULL;
+	g_autoptr(EvImage) no_page = NULL;
+	guint i;
+
+	if (!require_method (method) || !require_backend ("test-images.pdf"))
+		return;
+
+	reference = load_reference ("test-images.pdf");
+	document = load_sandboxed_or_fail (method, "test-images.pdf");
+	g_assert_true (EV_IS_DOCUMENT_IMAGES (document));
+
+	expected = get_image_mapping (reference, 0);
+	actual = get_image_mapping (document, 0);
+	g_assert_cmpuint (ev_mapping_list_length (expected), ==, 2);
+	g_assert_cmpuint (ev_mapping_list_length (actual), ==, 2);
+	g_assert_cmpint (ev_mapping_list_get_page (actual), ==, 0);
+
+	for (i = 0; i < 2; i++) {
+		EvMapping *e = ev_mapping_list_nth (expected, i);
+		EvMapping *a = ev_mapping_list_nth (actual, i);
+		g_autoptr(GdkPixbuf) expected_pixbuf = NULL;
+		g_autoptr(GdkPixbuf) actual_pixbuf = NULL;
+
+		g_assert_cmpfloat (a->area.x1, ==, e->area.x1);
+		g_assert_cmpfloat (a->area.y1, ==, e->area.y1);
+		g_assert_cmpfloat (a->area.x2, ==, e->area.x2);
+		g_assert_cmpfloat (a->area.y2, ==, e->area.y2);
+		g_assert_cmpint (ev_image_get_page (a->data), ==, 0);
+		g_assert_cmpint (ev_image_get_id (a->data), ==, ev_image_get_id (e->data));
+
+		expected_pixbuf = ev_document_images_get_image (EV_DOCUMENT_IMAGES (reference), e->data);
+		actual_pixbuf = ev_document_images_get_image (EV_DOCUMENT_IMAGES (document), a->data);
+		g_assert_nonnull (expected_pixbuf);
+		g_assert_nonnull (actual_pixbuf);
+		/* The third pixel of the image with alpha is half transparent */
+		if (e->area.x1 == 100)
+			g_assert_cmpint (gdk_pixbuf_read_pixels (expected_pixbuf)[2 * 4 + 3], ==, 0x80);
+		assert_pixbufs_equal (expected_pixbuf, actual_pixbuf);
+	}
+	ev_mapping_list_unref (expected);
+	ev_mapping_list_unref (actual);
+
+	/* An image or a page that the backend does not know */
+	unknown = ev_image_new (0, 99);
+	g_assert_null (ev_document_images_get_image (EV_DOCUMENT_IMAGES (reference), unknown));
+	g_test_expect_message ("EvinceDocument", G_LOG_LEVEL_WARNING,
+			       "*Sandboxed image failed*No image 99 in page 0*");
+	g_assert_null (ev_document_images_get_image (EV_DOCUMENT_IMAGES (document), unknown));
+	g_test_assert_expected_messages ();
+	no_page = ev_image_new (1, 0);
+	g_test_expect_message ("EvinceDocument", G_LOG_LEVEL_WARNING,
+			       "*Sandboxed image failed*Invalid page 1*");
+	g_assert_null (ev_document_images_get_image (EV_DOCUMENT_IMAGES (document), no_page));
+	g_test_assert_expected_messages ();
+
+	g_object_unref (reference);
+	g_object_unref (document);
+
+	document = load_sandboxed_or_fail (method, "shapes.pdf");
+	g_assert_true (EV_IS_DOCUMENT_IMAGES (document));
+	actual = get_image_mapping (document, 0);
+	g_assert_cmpuint (ev_mapping_list_length (actual), ==, 0);
+	ev_mapping_list_unref (actual);
+	g_object_unref (document);
+}
+
 static gint
 new_sealed_memfd (const gchar *data,
 		  gsize        size)
@@ -1948,6 +2049,81 @@ test_marshal_attachments (void)
 	g_assert_cmpstr (ev_attachment_get_name (attachments->data), ==, "");
 	g_list_free_full (attachments, g_object_unref);
 	close (fd);
+}
+
+/* Pixbufs keep their pixels, and the rows of any rowstride */
+static void
+test_marshal_images (void)
+{
+	EvMappingList *mapping_list, *parsed;
+	g_autoptr(GVariant) value = NULL;
+	g_autoptr(GVariant) too_long = NULL;
+	g_autoptr(GdkPixbuf) parent = NULL;
+	g_autoptr(GError) error = NULL;
+	GVariantBuilder builder;
+	EvMapping *mappings;
+	GList *list = NULL;
+	guint i;
+
+	mappings = g_new0 (EvMapping, 3);
+	mappings[0].data = ev_image_new (2, 5);
+	mappings[0].area = (EvRectangle) { 1.5, 2.5, 3.5, 4.5 };
+	mappings[1].data = g_object_new (G_TYPE_OBJECT, NULL);
+	mappings[2].data = ev_image_new (2, -1);
+	mappings[2].area = (EvRectangle) { 0, 0, NAN, 1 };
+	for (i = 0; i < 3; i++)
+		list = g_list_append (list, g_memdup2 (&mappings[i], sizeof (EvMapping)));
+	g_free (mappings);
+	mapping_list = ev_mapping_list_new (2, list, g_object_unref);
+
+	value = g_variant_ref_sink (_ev_sandbox_image_mapping_serialize (mapping_list));
+	g_assert_cmpuint (g_variant_n_children (value), ==, 2);
+	parsed = _ev_sandbox_image_mapping_parse (value, 2, &error);
+	g_assert_no_error (error);
+	g_assert_cmpuint (ev_mapping_list_length (parsed), ==, 1);
+	g_assert_cmpint (ev_mapping_list_get_page (parsed), ==, 2);
+	g_assert_cmpint (ev_image_get_page (ev_mapping_list_nth (parsed, 0)->data), ==, 2);
+	g_assert_cmpint (ev_image_get_id (ev_mapping_list_nth (parsed, 0)->data), ==, 5);
+	g_assert_cmpfloat (ev_mapping_list_nth (parsed, 0)->area.x1, ==, 1.5);
+	g_assert_cmpfloat (ev_mapping_list_nth (parsed, 0)->area.y2, ==, 4.5);
+	ev_mapping_list_unref (parsed);
+	ev_mapping_list_unref (mapping_list);
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_IMAGE_MAPPING_TYPE));
+	for (i = 0; i <= EV_SANDBOX_MAX_LIST_LENGTH; i++)
+		g_variant_builder_add (&builder, EV_SANDBOX_IMAGE_MAPPING_TYPE, i, 0.0, 0.0, 1.0, 1.0);
+	too_long = g_variant_ref_sink (g_variant_builder_end (&builder));
+	g_assert_null (_ev_sandbox_image_mapping_parse (too_long, 0, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+	g_clear_error (&error);
+
+	/* A 3x2 part of a larger pixbuf has its parent's rowstride */
+	parent = gdk_pixbuf_new (GDK_COLORSPACE_RGB, FALSE, 8, 7, 5);
+	for (i = 0; i < gdk_pixbuf_get_byte_length (parent); i++)
+		gdk_pixbuf_get_pixels (parent)[i] = i;
+	for (i = 0; i < 2; i++) {
+		g_autoptr(GdkPixbuf) pixbuf = NULL;
+		g_autoptr(GdkPixbuf) received = NULL;
+		gint fd, rowstride;
+
+		if (i == 0) {
+			pixbuf = gdk_pixbuf_new_subpixbuf (parent, 1, 1, 3, 2);
+		} else {
+			pixbuf = gdk_pixbuf_add_alpha (parent, FALSE, 0, 0, 0);
+			gdk_pixbuf_get_pixels (pixbuf)[3] = 0;
+			gdk_pixbuf_get_pixels (pixbuf)[7] = 128;
+		}
+
+		fd = _ev_sandbox_memfd_from_pixbuf (pixbuf, &rowstride, &error);
+		g_assert_no_error (error);
+		received = _ev_sandbox_pixbuf_from_memfd (fd, gdk_pixbuf_get_has_alpha (pixbuf),
+							  gdk_pixbuf_get_width (pixbuf),
+							  gdk_pixbuf_get_height (pixbuf),
+							  rowstride, &error);
+		g_assert_no_error (error);
+		assert_pixbufs_equal (pixbuf, received);
+		close (fd);
+	}
 }
 
 static void
@@ -3758,6 +3934,81 @@ test_bad_attachments (void)
 	restore_helper (real);
 }
 
+/* A helper whose images the viewer must refuse */
+static void
+test_bad_images (void)
+{
+	static const gchar *refused[] = {
+		"*Invalid image geometry 0x2*",
+		"*Invalid image geometry 3x-2*",
+		"*Invalid image geometry 32768x1*",
+		"*Invalid image geometry 32767x32767*",
+		"*Invalid image geometry 3x2, rowstride 9",
+		"*Data is too short",
+		"*Data is too long",
+		"*Data is not a sealed memfd",
+		"*No file descriptor in the reply",
+	};
+	g_autofree gchar *uri = get_data_uri ("4-page.pdf");
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GdkPixbuf) pixbuf = NULL;
+	gchar *real = use_fake_helper ("bad-images");
+	EvMappingList *mapping_list;
+	EvMapping *mapping;
+	EvDocument *document;
+	guint i;
+
+	/* GDBus decodes the over-long list element by element, which
+	 * takes longer than the short timeout under ASan */
+	_ev_sandbox_document_set_timeouts (SHORT_TIMEOUT_MS, SHORT_TIMEOUT_MS, 0);
+
+	document = _ev_sandbox_document_new (EV_SANDBOX_METHOD_NONE, EV_SANDBOX_FLAGS_NONE,
+					     NULL, &error);
+	g_assert_no_error (error);
+	document = _ev_sandbox_document_load_typed (document, uri, NULL, -1, NULL,
+						    EV_DOCUMENT_LOAD_FLAG_NONE, NULL, &error);
+	g_assert_no_error (error);
+	g_assert_true (EV_IS_DOCUMENT_IMAGES (document));
+
+	expect_refused ("*Invalid image list*");
+	mapping_list = get_image_mapping (document, 0);
+	g_test_assert_expected_messages ();
+	g_assert_cmpuint (ev_mapping_list_length (mapping_list), ==, 0);
+	ev_mapping_list_unref (mapping_list);
+
+	/* Images whose areas are not valid are left out */
+	mapping_list = get_image_mapping (document, 0);
+	g_assert_cmpuint (ev_mapping_list_length (mapping_list), ==, 1);
+	mapping = ev_mapping_list_nth (mapping_list, 0);
+	g_assert_cmpint (ev_image_get_id (mapping->data), ==, -7);
+	g_assert_cmpfloat (mapping->area.x2, ==, 3.0);
+
+	for (i = 0; i < G_N_ELEMENTS (refused); i++) {
+		expect_refused (refused[i]);
+		g_assert_null (ev_document_images_get_image (EV_DOCUMENT_IMAGES (document), mapping->data));
+		g_test_assert_expected_messages ();
+	}
+
+	pixbuf = ev_document_images_get_image (EV_DOCUMENT_IMAGES (document), mapping->data);
+	g_assert_nonnull (pixbuf);
+	g_assert_false (gdk_pixbuf_get_has_alpha (pixbuf));
+	g_assert_cmpint (gdk_pixbuf_get_width (pixbuf), ==, 3);
+	g_assert_cmpint (gdk_pixbuf_get_height (pixbuf), ==, 2);
+	g_assert_cmpmem (gdk_pixbuf_read_pixels (pixbuf), 9, "abcdefghi", 9);
+	g_assert_cmpmem (gdk_pixbuf_read_pixels (pixbuf) + gdk_pixbuf_get_rowstride (pixbuf), 9,
+			 "jklmnopqr", 9);
+	g_clear_object (&pixbuf);
+
+	pixbuf = ev_document_images_get_image (EV_DOCUMENT_IMAGES (document), mapping->data);
+	g_assert_nonnull (pixbuf);
+	g_assert_true (gdk_pixbuf_get_has_alpha (pixbuf));
+	g_assert_cmpmem (gdk_pixbuf_read_pixels (pixbuf), 4, "1234", 4);
+
+	ev_mapping_list_unref (mapping_list);
+	g_object_unref (document);
+	restore_helper (real);
+}
+
 /* Pages larger than a surface may be, as in-process */
 static void
 test_large_page (void)
@@ -4690,6 +4941,7 @@ add_tests (const gchar    *prefix,
 		{ "synctex", test_synctex },
 		{ "synctex-not-in-viewer", test_synctex_not_in_viewer },
 		{ "attachments", test_attachments },
+		{ "images", test_images },
 		{ "document-dir-djvu", test_document_dir_djvu },
 		{ "document-dir-dvi", test_document_dir_dvi },
 		{ "document-dir-home", test_document_dir_home },
@@ -4735,12 +4987,14 @@ main (int argc, char *argv[])
 	g_test_add_func ("/sandbox/marshal/region", test_marshal_region);
 	g_test_add_func ("/sandbox/marshal/synctex", test_marshal_synctex);
 	g_test_add_func ("/sandbox/marshal/attachments", test_marshal_attachments);
+	g_test_add_func ("/sandbox/marshal/images", test_marshal_images);
 	g_test_add_func ("/sandbox/helper/hung-handshake", test_hung_handshake);
 	g_test_add_func ("/sandbox/helper/hung-load", test_hung_load);
 	g_test_add_func ("/sandbox/helper/remote-errors", test_remote_errors);
 	g_test_add_func ("/sandbox/helper/bad-replies", test_bad_replies);
 	g_test_add_func ("/sandbox/helper/odd-replies", test_odd_replies);
 	g_test_add_func ("/sandbox/helper/bad-attachments", test_bad_attachments);
+	g_test_add_func ("/sandbox/helper/bad-images", test_bad_images);
 	g_test_add_func ("/sandbox/helper/large-page", test_large_page);
 	g_test_add_func ("/sandbox/helper/encrypted-no-backend", test_encrypted_no_backend);
 	g_test_add_func ("/sandbox/helper/check", test_check);

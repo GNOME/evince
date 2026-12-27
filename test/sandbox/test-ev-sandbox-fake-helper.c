@@ -43,6 +43,10 @@
  *                        attachments, then answers each GetAttachments()
  *                        with another reply that the viewer must refuse,
  *                        and finally with a valid one
+ *   FAKE_BAD_IMAGES      loads any document as a 1-page PDF with images,
+ *                        then answers each GetImageMapping() and
+ *                        GetImage() with another reply that the viewer
+ *                        must refuse, and finally with valid ones
  */
 
 #include "config.h"
@@ -73,6 +77,7 @@
 #define FAKE_LARGE_PAGE     8
 #define FAKE_NO_BACKEND     9
 #define FAKE_BAD_ATTACHMENTS 10
+#define FAKE_BAD_IMAGES     11
 
 #if FAKE_HELPER_MODE == FAKE_BAD_ERRORS
 static guint n_calls;
@@ -446,6 +451,128 @@ bad_attachments_reply (const gchar           *method_name,
 }
 #endif
 
+#if FAKE_HELPER_MODE == FAKE_BAD_IMAGES
+static guint n_mapping_calls;
+static guint n_image_calls;
+
+/* Replies "(hbiii)" with @size bytes of @data in a memfd, sealed if
+ * @sealed */
+static void
+return_image (GDBusMethodInvocation *invocation,
+	      gboolean               has_alpha,
+	      gint                   width,
+	      gint                   height,
+	      gint                   rowstride,
+	      const gchar           *data,
+	      gsize                  size,
+	      gboolean               sealed)
+{
+	g_autoptr(GUnixFDList) fd_list = NULL;
+	gint fd = _ev_sandbox_memfd_new ("fake", NULL);
+
+	g_assert_true (_ev_sandbox_memfd_write (fd, data, size, NULL));
+	if (sealed)
+		g_assert_true (_ev_sandbox_memfd_seal (fd, NULL));
+	fd_list = g_unix_fd_list_new_from_array (&fd, 1);
+	g_dbus_method_invocation_return_value_with_unix_fd_list (invocation,
+								 g_variant_new ("(hbiii)", 0, has_alpha,
+										width, height, rowstride),
+								 fd_list);
+}
+
+static void
+bad_image_mapping_reply (GDBusMethodInvocation *invocation)
+{
+	GVariantBuilder builder;
+	guint i;
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a(i(dddd))"));
+	if (n_mapping_calls++ == 0) {
+		for (i = 0; i <= EV_SANDBOX_MAX_LIST_LENGTH; i++)
+			g_variant_builder_add (&builder, "(i(dddd))", i, 0.0, 0.0, 1.0, 1.0);
+	} else {
+		/* Only the last one is kept */
+		g_variant_builder_add (&builder, "(i(dddd))", 0, NAN, 0.0, 1.0, 1.0);
+		g_variant_builder_add (&builder, "(i(dddd))", 1, 0.0, INFINITY, 1.0, 1.0);
+		g_variant_builder_add (&builder, "(i(dddd))", 2, 0.0, 0.0,
+				       EV_SANDBOX_MAX_COORDINATE * 2, 1.0);
+		g_variant_builder_add (&builder, "(i(dddd))", -7, 1.0, 2.0, 3.0, 4.0);
+	}
+	g_dbus_method_invocation_return_value (invocation, g_variant_new ("(a(i(dddd)))", &builder));
+}
+
+static void
+bad_image_reply (GDBusMethodInvocation *invocation)
+{
+	/* A 3x2 RGB image: rows of 12 bytes, the last one of 9 */
+	static const gchar rgb[] = "abcdefghi...jklmnopqr";
+	static const gchar rgba[] = "1234";
+
+	switch (n_image_calls++) {
+	case 0:
+		return_image (invocation, FALSE, 0, 2, 0, rgb, 21, TRUE);
+		break;
+	case 1:
+		return_image (invocation, FALSE, 3, -2, 12, rgb, 21, TRUE);
+		break;
+	case 2:
+		return_image (invocation, FALSE, EV_SANDBOX_MAX_SURFACE_SIZE + 1, 1,
+			      gdk_pixbuf_calculate_rowstride (GDK_COLORSPACE_RGB, FALSE, 8,
+							      EV_SANDBOX_MAX_SURFACE_SIZE + 1, 1),
+			      rgb, 21, TRUE);
+		break;
+	case 3:
+		/* Within the side limits, too large together */
+		return_image (invocation, TRUE, EV_SANDBOX_MAX_SURFACE_SIZE, EV_SANDBOX_MAX_SURFACE_SIZE,
+			      EV_SANDBOX_MAX_SURFACE_SIZE * 4, rgb, 21, TRUE);
+		break;
+	case 4:
+		return_image (invocation, FALSE, 3, 2, 9, rgb, 18, TRUE);
+		break;
+	case 5:
+		return_image (invocation, FALSE, 3, 2, 12, rgb, 20, TRUE);
+		break;
+	case 6:
+		return_image (invocation, FALSE, 3, 2, 12, rgb, 22, TRUE);
+		break;
+	case 7:
+		return_image (invocation, FALSE, 3, 2, 12, rgb, 21, FALSE);
+		break;
+	case 8:
+		/* No memfd */
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new ("(hbiii)", 0, FALSE, 3, 2, 12));
+		break;
+	case 9:
+		return_image (invocation, FALSE, 3, 2, 12, rgb, 21, TRUE);
+		break;
+	default:
+		return_image (invocation, TRUE, 1, 1, 4, rgba, 4, TRUE);
+		break;
+	}
+}
+
+static void
+bad_images_reply (const gchar           *method_name,
+		  GDBusMethodInvocation *invocation)
+{
+	if (g_str_equal (method_name, "Load"))
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new_parsed ("({'n-pages': <1>, "
+									     "'page-sizes': <[(100.0, 100.0)]>, "
+									     "'backend': <'PdfDocument'>, "
+									     "'module': <'pdfdocument'>, "
+									     "'capabilities': <['EvDocumentImages']>},)"));
+	else if (g_str_equal (method_name, "GetImageMapping"))
+		bad_image_mapping_reply (invocation);
+	else if (g_str_equal (method_name, "GetImage"))
+		bad_image_reply (invocation);
+	else
+		g_dbus_method_invocation_return_error_literal (invocation, G_IO_ERROR,
+							       G_IO_ERROR_FAILED, "fake");
+}
+#endif
+
 static void
 method_call (GDBusConnection       *connection,
 	     const gchar           *sender,
@@ -462,6 +589,8 @@ method_call (GDBusConnection       *connection,
 	large_page_reply (method_name, parameters, invocation);
 #elif FAKE_HELPER_MODE == FAKE_BAD_ATTACHMENTS
 	bad_attachments_reply (method_name, invocation);
+#elif FAKE_HELPER_MODE == FAKE_BAD_IMAGES
+	bad_images_reply (method_name, invocation);
 #elif FAKE_HELPER_MODE == FAKE_NO_BACKEND
 	if (g_str_equal (method_name, "Load"))
 		g_dbus_method_invocation_return_error_literal (invocation, EV_DOCUMENT_ERROR,

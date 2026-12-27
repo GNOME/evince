@@ -220,6 +220,12 @@ test-attachments.pdf
 	with modification and creation dates), bytes.bin (the 256 byte
 	values) and empty.txt (no data, "Nothing in it").
 
+test-images.pdf
+	One page with two 3x2 pixel images (red, green, blue / (10, 20,
+	30), (200, 100, 50), white): without alpha at (20, 20)-(80, 60)
+	from the top left, and with a soft mask of alpha 0, 1, 128, 200,
+	254 and 255 at (100, 100)-(160, 140).
+
 Documents of the sandbox tests
 ------------------------------
 
