@@ -189,6 +189,31 @@ test_fd (void)
 	g_object_unref (document);
 }
 
+/* A file without a path, as from gvfs: the viewer reads it for the helper */
+static void
+test_gfile_non_native (void)
+{
+	static const gchar *uri = "resource:///org/gnome/evince/test/shapes.pdf";
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GFile) file = g_file_new_for_uri (uri);
+	g_autofree gchar *path = g_file_get_path (file);
+	EvDocument *document;
+
+	g_assert_null (path);
+
+	set_sandbox ("none");
+	document = ev_document_factory_get_document_for_gfile (file, EV_DOCUMENT_LOAD_FLAG_NONE,
+							       NULL, &error);
+	g_assert_no_error (error);
+	assert_sandboxed_shapes (document);
+	g_object_unref (document);
+
+	document = ev_document_factory_get_document (uri, &error);
+	g_assert_no_error (error);
+	assert_sandboxed_shapes (document);
+	g_object_unref (document);
+}
+
 /* Whether @fd, opened on @file, was closed: another thread (GDBus,
  * the helper's start) may have reused the number since, not for @file */
 static gboolean
@@ -507,6 +532,7 @@ main (int argc, char *argv[])
 		{ "/sandbox/factory/off-in-process", test_off_in_process, TRUE },
 		{ "/sandbox/factory/uri", test_uri, TRUE },
 		{ "/sandbox/factory/gfile", test_gfile, TRUE },
+		{ "/sandbox/factory/gfile-non-native", test_gfile_non_native, TRUE },
 		{ "/sandbox/factory/fd", test_fd, TRUE },
 		{ "/sandbox/factory/fd-mime-type", test_fd_mime_type, TRUE },
 		{ "/sandbox/factory/fd-not-regular", test_fd_not_regular, FALSE },

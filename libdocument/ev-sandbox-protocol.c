@@ -200,8 +200,8 @@ set_error_from_errno (GError     **error,
 /**
  * _ev_sandbox_memfd_new:
  *
- * Helper side: a memfd to fill with _ev_sandbox_memfd_write() and send
- * after _ev_sandbox_memfd_seal().
+ * A memfd to fill, and to send after _ev_sandbox_memfd_seal(): the
+ * helper's replies, and the documents that the viewer reads for it.
  *
  * Returns: the memfd, or -1 on error
  */

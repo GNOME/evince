@@ -104,7 +104,12 @@ test(
 # backend info, a struct, to check the file filters' source)
 test_sandbox_factory = executable(
   'test-ev-sandbox-factory',
-  'test-ev-sandbox-factory.c',
+  ['test-ev-sandbox-factory.c'] + gnome.compile_resources(
+    'test-sandbox-resources',
+    'test-sandbox.gresource.xml',
+    source_dir: meson.project_source_root() / 'test' / 'data',
+    c_name: 'test_sandbox',
+  ),
   include_directories: top_inc,
   dependencies: libevdocument_dep,
   c_args: test_backend_cflags + ['-DEVINCE_COMPILATION'],

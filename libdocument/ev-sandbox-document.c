@@ -38,6 +38,7 @@
 #include <unistd.h>
 
 #include <gio/gunixfdlist.h>
+#include <gio/gunixoutputstream.h>
 
 #include "ev-document-attachments.h"
 #include "ev-document-find.h"
@@ -855,6 +856,43 @@ open_synctex_file (const gchar  *path,
 	return -1;
 }
 
+/*
+ * A sealed copy in memory of @file, which has no local path (a gvfs
+ * location, a resource): the viewer reads it, so that the helper gets
+ * neither the URI nor access to the network or the session bus.
+ *
+ * Returns: the memfd, or -1 with @error set
+ */
+static int
+copy_to_memfd (GFile         *file,
+	       GCancellable  *cancellable,
+	       GError       **error)
+{
+	g_autoptr(GFileInputStream) input = NULL;
+	g_autoptr(GOutputStream) output = NULL;
+	int fd;
+
+	input = g_file_read (file, cancellable, error);
+	if (input == NULL)
+		return -1;
+
+	fd = _ev_sandbox_memfd_new ("ev-document", error);
+	if (fd == -1)
+		return -1;
+
+	output = g_unix_output_stream_new (fd, FALSE);
+	if (g_output_stream_splice (output, G_INPUT_STREAM (input),
+				    G_OUTPUT_STREAM_SPLICE_CLOSE_SOURCE |
+				    G_OUTPUT_STREAM_SPLICE_CLOSE_TARGET,
+				    cancellable, error) == -1 ||
+	    !_ev_sandbox_memfd_seal (fd, error)) {
+		close (fd);
+		return -1;
+	}
+
+	return fd;
+}
+
 static gboolean
 ev_sandbox_document_load_gfile (EvDocument          *document,
 				GFile               *file,
@@ -874,13 +912,16 @@ ev_sandbox_document_load_gfile (EvDocument          *document,
 	if (consume_preload (EV_SANDBOX_DOCUMENT (document)))
 		return TRUE;
 
-	/* Non-local URIs would need the viewer to copy the data first */
+	/* Read by the viewer; the name is only for the type detection */
 	if (path == NULL) {
-		g_autofree gchar *uri = g_file_get_uri (file);
+		fd = copy_to_memfd (file, cancellable, error);
+		if (fd == -1)
+			return FALSE;
 
-		g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
-			     "Sandboxed documents must be local files: %s", uri);
-		return FALSE;
+		filename = g_file_get_basename (file);
+
+		return load_fd_with_name (self, fd, filename, NULL, NULL, -1, NULL,
+					  flags, cancellable, error);
 	}
 
 	/* O_NONBLOCK: a FIFO must not block; only regular files are sent,
