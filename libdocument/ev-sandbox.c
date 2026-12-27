@@ -65,6 +65,13 @@
 /* Can be shortened by tests */
 static gint check_timeout_ms = CHECK_TIMEOUT_MS;
 
+/* Longer lines from the helper's stderr are split */
+#define STDERR_LINE_MAX 1024
+
+/* How long the last messages of a helper that exited may take to
+ * arrive, when its GSubprocess goes away */
+#define STDERR_DRAIN_TIMEOUT_MS 1000
+
 /* Variables passed through to the helper; anything else is dropped */
 static const gchar *passthrough_env[] = {
 	"LANG",
@@ -717,6 +724,131 @@ sandbox_spawn (EvSandboxMethod       method,
 					     error);
 }
 
+typedef struct {
+	GMutex        mutex;
+	GCond         cond;
+	gboolean      done;
+	GInputStream *stream;
+} StderrForwarder;
+
+static void
+stderr_forwarder_clear (gpointer data)
+{
+	StderrForwarder *forwarder = data;
+
+	g_object_unref (forwarder->stream);
+	g_cond_clear (&forwarder->cond);
+	g_mutex_clear (&forwarder->mutex);
+}
+
+/* Escapes control characters other than tabs, and invalid UTF-8, as
+ * GLib's log writer does */
+static void
+write_escaped_line (const gchar *line,
+		    gsize        len)
+{
+	GString *out = g_string_sized_new (len + 1);
+	const gchar *end = line + len;
+	const gchar *p = line;
+
+	while (p < end) {
+		gunichar c = g_utf8_get_char_validated (p, end - p);
+		const gchar *next;
+
+		if (c == (gunichar) -1 || c == (gunichar) -2) {
+			g_string_append_printf (out, "\\x%02x", (guchar) *p);
+			p++;
+			continue;
+		}
+
+		next = g_utf8_next_char (p);
+		if ((c < 0x20 && c != '\t') || (c >= 0x7f && c < 0xa0))
+			g_string_append_printf (out, "\\u%04x", c);
+		else
+			g_string_append_len (out, p, next - p);
+		p = next;
+	}
+	g_string_append_c (out, '\n');
+
+	g_printerr ("%s", out->str);
+	g_string_free (out, TRUE);
+}
+
+static gpointer
+forward_stderr (gpointer data)
+{
+	StderrForwarder *forwarder = data;
+	gchar buffer[STDERR_LINE_MAX];
+	gsize len = 0;
+	gssize n;
+
+	while ((n = g_input_stream_read (forwarder->stream, buffer + len,
+					 sizeof (buffer) - len, NULL, NULL)) > 0) {
+		const gchar *start = buffer;
+		const gchar *newline;
+
+		len += n;
+		while ((newline = memchr (start, '\n', buffer + len - start)) != NULL) {
+			write_escaped_line (start, newline - start);
+			start = newline + 1;
+		}
+		len -= start - buffer;
+		memmove (buffer, start, len);
+
+		if (len == sizeof (buffer)) {
+			write_escaped_line (buffer, len);
+			len = 0;
+		}
+	}
+	if (len > 0)
+		write_escaped_line (buffer, len);
+
+	g_mutex_lock (&forwarder->mutex);
+	forwarder->done = TRUE;
+	g_cond_signal (&forwarder->cond);
+	g_mutex_unlock (&forwarder->mutex);
+	g_atomic_rc_box_release_full (forwarder, stderr_forwarder_clear);
+
+	return NULL;
+}
+
+static void
+stderr_forwarder_drain (gpointer data)
+{
+	StderrForwarder *forwarder = data;
+	gint64 deadline = g_get_monotonic_time () +
+		STDERR_DRAIN_TIMEOUT_MS * G_TIME_SPAN_MILLISECOND;
+
+	g_mutex_lock (&forwarder->mutex);
+	while (!forwarder->done &&
+	       g_cond_wait_until (&forwarder->cond, &forwarder->mutex, deadline))
+		;
+	g_mutex_unlock (&forwarder->mutex);
+	g_atomic_rc_box_release_full (forwarder, stderr_forwarder_clear);
+}
+
+/*
+ * Copies the stderr of @proc to the viewer's line by line, escaped: the
+ * helper may be compromised, and the viewer's stderr may be a terminal.
+ * A thread, as the main loop may be blocked waiting for the helper,
+ * which would block in turn once the pipe is full.  It ends when every
+ * process that has the pipe closes it; dropping @proc waits for that,
+ * but only for a moment.
+ */
+static void
+forward_helper_stderr (GSubprocess *proc)
+{
+	StderrForwarder *forwarder = g_atomic_rc_box_new0 (StderrForwarder);
+
+	g_mutex_init (&forwarder->mutex);
+	g_cond_init (&forwarder->cond);
+	forwarder->stream = g_object_ref (g_subprocess_get_stderr_pipe (proc));
+	g_thread_unref (g_thread_new ("ev-sandbox-stderr", forward_stderr,
+				      g_atomic_rc_box_acquire (forwarder)));
+	g_object_set_data_full (G_OBJECT (proc), "ev-sandbox-stderr", forwarder,
+				stderr_forwarder_drain);
+}
+
 /**
  * _ev_sandbox_spawn:
  * @method: how to isolate the child
@@ -760,9 +892,16 @@ _ev_sandbox_spawn_full (EvSandboxMethod       method,
 			const gchar          *document_dir,
 			GError              **error)
 {
-	/* stdin is /dev/null; stderr is kept for diagnostics */
-	return sandbox_spawn (method, argv, socket_fd, document_dir,
-			      G_SUBPROCESS_FLAGS_STDOUT_SILENCE, error);
+	GSubprocess *proc;
+
+	/* stdin is /dev/null; stderr is kept for diagnostics, escaped */
+	proc = sandbox_spawn (method, argv, socket_fd, document_dir,
+			      G_SUBPROCESS_FLAGS_STDOUT_SILENCE |
+			      G_SUBPROCESS_FLAGS_STDERR_PIPE, error);
+	if (proc != NULL)
+		forward_helper_stderr (proc);
+
+	return proc;
 }
 
 struct _EvSandboxTimer {

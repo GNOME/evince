@@ -4290,6 +4290,42 @@ test_document_dir_read_only (gconstpointer data)
 }
 
 /*
+ * The helper's stderr reaches the viewer's, which may be a terminal,
+ * with control characters and invalid UTF-8 escaped, and long lines
+ * split.  A shell stands in for a compromised helper.
+ */
+static void
+test_helper_stderr (void)
+{
+	g_autofree gchar *line = g_strnfill (1024, 'x');
+	g_autofree gchar *rest = g_strnfill (3000 - 2 * 1024, 'x');
+	g_autofree gchar *expected = NULL;
+
+	if (g_test_subprocess ()) {
+		g_autoptr(GError) error = NULL;
+		g_autoptr(GSubprocess) proc = NULL;
+		const gchar *argv[] = {
+			"/bin/sh", "-c",
+			"exec >&2; printf 'title \\033]0;owned\\007, csi \\302\\233, byte \\377, tab\\tend\\n'; "
+			"head -c 3000 /dev/zero | tr '\\0' x; printf '\\nlast'",
+			NULL
+		};
+
+		proc = _ev_sandbox_spawn_full (EV_SANDBOX_METHOD_NONE, argv, -1, NULL, &error);
+		g_assert_no_error (error);
+		g_assert_true (g_subprocess_wait_check (proc, NULL, &error));
+		g_assert_no_error (error);
+		return;
+	}
+
+	g_test_trap_subprocess (NULL, 0, G_TEST_SUBPROCESS_DEFAULT);
+	g_test_trap_assert_passed ();
+	expected = g_strdup_printf ("title \\u001b]0;owned\\u0007, csi \\u009b, byte \\xff, tab\tend\n"
+				    "%s\n%s\n%s\nlast\n", line, line, rest);
+	g_test_trap_assert_stderr (expected);
+}
+
+/*
  * Without bwrap's private /tmp, the helper's temporary directory is in
  * the viewer's: it must not be left there.  Run with a temporary
  * TMPDIR, as GLib reads it once per process.
@@ -4419,6 +4455,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/sandbox/helper/check", test_check);
 	g_test_add_func ("/sandbox/helper/check-timeout", test_check_timeout);
 	g_test_add_func ("/sandbox/helper/temp-dir", test_helper_temp_dir);
+	g_test_add_func ("/sandbox/helper/stderr", test_helper_stderr);
 	for (i = 0; i < G_N_ELEMENTS (policy_values); i++) {
 		g_autofree gchar *path = g_strdup_printf ("/sandbox/policy/select/%s",
 							  policy_values[i].name);
