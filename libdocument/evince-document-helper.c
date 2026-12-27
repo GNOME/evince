@@ -253,6 +253,10 @@ build_document_info (EvDocument          *document,
 		g_variant_builder_add (&builder, "{sv}", "has-links",
 				       g_variant_new_boolean (ev_document_links_has_document_links (EV_DOCUMENT_LINKS (document))));
 
+	if (EV_IS_DOCUMENT_ATTACHMENTS (document))
+		g_variant_builder_add (&builder, "{sv}", "has-attachments",
+				       g_variant_new_boolean (ev_document_attachments_has_attachments (EV_DOCUMENT_ATTACHMENTS (document))));
+
 	info = ev_document_get_info (document);
 	if (info != NULL)
 		g_variant_builder_add (&builder, "{sv}", "info",
@@ -284,6 +288,15 @@ is_plain_name (const gchar *filename)
 		strlen (filename) <= 255;
 }
 
+static const gchar *
+get_tmp_dir (Helper *helper)
+{
+	if (helper->tmp_dir == NULL)
+		helper->tmp_dir = g_dir_make_tmp ("ev-document-XXXXXX", NULL);
+
+	return helper->tmp_dir;
+}
+
 /*
  * The document is opened through /proc/self/fd, so it is the file that
  * the viewer opened, even if its directory is exposed, and with the
@@ -307,10 +320,7 @@ get_document_uri (Helper      *helper,
 	if (!is_plain_name (filename))
 		return g_filename_to_uri (fd_path, NULL, NULL);
 
-	if (helper->tmp_dir == NULL)
-		helper->tmp_dir = g_dir_make_tmp ("ev-document-XXXXXX", NULL);
-
-	if (helper->tmp_dir != NULL) {
+	if (get_tmp_dir (helper) != NULL) {
 		helper->link = g_build_filename (helper->tmp_dir, filename, NULL);
 		if (symlink (fd_path, helper->link) == 0)
 			return g_filename_to_uri (helper->link, NULL, NULL);
@@ -1174,6 +1184,98 @@ handle_synctex_forward_search (Helper                *helper,
 							      _ev_sandbox_synctex_mapping_serialize (mapping)));
 }
 
+/*
+ * EvAttachment gives its data only to ev_attachment_save(): it is saved
+ * in a directory of its own in the temporary directory (where the
+ * document's link and those of its directory could have any name),
+ * and read back.  Returns the data, or %NULL if it cannot be saved or
+ * is larger than @max_size.
+ */
+static gchar *
+get_attachment_data (Helper       *helper,
+		     EvAttachment *attachment,
+		     guint64       max_size,
+		     gsize        *size)
+{
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *path = NULL;
+	g_autoptr(GFile) file = NULL;
+	gchar *data = NULL;
+	GStatBuf statbuf;
+
+	if (get_tmp_dir (helper) == NULL)
+		return NULL;
+
+	dir = g_build_filename (helper->tmp_dir, "attachment-XXXXXX", NULL);
+	if (g_mkdtemp (dir) == NULL)
+		return NULL;
+
+	path = g_build_filename (dir, "data", NULL);
+	file = g_file_new_for_path (path);
+	if (ev_attachment_save (attachment, file, NULL) &&
+	    g_stat (path, &statbuf) == 0 && (guint64) statbuf.st_size <= max_size)
+		g_file_get_contents (path, &data, size, NULL);
+
+	g_unlink (path);
+	g_rmdir (dir);
+
+	return data;
+}
+
+/* Replies "(a(sasasast)h)": the attachments, and their data in a sealed memfd */
+static void
+handle_get_attachments (Helper                *helper,
+			GVariant              *parameters,
+			GDBusMethodInvocation *invocation)
+{
+	g_autoptr(GUnixFDList) fd_list = NULL;
+	GVariantBuilder builder;
+	GError *error = NULL;
+	GList *attachments, *l;
+	guint64 total = 0;
+	guint n = 0;
+	gint fd;
+
+	if (!require_interface (helper, EV_TYPE_DOCUMENT_ATTACHMENTS, invocation))
+		return;
+
+	fd = _ev_sandbox_memfd_new ("evince-attachments", &error);
+	if (fd == -1) {
+		return_error (invocation, error);
+		return;
+	}
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_ATTACHMENT_TYPE));
+	attachments = ev_document_attachments_get_attachments (EV_DOCUMENT_ATTACHMENTS (helper->document));
+	for (l = attachments; l != NULL && n < EV_SANDBOX_MAX_ATTACHMENTS && error == NULL; l = l->next) {
+		g_autofree gchar *data = NULL;
+		gsize size;
+
+		data = get_attachment_data (helper, l->data,
+					    EV_SANDBOX_MAX_ATTACHMENTS_SIZE - total, &size);
+		if (data == NULL || !_ev_sandbox_memfd_write (fd, data, size, &error))
+			continue;
+
+		g_variant_builder_add_value (&builder, _ev_sandbox_attachment_serialize (l->data, size));
+		total += size;
+		n++;
+	}
+	g_list_free_full (attachments, g_object_unref);
+
+	if (error != NULL || !_ev_sandbox_memfd_seal (fd, &error)) {
+		g_variant_builder_clear (&builder);
+		close (fd);
+		return_error (invocation, error);
+		return;
+	}
+
+	fd_list = g_unix_fd_list_new_from_array (&fd, 1);
+	g_dbus_method_invocation_return_value_with_unix_fd_list (invocation,
+								 g_variant_new ("(a" EV_SANDBOX_ATTACHMENT_TYPE "h)",
+										&builder, 0),
+								 fd_list);
+}
+
 static void
 method_call (GDBusConnection       *connection,
 	     const gchar           *sender,
@@ -1224,6 +1326,8 @@ method_call (GDBusConnection       *connection,
 		handle_synctex_backward_search (helper, parameters, invocation);
 	else if (g_str_equal (method_name, "SynctexForwardSearch"))
 		handle_synctex_forward_search (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "GetAttachments"))
+		handle_get_attachments (helper, parameters, invocation);
 	else
 		g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
 						       G_DBUS_ERROR_UNKNOWN_METHOD,

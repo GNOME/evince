@@ -488,6 +488,147 @@ _ev_sandbox_synctex_mapping_parse (GVariant   *value,
 	return TRUE;
 }
 
+static GVariant *
+new_maybe_datetime (GDateTime *datetime)
+{
+	g_autofree gchar *iso = datetime != NULL ? g_date_time_format_iso8601 (datetime) : NULL;
+
+	return _ev_sandbox_optional_new ("s", iso != NULL ? g_variant_new_string (iso) : NULL);
+}
+
+/* A date that does not parse is left out, as in the document info */
+static gboolean
+parse_maybe_datetime (GVariant   *maybe,
+		      GDateTime **datetime,
+		      GError    **error)
+{
+	g_autofree gchar *iso = NULL;
+
+	*datetime = NULL;
+	if (!parse_maybe_string (maybe, &iso, error))
+		return FALSE;
+	if (iso != NULL && strlen (iso) <= 64)
+		*datetime = g_date_time_new_from_iso8601 (iso, NULL);
+
+	return TRUE;
+}
+
+/**
+ * _ev_sandbox_attachment_serialize:
+ * @attachment: an attachment
+ * @size: the size of its data
+ *
+ * Returns: an %EV_SANDBOX_ATTACHMENT_TYPE
+ */
+GVariant *
+_ev_sandbox_attachment_serialize (EvAttachment *attachment,
+				  gsize         size)
+{
+	const gchar *name = ev_attachment_get_name (attachment);
+	g_autofree gchar *valid = g_utf8_make_valid (name != NULL ? name : "", -1);
+
+	return g_variant_new ("(s@as@as@ast)", valid,
+			      new_maybe_string (ev_attachment_get_description (attachment)),
+			      new_maybe_datetime (ev_attachment_get_modification_datetime (attachment)),
+			      new_maybe_datetime (ev_attachment_get_creation_datetime (attachment)),
+			      (guint64) size);
+}
+
+/* The data of the attachment starts at @offset of @data, the size of
+ * every attachment was checked */
+static EvAttachment *
+attachment_parse (GVariant      *value,
+		  const guint8  *data,
+		  gsize         *offset,
+		  GError       **error)
+{
+	EvAttachment *attachment;
+	g_autoptr(GVariant) description_value = NULL;
+	g_autoptr(GVariant) mtime_value = NULL;
+	g_autoptr(GVariant) ctime_value = NULL;
+	g_autoptr(GDateTime) mtime = NULL;
+	g_autoptr(GDateTime) ctime = NULL;
+	g_autofree gchar *description = NULL;
+	const gchar *name;
+	guint64 size;
+
+	g_variant_get (value, "(&s@as@as@ast)", &name, &description_value,
+		       &mtime_value, &ctime_value, &size);
+	if (strlen (name) > EV_SANDBOX_MAX_STRING_LENGTH) {
+		set_invalid (error, "attachment name");
+		return NULL;
+	}
+	if (!parse_maybe_string (description_value, &description, error) ||
+	    !parse_maybe_datetime (mtime_value, &mtime, error) ||
+	    !parse_maybe_datetime (ctime_value, &ctime, error))
+		return NULL;
+
+	attachment = ev_attachment_new (name, description, mtime, ctime, size,
+					size > 0 ? g_memdup2 (data + *offset, size) : NULL);
+	*offset += size;
+
+	return attachment;
+}
+
+/**
+ * _ev_sandbox_attachments_parse:
+ * @value: an array of %EV_SANDBOX_ATTACHMENT_TYPE
+ * @fd: a sealed memfd with the data of the attachments, one after the
+ *   other
+ * @attachments: (out) (transfer full): a list of #EvAttachment
+ *
+ * Viewer side: the sizes must add up to the size of @fd, within
+ * %EV_SANDBOX_MAX_ATTACHMENTS_SIZE.  @fd is not consumed.
+ */
+gboolean
+_ev_sandbox_attachments_parse (GVariant  *value,
+			       gint       fd,
+			       GList    **attachments,
+			       GError   **error)
+{
+	g_autoptr(GBytes) bytes = NULL;
+	const guint8 *data;
+	guint64 total = 0;
+	gsize n, i, offset = 0;
+
+	*attachments = NULL;
+
+	n = g_variant_n_children (value);
+	if (n > EV_SANDBOX_MAX_ATTACHMENTS)
+		return set_invalid (error, "number of attachments");
+
+	for (i = 0; i < n; i++) {
+		g_autoptr(GVariant) child = g_variant_get_child_value (value, i);
+		guint64 size;
+
+		g_variant_get_child (child, 4, "t", &size);
+		if (size > EV_SANDBOX_MAX_ATTACHMENTS_SIZE - total)
+			return set_invalid (error, "size of attachments");
+		total += size;
+	}
+
+	bytes = _ev_sandbox_memfd_map (fd, total, error);
+	if (bytes == NULL)
+		return FALSE;
+
+	data = g_bytes_get_data (bytes, NULL);
+	for (i = 0; i < n; i++) {
+		g_autoptr(GVariant) child = g_variant_get_child_value (value, i);
+		EvAttachment *attachment;
+
+		attachment = attachment_parse (child, data, &offset, error);
+		if (attachment == NULL) {
+			g_list_free_full (g_steal_pointer (attachments), g_object_unref);
+			return FALSE;
+		}
+
+		*attachments = g_list_prepend (*attachments, attachment);
+	}
+	*attachments = g_list_reverse (*attachments);
+
+	return TRUE;
+}
+
 /**
  * _ev_sandbox_region_serialize:
  * @region: (nullable): a region

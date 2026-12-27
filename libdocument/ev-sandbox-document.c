@@ -39,6 +39,7 @@
 
 #include <gio/gunixfdlist.h>
 
+#include "ev-document-attachments.h"
 #include "ev-document-find.h"
 #include "ev-document-info.h"
 #include "ev-document-misc.h"
@@ -111,6 +112,7 @@ struct _EvSandboxDocument {
 	/* The helper found and parsed the SyncTeX file */
 	gboolean         has_synctex;
 	gboolean         has_links;
+	gboolean         has_attachments;
 	EvFindOptions    find_options;
 	/* Length of the text of each page given to callers, -1 if
 	 * unknown: the text layout must have one rectangle per character,
@@ -154,6 +156,7 @@ clear_document_data (EvSandboxDocument *self)
 	self->synctex = FALSE;
 	self->has_synctex = FALSE;
 	self->has_links = FALSE;
+	self->has_attachments = FALSE;
 	self->find_options = 0;
 
 	g_mutex_lock (&self->cache_lock);
@@ -316,15 +319,17 @@ check_helper (EvSandboxDocument  *self,
 /*
  * A synchronous call to the helper that returns a reply of @reply_type
  * or %NULL, with an error that the helper cannot fake (see
- * sanitize_remote_error()).
+ * sanitize_remote_error()), and the file descriptors of the reply in
+ * @fd_list, if not %NULL.
  */
 static GVariant *
-call_helper (EvSandboxDocument  *self,
-	     const gchar        *method,
-	     GVariant           *parameters,
-	     const gchar        *reply_type,
-	     gint                timeout_ms,
-	     GError            **error)
+call_helper_full (EvSandboxDocument  *self,
+		  const gchar        *method,
+		  GVariant           *parameters,
+		  const gchar        *reply_type,
+		  gint                timeout_ms,
+		  GUnixFDList       **fd_list,
+		  GError            **error)
 {
 	g_autoptr(GError) local_error = NULL;
 	GVariant *reply;
@@ -335,16 +340,17 @@ call_helper (EvSandboxDocument  *self,
 		return NULL;
 	}
 
-	reply = g_dbus_connection_call_sync (self->connection,
-					     NULL,
-					     EV_SANDBOX_OBJECT_PATH,
-					     EV_SANDBOX_INTERFACE,
-					     method,
-					     parameters,
-					     G_VARIANT_TYPE (reply_type),
-					     G_DBUS_CALL_FLAGS_NONE,
-					     timeout_ms,
-					     NULL, &local_error);
+	reply = g_dbus_connection_call_with_unix_fd_list_sync (self->connection,
+							       NULL,
+							       EV_SANDBOX_OBJECT_PATH,
+							       EV_SANDBOX_INTERFACE,
+							       method,
+							       parameters,
+							       G_VARIANT_TYPE (reply_type),
+							       G_DBUS_CALL_FLAGS_NONE,
+							       timeout_ms,
+							       NULL, fd_list,
+							       NULL, &local_error);
 	if (reply == NULL) {
 		stop_helper_after_error (self, local_error);
 		if (!check_helper (self, local_error, error))
@@ -353,6 +359,32 @@ call_helper (EvSandboxDocument  *self,
 	}
 
 	return reply;
+}
+
+static GVariant *
+call_helper (EvSandboxDocument  *self,
+	     const gchar        *method,
+	     GVariant           *parameters,
+	     const gchar        *reply_type,
+	     gint                timeout_ms,
+	     GError            **error)
+{
+	return call_helper_full (self, method, parameters, reply_type, timeout_ms, NULL, error);
+}
+
+/* The descriptor @handle of a reply, to close, or -1 */
+static gint
+get_reply_fd (GUnixFDList  *fd_list,
+	      gint32        handle,
+	      GError      **error)
+{
+	if (fd_list == NULL || handle < 0 || handle >= g_unix_fd_list_get_length (fd_list)) {
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+				     "No file descriptor in the reply");
+		return -1;
+	}
+
+	return g_unix_fd_list_get (fd_list, handle, error);
 }
 
 static gint
@@ -500,6 +532,10 @@ parse_document_info (EvSandboxDocument *self,
 	if ((self->caps & EV_SANDBOX_CAP_LINKS) &&
 	    !g_variant_lookup (info, "has-links", "b", &self->has_links))
 		self->has_links = FALSE;
+
+	if ((self->caps & EV_SANDBOX_CAP_ATTACHMENTS) &&
+	    !g_variant_lookup (info, "has-attachments", "b", &self->has_attachments))
+		self->has_attachments = FALSE;
 
 	if ((self->caps & EV_SANDBOX_CAP_FIND_SUPPORTED_OPTIONS) &&
 	    g_variant_lookup (info, "find-options", "u", &self->find_options))
@@ -1151,18 +1187,13 @@ surface_from_reply (GVariant     *reply,
 	gint fd;
 
 	g_variant_get (reply, "(hiii)", &handle, &width, &height, &stride);
-	if (fd_list == NULL || handle < 0 || handle >= g_unix_fd_list_get_length (fd_list)) {
-		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA, "No surface");
-		return NULL;
-	}
-
 	if (width > expected_width + 2 || height > expected_height + 2) {
 		g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
 			     "Unexpected surface size %dx%d", width, height);
 		return NULL;
 	}
 
-	fd = g_unix_fd_list_get (fd_list, handle, error);
+	fd = get_reply_fd (fd_list, handle, error);
 	if (fd == -1)
 		return NULL;
 
@@ -1190,7 +1221,6 @@ render (EvSandboxDocument *self,
 {
 	g_autoptr(GUnixFDList) fd_list = NULL;
 	g_autoptr(GVariant) reply = NULL;
-	g_autoptr(GError) local_error = NULL;
 	gint index = rc->page->index;
 	gint expected_width, expected_height;
 	gdouble page_width, page_height;
@@ -1206,28 +1236,9 @@ render (EvSandboxDocument *self,
 		return NULL;
 	}
 
-	if (!check_helper (self, NULL, error)) {
-		g_variant_unref (g_variant_ref_sink (parameters));
+	reply = call_helper_full (self, method, parameters, "(hiii)", timeout_ms, &fd_list, error);
+	if (reply == NULL)
 		return NULL;
-	}
-
-	reply = g_dbus_connection_call_with_unix_fd_list_sync (self->connection,
-							       NULL,
-							       EV_SANDBOX_OBJECT_PATH,
-							       EV_SANDBOX_INTERFACE,
-							       method,
-							       parameters,
-							       G_VARIANT_TYPE ("(hiii)"),
-							       G_DBUS_CALL_FLAGS_NONE,
-							       timeout_ms,
-							       NULL, &fd_list,
-							       NULL, &local_error);
-	if (reply == NULL) {
-		stop_helper_after_error (self, local_error);
-		if (check_helper (self, local_error, error))
-			g_propagate_error (error, sanitize_remote_error (g_steal_pointer (&local_error)));
-		return NULL;
-	}
 
 	if (rotated)
 		ev_render_context_compute_transformed_size (rc, page_width, page_height,
@@ -1862,6 +1873,54 @@ ev_sandbox_document_links_iface_init (gpointer g_iface,
 	iface->find_link_page = ev_sandbox_document_links_find_link_page;
 }
 
+static gboolean
+ev_sandbox_document_attachments_has_attachments (EvDocumentAttachments *document_attachments)
+{
+	return EV_SANDBOX_DOCUMENT (document_attachments)->has_attachments;
+}
+
+static GList *
+ev_sandbox_document_attachments_get_attachments (EvDocumentAttachments *document_attachments)
+{
+	EvSandboxDocument *self = EV_SANDBOX_DOCUMENT (document_attachments);
+	g_autoptr(GUnixFDList) fd_list = NULL;
+	g_autoptr(GVariant) reply = NULL;
+	g_autoptr(GVariant) list = NULL;
+	g_autoptr(GError) error = NULL;
+	GList *attachments = NULL;
+	gint32 handle;
+	gint fd;
+
+	reply = call_helper_full (self, "GetAttachments", NULL,
+				  "(a" EV_SANDBOX_ATTACHMENT_TYPE "h)",
+				  render_timeout_ms, &fd_list, &error);
+	if (reply == NULL) {
+		report_failure (self, "Sandboxed attachments failed: %s", error->message);
+		return NULL;
+	}
+
+	g_variant_get (reply, "(@a" EV_SANDBOX_ATTACHMENT_TYPE "h)", &list, &handle);
+	fd = get_reply_fd (fd_list, handle, &error);
+	if (fd != -1) {
+		_ev_sandbox_attachments_parse (list, fd, &attachments, &error);
+		close (fd);
+	}
+	if (error != NULL)
+		report_failure (self, "Sandboxed attachments refused: %s", error->message);
+
+	return attachments;
+}
+
+static void
+ev_sandbox_document_attachments_iface_init (gpointer g_iface,
+					    gpointer data)
+{
+	EvDocumentAttachmentsInterface *iface = g_iface;
+
+	iface->has_attachments = ev_sandbox_document_attachments_has_attachments;
+	iface->get_attachments = ev_sandbox_document_attachments_get_attachments;
+}
+
 static GList *
 ev_sandbox_document_find_find_text (EvDocumentFind *document_find,
 				    EvPage         *page,
@@ -2008,6 +2067,7 @@ static const struct {
 	{ EV_SANDBOX_CAP_LINKS, ev_document_links_get_type, ev_sandbox_document_links_iface_init },
 	{ EV_SANDBOX_CAP_FIND, ev_document_find_get_type, ev_sandbox_document_find_iface_init },
 	{ EV_SANDBOX_CAP_SELECTION, ev_selection_get_type, ev_sandbox_document_selection_iface_init },
+	{ EV_SANDBOX_CAP_ATTACHMENTS, ev_document_attachments_get_type, ev_sandbox_document_attachments_iface_init },
 };
 
 /*
@@ -2089,6 +2149,7 @@ transfer_state (EvSandboxDocument *from,
 	to->synctex = from->synctex;
 	to->has_synctex = from->has_synctex;
 	to->has_links = from->has_links;
+	to->has_attachments = from->has_attachments;
 	to->find_options = from->find_options;
 	g_mutex_lock (&from->cache_lock);
 	to->text_lengths = g_steal_pointer (&from->text_lengths);

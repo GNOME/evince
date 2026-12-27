@@ -25,6 +25,7 @@
 #include <unistd.h>
 
 #include "ev-document.h"
+#include "ev-document-attachments.h"
 #include "ev-document-find.h"
 #include "ev-document-links.h"
 #include "ev-document-security.h"
@@ -97,6 +98,7 @@ static const CapEntry cap_entries[] = {
 	VFUNC ("EvSelection.get_selection_region", EV_SANDBOX_CAP_SELECTION_REGION,
 	       EV_SANDBOX_CAP_SELECTION, ev_selection_get_type, EvSelectionInterface,
 	       get_selection_region),
+	IFACE ("EvDocumentAttachments", EV_SANDBOX_CAP_ATTACHMENTS, ev_document_attachments_get_type),
 };
 
 /**
@@ -239,10 +241,12 @@ _ev_sandbox_memfd_seal (gint     fd,
 	return TRUE;
 }
 
-/* Viewer side: @fd must be a sealed regular file of at least @size bytes */
+/* Viewer side: @fd must be a sealed regular file of at least @size
+ * bytes, or of exactly @size bytes if @exact */
 static gboolean
 check_memfd (gint         fd,
 	     guint64      size,
+	     gboolean     exact,
 	     const gchar *what,
 	     GError     **error)
 {
@@ -272,6 +276,12 @@ check_memfd (gint         fd,
 		return FALSE;
 	}
 
+	if (exact && (guint64) statbuf.st_size != size) {
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+			     "%s is too long", what);
+		return FALSE;
+	}
+
 	return TRUE;
 }
 
@@ -287,6 +297,41 @@ mapping_free (gpointer user_data)
 
 	munmap (mapping->data, mapping->size);
 	g_free (mapping);
+}
+
+/**
+ * _ev_sandbox_memfd_map:
+ *
+ * Viewer side: checks that @fd is a sealed memfd of exactly @size
+ * bytes, and maps it read-only.  @fd is not consumed.
+ *
+ * Returns: (transfer full): the data, or %NULL on error
+ */
+GBytes *
+_ev_sandbox_memfd_map (gint     fd,
+		       gsize    size,
+		       GError **error)
+{
+	Mapping *mapping;
+	gpointer data;
+
+	if (!check_memfd (fd, size, TRUE, "Data", error))
+		return NULL;
+
+	if (size == 0)
+		return g_bytes_new (NULL, 0);
+
+	data = mmap (NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
+	if (data == MAP_FAILED) {
+		set_error_from_errno (error, "Cannot map memfd");
+		return NULL;
+	}
+
+	mapping = g_new (Mapping, 1);
+	mapping->data = data;
+	mapping->size = size;
+
+	return g_bytes_new_with_free_func (data, size, mapping_free, mapping);
 }
 
 /**
@@ -386,7 +431,7 @@ _ev_sandbox_surface_from_memfd (gint     fd,
 	}
 
 	size = (guint64) stride * height;
-	if (!check_memfd (fd, size, "Surface", error))
+	if (!check_memfd (fd, size, FALSE, "Surface", error))
 		return NULL;
 
 	data = mmap (NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);

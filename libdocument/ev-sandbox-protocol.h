@@ -56,6 +56,12 @@ G_BEGIN_DECLS
  * EV_DOCUMENT_LOAD_FLAG_NO_CACHE there are no page-sizes and
  * page-labels: GetPageInfo() gives those of one page.
  *
+ * GetAttachments() returns the attachments (name, description,
+ * modification and creation dates, data size) and one sealed memfd with
+ * their data, one after the other.  The helper leaves out those that
+ * would go over EV_SANDBOX_MAX_ATTACHMENTS or
+ * EV_SANDBOX_MAX_ATTACHMENTS_SIZE.
+ *
  * GetBackend() describes the backend that took the document: "backend"
  * (its type name), "module" (its module name) and "capabilities" (see
  * EvSandboxCaps).  It also works after Load() failed with
@@ -85,7 +91,8 @@ typedef enum {
 	EV_SANDBOX_CAP_FIND_SUPPORTED_OPTIONS  = 1 << 10,
 	EV_SANDBOX_CAP_SELECTION               = 1 << 11,
 	EV_SANDBOX_CAP_SELECTION_RENDER        = 1 << 12,
-	EV_SANDBOX_CAP_SELECTION_REGION        = 1 << 13
+	EV_SANDBOX_CAP_SELECTION_REGION        = 1 << 13,
+	EV_SANDBOX_CAP_ATTACHMENTS             = 1 << 14
 } EvSandboxCaps;
 
 /* FindText() calls one of these; only EV_SANDBOX_FIND_TEXT_EXTENDED
@@ -102,6 +109,13 @@ typedef enum {
 #define EV_SANDBOX_MAX_TEXT_LENGTH  (64 * 1024 * 1024)
 #define EV_SANDBOX_MAX_ERROR_LENGTH 1024
 #define EV_SANDBOX_MAX_NAME_LENGTH  256
+/* EvAttachment keeps its data in the viewer's memory, and
+ * get_attachments() returns every attachment at once: the total bounds
+ * what a helper can make the viewer allocate in one call.  1 GiB is
+ * more than documents attach in practice, and fits the guint in which
+ * EvAttachment keeps the size. */
+#define EV_SANDBOX_MAX_ATTACHMENTS      4096
+#define EV_SANDBOX_MAX_ATTACHMENTS_SIZE ((guint64) 1 << 30)
 
 #define EV_SANDBOX_INTROSPECTION_XML \
 	"<node>" \
@@ -210,6 +224,10 @@ typedef enum {
 	"      <arg type='d' name='y' direction='in'/>" \
 	"      <arg type='a" EV_SANDBOX_SOURCE_LINK_TYPE "' name='source' direction='out'/>" \
 	"    </method>" \
+	"    <method name='GetAttachments'>" \
+	"      <arg type='a" EV_SANDBOX_ATTACHMENT_TYPE "' name='attachments' direction='out'/>" \
+	"      <arg type='h' name='data' direction='out'/>" \
+	"    </method>" \
 	"    <method name='SynctexForwardSearch'>" \
 	"      <arg type='ay' name='filename' direction='in'/>" \
 	"      <arg type='i' name='line' direction='in'/>" \
@@ -232,6 +250,9 @@ gboolean         _ev_sandbox_memfd_write        (gint             fd,
 						 gsize            size,
 						 GError         **error);
 gboolean         _ev_sandbox_memfd_seal         (gint             fd,
+						 GError         **error);
+GBytes          *_ev_sandbox_memfd_map          (gint             fd,
+						 gsize            size,
 						 GError         **error);
 gint             _ev_sandbox_memfd_from_surface (cairo_surface_t *surface,
 						 gint            *width,

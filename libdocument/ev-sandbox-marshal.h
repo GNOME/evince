@@ -22,6 +22,7 @@
 
 #include <gtk/gtk.h>
 
+#include "ev-attachment.h"
 #include "ev-document.h"
 #include "ev-document-info.h"
 #include "ev-link.h"
@@ -65,6 +66,9 @@ G_BEGIN_DECLS
  * EvMapping of a forward search (page, area) */
 #define EV_SANDBOX_SOURCE_LINK_TYPE "(ayii)"
 #define EV_SANDBOX_SYNCTEX_MAPPING_TYPE "(i" EV_SANDBOX_RECTANGLE_TYPE ")"
+/* An EvAttachment: name, description, modification and creation dates
+ * (ISO 8601), size of its data */
+#define EV_SANDBOX_ATTACHMENT_TYPE "(sasasast)"
 
 /* Upper bounds the viewer accepts from the helper */
 #define EV_SANDBOX_MAX_STRING_LENGTH   (64 * 1024)
@@ -108,6 +112,13 @@ GVariant      *_ev_sandbox_synctex_mapping_serialize (EvMapping     *mapping);
 gboolean       _ev_sandbox_synctex_mapping_parse    (GVariant       *value,
 						     gint            n_pages,
 						     EvMapping     **mapping,
+						     GError        **error);
+
+GVariant      *_ev_sandbox_attachment_serialize     (EvAttachment   *attachment,
+						     gsize           size);
+gboolean       _ev_sandbox_attachments_parse        (GVariant       *value,
+						     gint            fd,
+						     GList         **attachments,
 						     GError        **error);
 
 GVariant      *_ev_sandbox_document_info_serialize  (EvDocumentInfo *info);
