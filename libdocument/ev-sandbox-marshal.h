@@ -25,6 +25,7 @@
 #include "ev-attachment.h"
 #include "ev-document.h"
 #include "ev-document-info.h"
+#include "ev-layer.h"
 #include "ev-link.h"
 #include "ev-link-action.h"
 #include "ev-link-dest.h"
@@ -42,11 +43,19 @@ G_BEGIN_DECLS
  * D-Bus has no maybe types: an optional value is an array of at most
  * one element (see _ev_sandbox_optional_new()).  Nullable strings are
  * thus "as", named destinations "aay" (they are byte strings in PDF).
- * Layers in EV_LINK_ACTION_TYPE_LAYERS_STATE actions are not sent yet
- * (layers are objects of the backend).
+ *
+ * Layers are objects of the backend: the helper keeps each EvLayer it
+ * sends, in the layers tree or in a layers-state link, and the viewer
+ * refers to it by its handle, an index in that list (see
+ * _ev_sandbox_layers_add()).
  */
 #define EV_SANDBOX_LINK_DEST_TYPE   "(uidddddu" "aay" "as)"
-#define EV_SANDBOX_LINK_ACTION_TYPE "(ua" EV_SANDBOX_LINK_DEST_TYPE "asasasasasb)"
+/* An EvLayer of a link: handle, is parent, radio button group */
+#define EV_SANDBOX_LINK_LAYER_TYPE  "(ibi)"
+/* Type, destination, uri, filename, params, name, reset fields, exclude
+ * reset fields, layers to show, hide and toggle */
+#define EV_SANDBOX_LINK_ACTION_TYPE "(ua" EV_SANDBOX_LINK_DEST_TYPE "asasasasasb" \
+	"a" EV_SANDBOX_LINK_LAYER_TYPE "a" EV_SANDBOX_LINK_LAYER_TYPE "a" EV_SANDBOX_LINK_LAYER_TYPE ")"
 #define EV_SANDBOX_LINK_TYPE        "(asa" EV_SANDBOX_LINK_ACTION_TYPE ")"
 #define EV_SANDBOX_RECTANGLE_TYPE   "(dddd)"
 #define EV_SANDBOX_LINK_MAPPING_TYPE "(" EV_SANDBOX_RECTANGLE_TYPE EV_SANDBOX_LINK_TYPE ")"
@@ -72,12 +81,18 @@ G_BEGIN_DECLS
 /* An EvMapping of an EvImage: the backend's id of the image, area */
 #define EV_SANDBOX_IMAGE_MAPPING_TYPE "(i" EV_SANDBOX_RECTANGLE_TYPE ")"
 
+/* An item of the layers: depth, title, handle of its layer (-1 for a
+ * title without a layer), is parent, radio button group */
+#define EV_SANDBOX_LAYER_ITEM_TYPE "(usibi)"
+
 /* Upper bounds the viewer accepts from the helper */
 #define EV_SANDBOX_MAX_STRING_LENGTH   (64 * 1024)
 #define EV_SANDBOX_MAX_COORDINATE      1.0e7
 #define EV_SANDBOX_MAX_LIST_LENGTH     (64 * 1024)
 #define EV_SANDBOX_MAX_OUTLINE_ITEMS   (1 << 20)
 #define EV_SANDBOX_MAX_OUTLINE_DEPTH   64
+/* Layers the helper keeps, by handle, for the life of a document */
+#define EV_SANDBOX_MAX_LAYERS          (1 << 20)
 /* Glyphs of a page (text layout), rectangles of a region */
 #define EV_SANDBOX_MAX_RECTANGLES      (1 << 22)
 #define EV_SANDBOX_MAX_REGION_COORDINATE (1 << 24)
@@ -92,18 +107,22 @@ GVariant      *_ev_sandbox_link_dest_serialize      (EvLinkDest     *dest);
 EvLinkDest    *_ev_sandbox_link_dest_parse          (GVariant       *value,
 						     gint            n_pages,
 						     GError        **error);
-GVariant      *_ev_sandbox_link_serialize           (EvLink         *link);
+GVariant      *_ev_sandbox_link_serialize           (EvLink         *link,
+						     GPtrArray      *layers);
 EvLink        *_ev_sandbox_link_parse               (GVariant       *value,
 						     gint            n_pages,
+						     gboolean        with_layers,
 						     GError        **error);
 gboolean       _ev_sandbox_rectangle_parse          (GVariant       *value,
 						     EvRectangle    *rectangle,
 						     GError        **error);
 
-GVariant      *_ev_sandbox_link_mapping_serialize   (EvMappingList  *mapping_list);
+GVariant      *_ev_sandbox_link_mapping_serialize   (EvMappingList  *mapping_list,
+						     GPtrArray      *layers);
 EvMappingList *_ev_sandbox_link_mapping_parse       (GVariant       *value,
 						     guint           page,
 						     gint            n_pages,
+						     gboolean        with_layers,
 						     GError        **error);
 
 GVariant      *_ev_sandbox_source_link_serialize    (EvSourceLink   *link);
@@ -146,6 +165,7 @@ PangoAttrList *_ev_sandbox_text_attrs_parse         (GVariant       *value,
 typedef gint (* EvSandboxFindLinkPage) (const gchar *name,
 					gpointer     user_data);
 GVariant      *_ev_sandbox_links_model_serialize    (GListModel            *model,
+						     GPtrArray             *layers,
 						     EvSandboxFindLinkPage  find_link_page,
 						     gpointer               user_data);
 typedef void (* EvSandboxNamedPage) (const gchar *name,
@@ -153,8 +173,17 @@ typedef void (* EvSandboxNamedPage) (const gchar *name,
 				     gpointer     user_data);
 GListModel    *_ev_sandbox_links_model_parse        (GVariant              *value,
 						     gint                   n_pages,
+						     gboolean               with_layers,
 						     EvSandboxNamedPage     named_page,
 						     gpointer               user_data,
+						     GError               **error);
+
+gint32         _ev_sandbox_layers_add               (GPtrArray             *layers,
+						     EvLayer               *layer);
+gint32         _ev_sandbox_layer_get_handle         (EvLayer               *layer);
+GVariant      *_ev_sandbox_layers_model_serialize   (GListModel            *model,
+						     GPtrArray             *layers);
+GListModel    *_ev_sandbox_layers_model_parse       (GVariant              *value,
 						     GError               **error);
 
 G_END_DECLS

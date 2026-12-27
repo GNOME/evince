@@ -206,7 +206,7 @@ bad_reply (const gchar           *method_name,
 
 		g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_LINK_MAPPING_TYPE));
 		g_variant_builder_add (&builder, "((dddd)@" EV_SANDBOX_LINK_TYPE ")", NAN, 0.0, 1.0, 1.0,
-				       _ev_sandbox_link_serialize (link));
+				       _ev_sandbox_link_serialize (link, NULL));
 		g_dbus_method_invocation_return_value (invocation, g_variant_new ("(a" EV_SANDBOX_LINK_MAPPING_TYPE ")",
 										  &builder));
 	} else if (g_str_equal (method_name, "FindLinkPage")) {

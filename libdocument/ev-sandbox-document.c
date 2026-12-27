@@ -42,6 +42,7 @@
 #include "ev-document-attachments.h"
 #include "ev-document-find.h"
 #include "ev-document-images.h"
+#include "ev-document-layers.h"
 #include "ev-document-info.h"
 #include "ev-document-misc.h"
 #include "ev-document-links.h"
@@ -114,6 +115,7 @@ struct _EvSandboxDocument {
 	gboolean         has_synctex;
 	gboolean         has_links;
 	gboolean         has_attachments;
+	gboolean         has_layers;
 	EvFindOptions    find_options;
 	/* Length of the text of each page given to callers, -1 if
 	 * unknown: the text layout must have one rectangle per character,
@@ -158,6 +160,7 @@ clear_document_data (EvSandboxDocument *self)
 	self->has_synctex = FALSE;
 	self->has_links = FALSE;
 	self->has_attachments = FALSE;
+	self->has_layers = FALSE;
 	self->find_options = 0;
 
 	g_mutex_lock (&self->cache_lock);
@@ -537,6 +540,10 @@ parse_document_info (EvSandboxDocument *self,
 	if ((self->caps & EV_SANDBOX_CAP_ATTACHMENTS) &&
 	    !g_variant_lookup (info, "has-attachments", "b", &self->has_attachments))
 		self->has_attachments = FALSE;
+
+	if ((self->caps & EV_SANDBOX_CAP_LAYERS) &&
+	    !g_variant_lookup (info, "has-layers", "b", &self->has_layers))
+		self->has_layers = FALSE;
 
 	if ((self->caps & EV_SANDBOX_CAP_FIND_SUPPORTED_OPTIONS) &&
 	    g_variant_lookup (info, "find-options", "u", &self->find_options))
@@ -1741,6 +1748,7 @@ ev_sandbox_document_links_get_links_model (EvDocumentLinks *document_links)
 
 	g_variant_get (reply, "(@aa" EV_SANDBOX_OUTLINE_ITEM_TYPE ")", &outline);
 	model = _ev_sandbox_links_model_parse (outline, self->n_pages,
+					       (self->caps & EV_SANDBOX_CAP_LAYERS) != 0,
 					       remember_named_page, self, &error);
 	if (model == NULL && error != NULL) {
 		report_failure (self, "Sandboxed outline refused: %s", error->message);
@@ -1769,7 +1777,8 @@ ev_sandbox_document_links_get_links (EvDocumentLinks *document_links,
 	}
 
 	g_variant_get (reply, "(@a" EV_SANDBOX_LINK_MAPPING_TYPE ")", &links);
-	mapping_list = _ev_sandbox_link_mapping_parse (links, page->index, self->n_pages, &error);
+	mapping_list = _ev_sandbox_link_mapping_parse (links, page->index, self->n_pages,
+						       (self->caps & EV_SANDBOX_CAP_LAYERS) != 0, &error);
 	if (mapping_list == NULL) {
 		report_failure (self, "Sandboxed links of page %d refused: %s", page->index, error->message);
 		return ev_mapping_list_new (page->index, NULL, g_object_unref);
@@ -1993,6 +2002,106 @@ ev_sandbox_document_images_iface_init (gpointer g_iface,
 	iface->get_image = ev_sandbox_document_images_get_image;
 }
 
+static gboolean
+ev_sandbox_document_layers_has_layers (EvDocumentLayers *document_layers)
+{
+	return EV_SANDBOX_DOCUMENT (document_layers)->has_layers;
+}
+
+static GListModel *
+ev_sandbox_document_layers_get_layers (EvDocumentLayers *document_layers)
+{
+	EvSandboxDocument *self = EV_SANDBOX_DOCUMENT (document_layers);
+	g_autoptr(GVariant) reply = NULL;
+	g_autoptr(GVariant) layers = NULL;
+	g_autoptr(GError) error = NULL;
+	GListModel *model;
+
+	reply = call_helper (self, "GetLayers", NULL,
+			     "(aa" EV_SANDBOX_LAYER_ITEM_TYPE ")",
+			     render_timeout_ms, &error);
+	if (reply == NULL) {
+		report_failure (self, "Sandboxed layers failed: %s", error->message);
+		return NULL;
+	}
+
+	g_variant_get (reply, "(@aa" EV_SANDBOX_LAYER_ITEM_TYPE ")", &layers);
+	model = _ev_sandbox_layers_model_parse (layers, &error);
+	if (error != NULL)
+		report_failure (self, "Sandboxed layers refused: %s", error->message);
+
+	return model;
+}
+
+/* Only layers that came from the helper have a handle */
+static GVariant *
+call_layer_method (EvSandboxDocument *self,
+		   const gchar       *method,
+		   EvLayer           *layer,
+		   const gchar       *reply_type)
+{
+	g_autoptr(GError) error = NULL;
+	gint32 handle = _ev_sandbox_layer_get_handle (layer);
+	GVariant *reply;
+
+	if (handle == -1) {
+		g_warning ("Layer not from the document helper");
+		return NULL;
+	}
+
+	reply = call_helper (self, method, g_variant_new ("(i)", handle), reply_type,
+			     get_query_timeout (), &error);
+	if (reply == NULL)
+		report_failure (self, "Sandboxed %s failed: %s", method, error->message);
+
+	return reply;
+}
+
+static void
+ev_sandbox_document_layers_show_layer (EvDocumentLayers *document_layers,
+				       EvLayer          *layer)
+{
+	g_autoptr(GVariant) reply = NULL;
+
+	reply = call_layer_method (EV_SANDBOX_DOCUMENT (document_layers), "ShowLayer", layer, "()");
+}
+
+static void
+ev_sandbox_document_layers_hide_layer (EvDocumentLayers *document_layers,
+				       EvLayer          *layer)
+{
+	g_autoptr(GVariant) reply = NULL;
+
+	reply = call_layer_method (EV_SANDBOX_DOCUMENT (document_layers), "HideLayer", layer, "()");
+}
+
+static gboolean
+ev_sandbox_document_layers_layer_is_visible (EvDocumentLayers *document_layers,
+					     EvLayer          *layer)
+{
+	g_autoptr(GVariant) reply = NULL;
+	gboolean visible = FALSE;
+
+	reply = call_layer_method (EV_SANDBOX_DOCUMENT (document_layers), "IsLayerVisible", layer, "(b)");
+	if (reply != NULL)
+		g_variant_get (reply, "(b)", &visible);
+
+	return visible;
+}
+
+static void
+ev_sandbox_document_layers_iface_init (gpointer g_iface,
+				       gpointer data)
+{
+	EvDocumentLayersInterface *iface = g_iface;
+
+	iface->has_layers = ev_sandbox_document_layers_has_layers;
+	iface->get_layers = ev_sandbox_document_layers_get_layers;
+	iface->show_layer = ev_sandbox_document_layers_show_layer;
+	iface->hide_layer = ev_sandbox_document_layers_hide_layer;
+	iface->layer_is_visible = ev_sandbox_document_layers_layer_is_visible;
+}
+
 static GList *
 ev_sandbox_document_find_find_text (EvDocumentFind *document_find,
 				    EvPage         *page,
@@ -2141,6 +2250,7 @@ static const struct {
 	{ EV_SANDBOX_CAP_SELECTION, ev_selection_get_type, ev_sandbox_document_selection_iface_init },
 	{ EV_SANDBOX_CAP_ATTACHMENTS, ev_document_attachments_get_type, ev_sandbox_document_attachments_iface_init },
 	{ EV_SANDBOX_CAP_IMAGES, ev_document_images_get_type, ev_sandbox_document_images_iface_init },
+	{ EV_SANDBOX_CAP_LAYERS, ev_document_layers_get_type, ev_sandbox_document_layers_iface_init },
 };
 
 /*
@@ -2223,6 +2333,7 @@ transfer_state (EvSandboxDocument *from,
 	to->has_synctex = from->has_synctex;
 	to->has_links = from->has_links;
 	to->has_attachments = from->has_attachments;
+	to->has_layers = from->has_layers;
 	to->find_options = from->find_options;
 	g_mutex_lock (&from->cache_lock);
 	to->text_lengths = g_steal_pointer (&from->text_lengths);

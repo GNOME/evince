@@ -28,6 +28,7 @@
 #include "ev-document-attachments.h"
 #include "ev-document-find.h"
 #include "ev-document-images.h"
+#include "ev-document-layers.h"
 #include "ev-document-links.h"
 #include "ev-document-security.h"
 #include "ev-document-text.h"
@@ -101,6 +102,7 @@ static const CapEntry cap_entries[] = {
 	       get_selection_region),
 	IFACE ("EvDocumentAttachments", EV_SANDBOX_CAP_ATTACHMENTS, ev_document_attachments_get_type),
 	IFACE ("EvDocumentImages", EV_SANDBOX_CAP_IMAGES, ev_document_images_get_type),
+	IFACE ("EvDocumentLayers", EV_SANDBOX_CAP_LAYERS, ev_document_layers_get_type),
 };
 
 /**

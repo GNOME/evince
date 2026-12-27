@@ -66,6 +66,8 @@ typedef struct {
 	gint        synctex_fd;
 	/* Links to the files of the document's directory */
 	GPtrArray  *directory_links;
+	/* The EvLayers sent to the viewer, by handle */
+	GPtrArray  *layers;
 } Helper;
 
 static EvPage *
@@ -256,6 +258,10 @@ build_document_info (EvDocument          *document,
 	if (EV_IS_DOCUMENT_ATTACHMENTS (document))
 		g_variant_builder_add (&builder, "{sv}", "has-attachments",
 				       g_variant_new_boolean (ev_document_attachments_has_attachments (EV_DOCUMENT_ATTACHMENTS (document))));
+
+	if (EV_IS_DOCUMENT_LAYERS (document))
+		g_variant_builder_add (&builder, "{sv}", "has-layers",
+				       g_variant_new_boolean (ev_document_layers_has_layers (EV_DOCUMENT_LAYERS (document))));
 
 	info = ev_document_get_info (document);
 	if (info != NULL)
@@ -526,6 +532,7 @@ handle_load (Helper                *helper,
 	helper->fd = fd;
 	helper->loaded = FALSE;
 	g_clear_object (&helper->page);
+	g_ptr_array_set_size (helper->layers, 0);
 	g_clear_object (&helper->document);
 	g_free (helper->uri);
 	clear_directory_links (helper);
@@ -1075,7 +1082,7 @@ handle_get_links_model (Helper                *helper,
 		return;
 
 	model = ev_document_links_get_links_model (EV_DOCUMENT_LINKS (helper->document));
-	outline = _ev_sandbox_links_model_serialize (model, find_link_page, helper->document);
+	outline = _ev_sandbox_links_model_serialize (model, helper->layers, find_link_page, helper->document);
 	g_dbus_method_invocation_return_value (invocation, g_variant_new_tuple (&outline, 1));
 }
 
@@ -1099,7 +1106,7 @@ handle_get_links (Helper                *helper,
 	mapping_list = ev_document_links_get_links (EV_DOCUMENT_LINKS (helper->document), page);
 	g_object_unref (page);
 
-	links = _ev_sandbox_link_mapping_serialize (mapping_list);
+	links = _ev_sandbox_link_mapping_serialize (mapping_list, helper->layers);
 	if (mapping_list != NULL)
 		ev_mapping_list_unref (mapping_list);
 	g_dbus_method_invocation_return_value (invocation, g_variant_new_tuple (&links, 1));
@@ -1348,6 +1355,79 @@ handle_get_image (Helper                *helper,
 }
 
 static void
+handle_get_layers (Helper                *helper,
+		   GVariant              *parameters,
+		   GDBusMethodInvocation *invocation)
+{
+	g_autoptr(GListModel) model = NULL;
+	GVariant *layers;
+
+	if (!require_interface (helper, EV_TYPE_DOCUMENT_LAYERS, invocation))
+		return;
+
+	model = ev_document_layers_get_layers (EV_DOCUMENT_LAYERS (helper->document));
+	layers = _ev_sandbox_layers_model_serialize (model, helper->layers);
+	g_dbus_method_invocation_return_value (invocation, g_variant_new_tuple (&layers, 1));
+}
+
+/* Arguments "(i)": the handle of a layer sent by GetLayers() or in a link */
+static EvLayer *
+get_layer_arg (Helper                *helper,
+	       GVariant              *parameters,
+	       GDBusMethodInvocation *invocation)
+{
+	gint32 handle;
+
+	g_variant_get (parameters, "(i)", &handle);
+
+	if (!require_interface (helper, EV_TYPE_DOCUMENT_LAYERS, invocation))
+		return NULL;
+
+	if (handle < 0 || (guint) handle >= helper->layers->len) {
+		g_dbus_method_invocation_return_error (invocation, G_IO_ERROR,
+						       G_IO_ERROR_INVALID_ARGUMENT,
+						       "Invalid layer %d", handle);
+		return NULL;
+	}
+
+	return g_ptr_array_index (helper->layers, handle);
+}
+
+static void
+handle_show_layer (Helper                *helper,
+		   GVariant              *parameters,
+		   GDBusMethodInvocation *invocation,
+		   gboolean               show)
+{
+	EvLayer *layer = get_layer_arg (helper, parameters, invocation);
+
+	if (layer == NULL)
+		return;
+
+	if (show)
+		ev_document_layers_show_layer (EV_DOCUMENT_LAYERS (helper->document), layer);
+	else
+		ev_document_layers_hide_layer (EV_DOCUMENT_LAYERS (helper->document), layer);
+	g_dbus_method_invocation_return_value (invocation, NULL);
+}
+
+static void
+handle_is_layer_visible (Helper                *helper,
+			 GVariant              *parameters,
+			 GDBusMethodInvocation *invocation)
+{
+	EvLayer *layer = get_layer_arg (helper, parameters, invocation);
+
+	if (layer == NULL)
+		return;
+
+	g_dbus_method_invocation_return_value (invocation,
+					       g_variant_new ("(b)",
+							      ev_document_layers_layer_is_visible (EV_DOCUMENT_LAYERS (helper->document),
+												   layer)));
+}
+
+static void
 method_call (GDBusConnection       *connection,
 	     const gchar           *sender,
 	     const gchar           *object_path,
@@ -1403,6 +1483,14 @@ method_call (GDBusConnection       *connection,
 		handle_get_image_mapping (helper, parameters, invocation);
 	else if (g_str_equal (method_name, "GetImage"))
 		handle_get_image (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "GetLayers"))
+		handle_get_layers (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "ShowLayer"))
+		handle_show_layer (helper, parameters, invocation, TRUE);
+	else if (g_str_equal (method_name, "HideLayer"))
+		handle_show_layer (helper, parameters, invocation, FALSE);
+	else if (g_str_equal (method_name, "IsLayerVisible"))
+		handle_is_layer_visible (helper, parameters, invocation);
 	else
 		g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
 						       G_DBUS_ERROR_UNKNOWN_METHOD,
@@ -1494,6 +1582,7 @@ main (int argc, char **argv)
 	node = g_dbus_node_info_new_for_xml (EV_SANDBOX_INTROSPECTION_XML, &error);
 	g_assert_no_error (error);
 
+	helper.layers = g_ptr_array_new_with_free_func (g_object_unref);
 	if (!g_dbus_connection_register_object (connection, EV_SANDBOX_OBJECT_PATH,
 						node->interfaces[0], &vtable,
 						&helper, NULL, &error)) {
@@ -1510,6 +1599,7 @@ main (int argc, char **argv)
 
 	g_main_loop_unref (helper.loop);
 	g_clear_object (&helper.page);
+	g_ptr_array_unref (helper.layers);
 	g_clear_object (&helper.document);
 	g_free (helper.uri);
 	g_free (helper.mime_type);

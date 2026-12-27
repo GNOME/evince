@@ -23,6 +23,7 @@
 
 #include <pango/pango.h>
 
+#include "ev-document-layers.h"
 #include "ev-document-links.h"
 #include "ev-image.h"
 #include "ev-sandbox-marshal.h"
@@ -232,11 +233,116 @@ _ev_sandbox_link_dest_parse (GVariant  *value,
 			     NULL);
 }
 
+#define LAYER_HANDLE_KEY "ev-sandbox-layer-handle"
+
+/**
+ * _ev_sandbox_layers_add:
+ * @layers: the layers that the helper sent, by handle
+ *
+ * Helper side: keeps @layer for the life of the document.
+ *
+ * Returns: the handle of @layer, or -1 if there are too many layers
+ */
+gint32
+_ev_sandbox_layers_add (GPtrArray *layers,
+			EvLayer   *layer)
+{
+	if (layers->len >= EV_SANDBOX_MAX_LAYERS)
+		return -1;
+
+	g_ptr_array_add (layers, g_object_ref (layer));
+
+	return layers->len - 1;
+}
+
+/**
+ * _ev_sandbox_layer_get_handle:
+ *
+ * Viewer side: the handle of a layer that came from the helper.
+ *
+ * Returns: the handle, or -1 if @layer did not come from the helper
+ */
+gint32
+_ev_sandbox_layer_get_handle (EvLayer *layer)
+{
+	return GPOINTER_TO_INT (g_object_get_data (G_OBJECT (layer), LAYER_HANDLE_KEY)) - 1;
+}
+
+static EvLayer *
+new_layer (gint32   handle,
+	   gboolean is_parent,
+	   gint32   rb_group)
+{
+	EvLayer *layer = ev_layer_new (is_parent, rb_group);
+
+	g_object_set_data (G_OBJECT (layer), LAYER_HANDLE_KEY, GINT_TO_POINTER (handle + 1));
+
+	return layer;
+}
+
+static gboolean
+is_valid_layer_handle (gint32 handle)
+{
+	return handle >= 0 && handle < EV_SANDBOX_MAX_LAYERS;
+}
+
+/* A layer that does not fit in @layers is left out of the link */
 static GVariant *
-link_action_serialize (EvLinkAction *action)
+link_layers_serialize (GList     *list,
+		       GPtrArray *layers)
+{
+	GVariantBuilder builder;
+	GList *l;
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_LINK_LAYER_TYPE));
+	for (l = layers != NULL ? list : NULL; l != NULL; l = l->next) {
+		gint32 handle = _ev_sandbox_layers_add (layers, l->data);
+
+		if (handle != -1)
+			g_variant_builder_add (&builder, EV_SANDBOX_LINK_LAYER_TYPE, handle,
+					       ev_layer_is_parent (l->data),
+					       ev_layer_get_rb_group (l->data));
+	}
+
+	return g_variant_builder_end (&builder);
+}
+
+static gboolean
+link_layers_parse (GVariant  *value,
+		   GList    **list,
+		   GError   **error)
+{
+	gsize i, n;
+
+	*list = NULL;
+	n = g_variant_n_children (value);
+	if (n > EV_SANDBOX_MAX_LIST_LENGTH)
+		return set_invalid (error, "layers state link");
+
+	for (i = 0; i < n; i++) {
+		gboolean is_parent;
+		gint32 handle, rb_group;
+
+		g_variant_get_child (value, i, EV_SANDBOX_LINK_LAYER_TYPE, &handle, &is_parent, &rb_group);
+		if (!is_valid_layer_handle (handle)) {
+			g_list_free_full (*list, g_object_unref);
+			*list = NULL;
+			return set_invalid (error, "layers state link");
+		}
+		*list = g_list_prepend (*list, new_layer (handle, is_parent, rb_group));
+	}
+	*list = g_list_reverse (*list);
+
+	return TRUE;
+}
+
+static GVariant *
+link_action_serialize (EvLinkAction *action,
+		       GPtrArray    *layers)
 {
 	GVariantBuilder fields;
 	EvLinkDest *dest = ev_link_action_get_dest (action);
+	GVariant *show, *hide, *toggle;
 	GList *l;
 
 	g_variant_builder_init (&fields, G_VARIANT_TYPE_STRING_ARRAY);
@@ -246,7 +352,15 @@ link_action_serialize (EvLinkAction *action)
 		g_variant_builder_add (&fields, "s", field);
 	}
 
-	return g_variant_new ("(u@a" EV_SANDBOX_LINK_DEST_TYPE "@as@as@as@asasb)",
+	/* Not as arguments below, as C does not set their order, and the
+	 * layers get their handles in the order they are added */
+	show = link_layers_serialize (ev_link_action_get_show_list (action), layers);
+	hide = link_layers_serialize (ev_link_action_get_hide_list (action), layers);
+	toggle = link_layers_serialize (ev_link_action_get_toggle_list (action), layers);
+
+	return g_variant_new ("(u@a" EV_SANDBOX_LINK_DEST_TYPE "@as@as@as@asasb@a"
+			      EV_SANDBOX_LINK_LAYER_TYPE "@a" EV_SANDBOX_LINK_LAYER_TYPE
+			      "@a" EV_SANDBOX_LINK_LAYER_TYPE ")",
 			      (guint32) ev_link_action_get_action_type (action),
 			      _ev_sandbox_optional_new (EV_SANDBOX_LINK_DEST_TYPE,
 							dest != NULL ? _ev_sandbox_link_dest_serialize (dest) : NULL),
@@ -255,12 +369,19 @@ link_action_serialize (EvLinkAction *action)
 			      new_maybe_string (ev_link_action_get_params (action)),
 			      new_maybe_string (ev_link_action_get_name (action)),
 			      &fields,
-			      ev_link_action_get_exclude_reset_fields (action));
+			      ev_link_action_get_exclude_reset_fields (action),
+			      show, hide, toggle);
 }
 
+/*
+ * A layers-state link is valid only in a document with layers
+ * (@with_layers): libview calls EvDocumentLayers on it without
+ * checking that the document implements it.
+ */
 static EvLinkAction *
 link_action_parse (GVariant  *value,
 		   gint       n_pages,
+		   gboolean   with_layers,
 		   GError   **error)
 {
 	g_autoptr(GVariant) dest_value = NULL;
@@ -269,6 +390,9 @@ link_action_parse (GVariant  *value,
 	g_autoptr(GVariant) params_value = NULL;
 	g_autoptr(GVariant) name_value = NULL;
 	g_autoptr(GVariant) fields_value = NULL;
+	g_autoptr(GVariant) show_value = NULL;
+	g_autoptr(GVariant) hide_value = NULL;
+	g_autoptr(GVariant) toggle_value = NULL;
 	g_autoptr(GVariant) dest_child = NULL;
 	g_autoptr(EvLinkDest) dest = NULL;
 	g_autofree gchar *uri = NULL;
@@ -276,21 +400,26 @@ link_action_parse (GVariant  *value,
 	g_autofree gchar *params = NULL;
 	g_autofree gchar *name = NULL;
 	GList *fields = NULL;
+	GList *show = NULL, *hide = NULL, *toggle = NULL;
 	gboolean exclude;
 	guint32 type;
 	gsize i, n_fields;
 
-	g_variant_get (value, "(u@a" EV_SANDBOX_LINK_DEST_TYPE "@as@as@as@as@asb)",
+	g_variant_get (value, "(u@a" EV_SANDBOX_LINK_DEST_TYPE "@as@as@as@as@asb@a"
+		       EV_SANDBOX_LINK_LAYER_TYPE "@a" EV_SANDBOX_LINK_LAYER_TYPE
+		       "@a" EV_SANDBOX_LINK_LAYER_TYPE ")",
 		       &type, &dest_value, &uri_value, &filename_value, &params_value,
-		       &name_value, &fields_value, &exclude);
+		       &name_value, &fields_value, &exclude, &show_value, &hide_value,
+		       &toggle_value);
 
 	if (type > EV_LINK_ACTION_TYPE_RESET_FORM) {
 		set_invalid (error, "link action");
 		return NULL;
 	}
 
-	/* Layers are not proxied: such a link would do nothing but fail */
-	if (type == EV_LINK_ACTION_TYPE_LAYERS_STATE) {
+	if (type == EV_LINK_ACTION_TYPE_LAYERS_STATE ? !with_layers :
+	    g_variant_n_children (show_value) > 0 || g_variant_n_children (hide_value) > 0 ||
+	    g_variant_n_children (toggle_value) > 0) {
 		set_invalid (error, "layers state link");
 		return NULL;
 	}
@@ -333,7 +462,16 @@ link_action_parse (GVariant  *value,
 	}
 	fields = g_list_reverse (fields);
 
-	/* Takes the list of fields */
+	if (!link_layers_parse (show_value, &show, error) ||
+	    !link_layers_parse (hide_value, &hide, error) ||
+	    !link_layers_parse (toggle_value, &toggle, error)) {
+		g_list_free_full (fields, g_free);
+		g_list_free_full (show, g_object_unref);
+		g_list_free_full (hide, g_object_unref);
+		return NULL;
+	}
+
+	/* Takes the lists of fields and layers */
 	return g_object_new (EV_TYPE_LINK_ACTION,
 			     "type", type,
 			     "dest", dest,
@@ -343,23 +481,38 @@ link_action_parse (GVariant  *value,
 			     "name", name,
 			     "reset-fields", fields,
 			     "exclude-reset-fields", exclude,
+			     "show-list", show,
+			     "hide-list", hide,
+			     "toggle-list", toggle,
 			     NULL);
 }
 
+/**
+ * _ev_sandbox_link_serialize:
+ * @layers: (nullable): where the layers of a layers-state link are
+ *   kept, see _ev_sandbox_layers_add(); without it, they are left out
+ */
 GVariant *
-_ev_sandbox_link_serialize (EvLink *link)
+_ev_sandbox_link_serialize (EvLink    *link,
+			    GPtrArray *layers)
 {
 	EvLinkAction *action = ev_link_get_action (link);
 
 	return g_variant_new ("(@as@a" EV_SANDBOX_LINK_ACTION_TYPE ")",
 			      new_maybe_string (ev_link_get_title (link)),
 			      _ev_sandbox_optional_new (EV_SANDBOX_LINK_ACTION_TYPE,
-							action != NULL ? link_action_serialize (action) : NULL));
+							action != NULL ? link_action_serialize (action, layers) : NULL));
 }
 
+/**
+ * _ev_sandbox_link_parse:
+ * @with_layers: whether the document has layers, which layers-state
+ *   links need
+ */
 EvLink *
 _ev_sandbox_link_parse (GVariant  *value,
 			gint       n_pages,
+			gboolean   with_layers,
 			GError   **error)
 {
 	g_autoptr(GVariant) title_value = NULL;
@@ -377,7 +530,7 @@ _ev_sandbox_link_parse (GVariant  *value,
 	if (!_ev_sandbox_optional_get (action_value, &action_child, error))
 		return NULL;
 	if (action_child != NULL) {
-		action = link_action_parse (action_child, n_pages, error);
+		action = link_action_parse (action_child, n_pages, with_layers, error);
 		if (action == NULL)
 			return NULL;
 	}
@@ -1102,7 +1255,8 @@ _ev_sandbox_document_info_parse (GVariant *dict)
 }
 
 GVariant *
-_ev_sandbox_link_mapping_serialize (EvMappingList *mapping_list)
+_ev_sandbox_link_mapping_serialize (EvMappingList *mapping_list,
+				    GPtrArray     *layers)
 {
 	GVariantBuilder builder;
 	GList *l;
@@ -1116,7 +1270,7 @@ _ev_sandbox_link_mapping_serialize (EvMappingList *mapping_list)
 		g_variant_builder_add (&builder, "((dddd)@" EV_SANDBOX_LINK_TYPE ")",
 				       mapping->area.x1, mapping->area.y1,
 				       mapping->area.x2, mapping->area.y2,
-				       _ev_sandbox_link_serialize (mapping->data));
+				       _ev_sandbox_link_serialize (mapping->data, layers));
 	}
 
 	return g_variant_builder_end (&builder);
@@ -1134,6 +1288,7 @@ EvMappingList *
 _ev_sandbox_link_mapping_parse (GVariant  *value,
 				guint      page,
 				gint       n_pages,
+				gboolean   with_layers,
 				GError   **error)
 {
 	GList *list = NULL;
@@ -1156,7 +1311,7 @@ _ev_sandbox_link_mapping_parse (GVariant  *value,
 
 		g_variant_get (child, "(@(dddd)@" EV_SANDBOX_LINK_TYPE ")", &area, &link_value);
 		if (!_ev_sandbox_rectangle_parse (area, &rectangle, &link_error) ||
-		    (link = _ev_sandbox_link_parse (link_value, n_pages, &link_error)) == NULL) {
+		    (link = _ev_sandbox_link_parse (link_value, n_pages, with_layers, &link_error)) == NULL) {
 			g_debug ("Link %" G_GSIZE_FORMAT " of page %u left out: %s",
 				 i, page, link_error->message);
 			continue;
@@ -1259,6 +1414,7 @@ serialize_outline_level (GListModel            *model,
 			 guint                  depth,
 			 GVariantBuilder       *builder,
 			 guint                 *n_items,
+			 GPtrArray             *layers,
 			 EvSandboxFindLinkPage  find_link_page,
 			 gpointer               user_data)
 {
@@ -1277,7 +1433,7 @@ serialize_outline_level (GListModel            *model,
 				       new_maybe_string (ev_outline_item_get_title (item)),
 				       ev_outline_item_get_expand (item),
 				       _ev_sandbox_optional_new (EV_SANDBOX_LINK_TYPE,
-								 EV_IS_LINK (link) ? _ev_sandbox_link_serialize (link) : NULL),
+								 EV_IS_LINK (link) ? _ev_sandbox_link_serialize (link, layers) : NULL),
 				       get_named_page (EV_IS_LINK (link) ? link : NULL,
 						       find_link_page, user_data));
 		(*n_items)++;
@@ -1285,13 +1441,14 @@ serialize_outline_level (GListModel            *model,
 		/* Deeper items are left out, as the viewer would refuse them */
 		if (children != NULL && depth < EV_SANDBOX_MAX_OUTLINE_DEPTH)
 			serialize_outline_level (children, depth + 1, builder, n_items,
-						 find_link_page, user_data);
+						 layers, find_link_page, user_data);
 	}
 }
 
 /**
  * _ev_sandbox_links_model_serialize:
  * @model: (nullable): a model from ev_document_links_get_links_model()
+ * @layers: see _ev_sandbox_link_serialize()
  * @find_link_page: resolves named destinations, so that the viewer
  *   does not ask for each item
  *
@@ -1300,6 +1457,7 @@ serialize_outline_level (GListModel            *model,
  */
 GVariant *
 _ev_sandbox_links_model_serialize (GListModel            *model,
+				   GPtrArray             *layers,
 				   EvSandboxFindLinkPage  find_link_page,
 				   gpointer               user_data)
 {
@@ -1310,7 +1468,7 @@ _ev_sandbox_links_model_serialize (GListModel            *model,
 		return _ev_sandbox_optional_new ("a" EV_SANDBOX_OUTLINE_ITEM_TYPE, NULL);
 
 	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_OUTLINE_ITEM_TYPE));
-	serialize_outline_level (model, 0, &builder, &n_items, find_link_page, user_data);
+	serialize_outline_level (model, 0, &builder, &n_items, layers, find_link_page, user_data);
 
 	return _ev_sandbox_optional_new ("a" EV_SANDBOX_OUTLINE_ITEM_TYPE,
 					 g_variant_builder_end (&builder));
@@ -1336,6 +1494,7 @@ get_next_depth (GVariant *items,
 /**
  * _ev_sandbox_links_model_parse:
  * @value: an optional array of %EV_SANDBOX_OUTLINE_ITEM_TYPE
+ * @with_layers: see _ev_sandbox_link_parse()
  * @named_page: (nullable): called with the pages of named destinations
  *
  * Builds the model that ev_document_links_get_links_model() returns.
@@ -1348,6 +1507,7 @@ get_next_depth (GVariant *items,
 GListModel *
 _ev_sandbox_links_model_parse (GVariant            *value,
 			       gint                 n_pages,
+			       gboolean             with_layers,
 			       EvSandboxNamedPage   named_page,
 			       gpointer             user_data,
 			       GError             **error)
@@ -1399,13 +1559,13 @@ _ev_sandbox_links_model_parse (GVariant            *value,
 			g_debug ("Link of outline item %" G_GSIZE_FORMAT " left out: %s",
 				 i, link_error->message);
 		} else if (link_child != NULL) {
-			link = _ev_sandbox_link_parse (link_child, n_pages, &link_error);
+			link = _ev_sandbox_link_parse (link_child, n_pages, with_layers, &link_error);
 			if (link == NULL)
 				g_debug ("Link of outline item %" G_GSIZE_FORMAT " left out: %s",
 					 i, link_error->message);
 		}
 
-		/* Items without children have none, not an empty list */
+		/* Items without children have no list of them, as in the backends */
 		if (depth < EV_SANDBOX_MAX_OUTLINE_DEPTH && get_next_depth (items, i) == depth + 1) {
 			children = g_list_store_new (EV_TYPE_OUTLINE_ITEM);
 			stores[depth + 1] = children;
@@ -1424,6 +1584,137 @@ _ev_sandbox_links_model_parse (GVariant            *value,
 			    ev_link_dest_get_named_dest (dest) != NULL)
 				named_page (ev_link_dest_get_named_dest (dest), page, user_data);
 		}
+
+		previous_depth = depth;
+	}
+
+	return G_LIST_MODEL (stores[0]);
+}
+
+static void
+serialize_layers_level (GListModel      *model,
+			guint            depth,
+			GVariantBuilder *builder,
+			guint           *n_items,
+			GPtrArray       *layers)
+{
+	guint i, n = g_list_model_get_n_items (model);
+
+	for (i = 0; i < n; i++) {
+		g_autoptr(EvLayerItem) item = g_list_model_get_item (model, i);
+		EvLayer *layer = ev_layer_item_get_layer (item);
+		GListModel *children = ev_layer_item_get_children (item);
+		const gchar *title = ev_layer_item_get_title (item);
+		g_autofree gchar *valid_title = NULL;
+		gint32 handle = -1;
+
+		if (*n_items >= EV_SANDBOX_MAX_LIST_LENGTH)
+			return;
+
+		if (EV_IS_LAYER (layer))
+			handle = _ev_sandbox_layers_add (layers, layer);
+		valid_title = g_utf8_make_valid (title != NULL ? title : "", -1);
+
+		g_variant_builder_add (builder, EV_SANDBOX_LAYER_ITEM_TYPE,
+				       depth, valid_title, handle,
+				       handle != -1 && ev_layer_is_parent (layer),
+				       handle != -1 ? ev_layer_get_rb_group (layer) : 0);
+		(*n_items)++;
+
+		/* Deeper items are left out, as the viewer would refuse them */
+		if (children != NULL && depth < EV_SANDBOX_MAX_OUTLINE_DEPTH)
+			serialize_layers_level (children, depth + 1, builder, n_items, layers);
+	}
+}
+
+/**
+ * _ev_sandbox_layers_model_serialize:
+ * @model: (nullable): a model from ev_document_layers_get_layers()
+ * @layers: where its layers are kept, see _ev_sandbox_layers_add()
+ *
+ * Returns: an optional array of %EV_SANDBOX_LAYER_ITEM_TYPE, the items
+ *   in depth-first order
+ */
+GVariant *
+_ev_sandbox_layers_model_serialize (GListModel *model,
+				    GPtrArray  *layers)
+{
+	GVariantBuilder builder;
+	guint n_items = 0;
+
+	if (model == NULL)
+		return _ev_sandbox_optional_new ("a" EV_SANDBOX_LAYER_ITEM_TYPE, NULL);
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_LAYER_ITEM_TYPE));
+	serialize_layers_level (model, 0, &builder, &n_items, layers);
+
+	return _ev_sandbox_optional_new ("a" EV_SANDBOX_LAYER_ITEM_TYPE,
+					 g_variant_builder_end (&builder));
+}
+
+/**
+ * _ev_sandbox_layers_model_parse:
+ * @value: an optional array of %EV_SANDBOX_LAYER_ITEM_TYPE
+ *
+ * Builds the model that ev_document_layers_get_layers() returns, with
+ * the layers by their handles (see _ev_sandbox_layer_get_handle()).
+ *
+ * Returns: (transfer full) (nullable): the model, or %NULL without
+ *   error if the document has no layers
+ */
+GListModel *
+_ev_sandbox_layers_model_parse (GVariant  *value,
+				GError   **error)
+{
+	g_autoptr(GVariant) items = NULL;
+	/* Owned by the items that hold them, but the first */
+	GListStore *stores[EV_SANDBOX_MAX_OUTLINE_DEPTH + 1];
+	guint32 previous_depth = 0;
+	gsize i, n;
+
+	if (!_ev_sandbox_optional_get (value, &items, error) || items == NULL)
+		return NULL;
+
+	n = g_variant_n_children (items);
+	if (n > EV_SANDBOX_MAX_LIST_LENGTH) {
+		set_invalid (error, "layers");
+		return NULL;
+	}
+
+	stores[0] = g_list_store_new (EV_TYPE_LAYER_ITEM);
+
+	for (i = 0; i < n; i++) {
+		g_autoptr(EvLayer) layer = NULL;
+		g_autoptr(GListStore) children = NULL;
+		g_autoptr(EvLayerItem) item = NULL;
+		const gchar *title;
+		gboolean is_parent;
+		gint32 handle, rb_group;
+		guint32 depth;
+
+		g_variant_get_child (items, i, "(u&sibi)", &depth, &title, &handle,
+				     &is_parent, &rb_group);
+
+		if (depth > EV_SANDBOX_MAX_OUTLINE_DEPTH ||
+		    (i == 0 && depth != 0) || depth > previous_depth + 1 ||
+		    strlen (title) > EV_SANDBOX_MAX_STRING_LENGTH ||
+		    (handle != -1 && !is_valid_layer_handle (handle))) {
+			set_invalid (error, "layers");
+			g_object_unref (stores[0]);
+			return NULL;
+		}
+
+		if (handle != -1)
+			layer = new_layer (handle, is_parent, rb_group);
+
+		/* Items without children have no list of them, as in the backends */
+		if (depth < EV_SANDBOX_MAX_OUTLINE_DEPTH && get_next_depth (items, i) == depth + 1) {
+			children = g_list_store_new (EV_TYPE_LAYER_ITEM);
+			stores[depth + 1] = children;
+		}
+
+		item = ev_layer_item_new (title, layer, G_LIST_MODEL (children));
+		g_list_store_append (stores[depth], item);
 
 		previous_depth = depth;
 	}

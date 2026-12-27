@@ -69,6 +69,14 @@ G_BEGIN_DECLS
  * gdk_pixbuf_calculate_rowstride() bytes, the last one unpadded), with
  * whether it has alpha, its width, height and rowstride.
  *
+ * GetLayers() returns the layers tree, if the document has one.
+ * ShowLayer(), HideLayer() and IsLayerVisible() take the handle of a
+ * layer that the helper sent, in that tree or in a layers-state link:
+ * the helper keeps every layer it sends, for the life of the document
+ * (see _ev_sandbox_layers_add()).  The same layer of the backend can
+ * thus have several handles, as it has several EvLayer objects
+ * in-process.
+ *
  * GetBackend() describes the backend that took the document: "backend"
  * (its type name), "module" (its module name) and "capabilities" (see
  * EvSandboxCaps).  It also works after Load() failed with
@@ -100,7 +108,8 @@ typedef enum {
 	EV_SANDBOX_CAP_SELECTION_RENDER        = 1 << 12,
 	EV_SANDBOX_CAP_SELECTION_REGION        = 1 << 13,
 	EV_SANDBOX_CAP_ATTACHMENTS             = 1 << 14,
-	EV_SANDBOX_CAP_IMAGES                  = 1 << 15
+	EV_SANDBOX_CAP_IMAGES                  = 1 << 15,
+	EV_SANDBOX_CAP_LAYERS                  = 1 << 16
 } EvSandboxCaps;
 
 /* FindText() calls one of these; only EV_SANDBOX_FIND_TEXT_EXTENDED
@@ -252,6 +261,19 @@ typedef enum {
 	"      <arg type='i' name='width' direction='out'/>" \
 	"      <arg type='i' name='height' direction='out'/>" \
 	"      <arg type='i' name='rowstride' direction='out'/>" \
+	"    </method>" \
+	"    <method name='GetLayers'>" \
+	"      <arg type='aa" EV_SANDBOX_LAYER_ITEM_TYPE "' name='layers' direction='out'/>" \
+	"    </method>" \
+	"    <method name='ShowLayer'>" \
+	"      <arg type='i' name='layer' direction='in'/>" \
+	"    </method>" \
+	"    <method name='HideLayer'>" \
+	"      <arg type='i' name='layer' direction='in'/>" \
+	"    </method>" \
+	"    <method name='IsLayerVisible'>" \
+	"      <arg type='i' name='layer' direction='in'/>" \
+	"      <arg type='b' name='visible' direction='out'/>" \
 	"    </method>" \
 	"    <method name='SynctexForwardSearch'>" \
 	"      <arg type='ay' name='filename' direction='in'/>" \

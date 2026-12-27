@@ -601,6 +601,7 @@ static GType (* const proxied_interfaces[]) (void) = {
 	ev_selection_get_type,
 	ev_document_attachments_get_type,
 	ev_document_images_get_type,
+	ev_document_layers_get_type,
 };
 
 /* Not yet: the proxy must not claim them */
@@ -608,7 +609,6 @@ static GType (* const unproxied_interfaces[]) (void) = {
 	ev_document_annotations_get_type,
 	ev_document_fonts_get_type,
 	ev_document_forms_get_type,
-	ev_document_layers_get_type,
 	ev_document_media_get_type,
 	ev_document_print_get_type,
 	ev_document_transition_get_type,
@@ -1547,19 +1547,19 @@ test_marshal_links (void)
 
 	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_LINK_MAPPING_TYPE));
 	g_variant_builder_add (&builder, "((dddd)@" EV_SANDBOX_LINK_TYPE ")", 1.0, 2.0, 3.0, 4.0,
-			       _ev_sandbox_link_serialize (good));
+			       _ev_sandbox_link_serialize (good, NULL));
 	g_variant_builder_add (&builder, "((dddd)@" EV_SANDBOX_LINK_TYPE ")", NAN, 2.0, 3.0, 4.0,
-			       _ev_sandbox_link_serialize (good));
+			       _ev_sandbox_link_serialize (good, NULL));
 	g_variant_builder_add (&builder, "((dddd)@" EV_SANDBOX_LINK_TYPE ")", 1.0, 2.0, 3.0, 4.0,
-			       _ev_sandbox_link_serialize (too_long));
+			       _ev_sandbox_link_serialize (too_long, NULL));
 	g_variant_builder_add (&builder, "((dddd)@" EV_SANDBOX_LINK_TYPE ")", 1.0, 2.0, 3.0, 4.0,
-			       _ev_sandbox_link_serialize (bad_page));
+			       _ev_sandbox_link_serialize (bad_page, NULL));
 	g_variant_builder_add (&builder, "((dddd)@" EV_SANDBOX_LINK_TYPE ")", 5.0, 6.0, 7.0, 8.0,
-			       _ev_sandbox_link_serialize (remote));
+			       _ev_sandbox_link_serialize (remote, NULL));
 	value = g_variant_ref_sink (g_variant_builder_end (&builder));
 
 	/* The bad links are left out, the others kept in order */
-	list = _ev_sandbox_link_mapping_parse (value, 0, 2, &error);
+	list = _ev_sandbox_link_mapping_parse (value, 0, 2, FALSE, &error);
 	g_assert_no_error (error);
 	g_assert_cmpuint (ev_mapping_list_length (list), ==, 2);
 	mapping = ev_mapping_list_nth (list, 0);
@@ -1593,7 +1593,7 @@ outline_value (const OutlineItem *items,
 				       _ev_sandbox_optional_new ("s", g_variant_new_string (items[i].title)),
 				       FALSE,
 				       _ev_sandbox_optional_new (EV_SANDBOX_LINK_TYPE,
-								 _ev_sandbox_link_serialize (link)),
+								 _ev_sandbox_link_serialize (link, NULL)),
 				       items[i].named_page);
 	}
 
@@ -1619,7 +1619,7 @@ assert_outline_refused (const OutlineItem *items,
 	g_autoptr(GError) error = NULL;
 	GListModel *model;
 
-	model = _ev_sandbox_links_model_parse (value, 2, NULL, NULL, &error);
+	model = _ev_sandbox_links_model_parse (value, 2, FALSE, NULL, NULL, &error);
 	g_assert_null (model);
 	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
 }
@@ -1646,7 +1646,7 @@ test_marshal_outline (void)
 	g_autoptr(EvOutlineItem) last = NULL;
 	guint i, n_named = 0;
 
-	model = _ev_sandbox_links_model_parse (value, 2, count_named_page, &n_named, &error);
+	model = _ev_sandbox_links_model_parse (value, 2, FALSE, count_named_page, &n_named, &error);
 	g_assert_no_error (error);
 	g_assert_nonnull (model);
 	/* Page 7 is out of range: not remembered */
@@ -1671,7 +1671,7 @@ test_marshal_outline (void)
 
 	/* No outline at all */
 	none = g_variant_ref_sink (_ev_sandbox_optional_new ("a" EV_SANDBOX_OUTLINE_ITEM_TYPE, NULL));
-	g_assert_null (_ev_sandbox_links_model_parse (none, 2, NULL, NULL, &error));
+	g_assert_null (_ev_sandbox_links_model_parse (none, 2, FALSE, NULL, NULL, &error));
 	g_assert_no_error (error);
 
 	assert_outline_refused (first_deep, G_N_ELEMENTS (first_deep));
@@ -4065,7 +4065,7 @@ test_encrypted_no_backend (void)
 	restore_helper (real);
 }
 
-/* The layers are not proxied: their links are left out */
+/* Layers-state links keep their layers, which act on the document's */
 static void
 test_layer_links (gconstpointer data)
 {
@@ -4089,24 +4089,33 @@ test_layer_links (gconstpointer data)
 	list_b = ev_document_links_get_links (EV_DOCUMENT_LINKS (document), page_b);
 	g_assert_nonnull (list_a);
 	g_assert_nonnull (list_b);
+	g_assert_cmpuint (ev_mapping_list_length (list_b), ==, ev_mapping_list_length (list_a));
 
 	for (i = 0; i < ev_mapping_list_length (list_a); i++) {
-		EvLinkAction *action = ev_link_get_action (ev_mapping_list_nth (list_a, i)->data);
+		EvLinkAction *action_a = ev_link_get_action (ev_mapping_list_nth (list_a, i)->data);
+		EvLinkAction *action_b = ev_link_get_action (ev_mapping_list_nth (list_b, i)->data);
+		EvLayer *layer;
 
-		if (action != NULL &&
-		    ev_link_action_get_action_type (action) == EV_LINK_ACTION_TYPE_LAYERS_STATE)
-			n_layers++;
+		if (action_a == NULL ||
+		    ev_link_action_get_action_type (action_a) != EV_LINK_ACTION_TYPE_LAYERS_STATE)
+			continue;
+
+		n_layers++;
+		g_assert_nonnull (action_b);
+		g_assert_cmpint (ev_link_action_get_action_type (action_b), ==,
+				 EV_LINK_ACTION_TYPE_LAYERS_STATE);
+		g_assert_null (ev_link_action_get_show_list (action_b));
+		g_assert_null (ev_link_action_get_hide_list (action_b));
+		g_assert_cmpuint (g_list_length (ev_link_action_get_toggle_list (action_b)), ==,
+				  g_list_length (ev_link_action_get_toggle_list (action_a)));
+
+		/* The toggled layer, "Hidden layer", is off by default */
+		layer = ev_link_action_get_toggle_list (action_b)->data;
+		g_assert_false (ev_document_layers_layer_is_visible (EV_DOCUMENT_LAYERS (document), layer));
+		ev_document_layers_show_layer (EV_DOCUMENT_LAYERS (document), layer);
+		g_assert_true (ev_document_layers_layer_is_visible (EV_DOCUMENT_LAYERS (document), layer));
 	}
 	g_assert_cmpuint (n_layers, ==, 1);
-	g_assert_cmpuint (ev_mapping_list_length (list_b), ==,
-			  ev_mapping_list_length (list_a) - n_layers);
-
-	for (i = 0; i < ev_mapping_list_length (list_b); i++) {
-		EvLinkAction *action = ev_link_get_action (ev_mapping_list_nth (list_b, i)->data);
-
-		g_assert_true (action == NULL ||
-			       ev_link_action_get_action_type (action) != EV_LINK_ACTION_TYPE_LAYERS_STATE);
-	}
 
 	ev_mapping_list_unref (list_a);
 	ev_mapping_list_unref (list_b);
