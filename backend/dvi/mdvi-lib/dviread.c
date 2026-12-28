@@ -258,7 +258,8 @@ static int get_bytes(DviContext *dvi, size_t n)
 /* only relative forward seeks are supported by this function */
 static int dskip(DviContext *dvi, long offset)
 {
-	ASSERT(offset > 0);
+	if(offset < 0)
+		return -1;
 
 	if(NEEDBYTES(dvi, offset) && get_bytes(dvi, offset) == -1)
 		return -1;
