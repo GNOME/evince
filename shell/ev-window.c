@@ -4534,7 +4534,9 @@ sidebar_position_changed_cb (GObject    *object,
 {
 	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
 
-	if (priv->metadata && !ev_window_is_empty (ev_window))
+	/* The window can be laid out while the document loads, before the
+	 * saved size is restored */
+	if (priv->metadata && priv->document != NULL)
 		ev_metadata_set_int (priv->metadata, "sidebar_size",
 				     gtk_paned_get_position (GTK_PANED (object)));
 }
