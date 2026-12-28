@@ -69,7 +69,8 @@ write_file (const gchar *name,
  * postamble */
 static gchar *
 write_dvi_page (GByteArray *page,
-		GByteArray *font)
+		GByteArray *font,
+		guint       n_pages)
 {
 	GByteArray *a = g_byte_array_new ();
 	gchar *path;
@@ -94,14 +95,14 @@ write_dvi_page (GByteArray *page,
 
 	post = a->len;
 	put (a, 248, 1);		/* post */
-	put (a, bop, 4);
+	put (a, n_pages > 0 ? bop : 0xffffffff, 4);
 	put (a, DVI_NUM, 4);
 	put (a, DVI_DEN, 4);
 	put (a, 1000, 4);
 	put (a, 1000, 4);		/* height */
 	put (a, 1000, 4);		/* width */
 	put (a, 1, 2);			/* stack depth */
-	put (a, 1, 2);			/* pages */
+	put (a, n_pages, 2);
 	if (font != NULL)
 		g_byte_array_append (a, font->data, font->len);
 	put (a, 249, 1);		/* post_post */
@@ -130,10 +131,65 @@ write_dvi (guint32      length,
 	put (page, 242, 1);		/* xxx4 */
 	put (page, length, 4);
 	g_byte_array_append (page, (const guint8 *) data, strlen (data));
-	path = write_dvi_page (page, NULL);
+	path = write_dvi_page (page, NULL, 1);
 	g_byte_array_unref (page);
 
 	return path;
+}
+
+#define TEN_PT (10 << 16)
+
+/* Defines the font 1 */
+static GByteArray *
+build_font_def (const gchar *name,
+		guint32      scale,
+		guint32      design)
+{
+	GByteArray *a = g_byte_array_new ();
+
+	put (a, 243, 1);		/* fnt_def1 */
+	put (a, 1, 1);
+	put (a, 0, 4);			/* checksum */
+	put (a, scale, 4);
+	put (a, design, 4);
+	put (a, 0, 1);			/* no directory */
+	put (a, strlen (name), 1);
+	g_byte_array_append (a, (const guint8 *) name, strlen (name));
+
+	return a;
+}
+
+/* A font type that takes any name, so that the tests need no TeX fonts */
+static Ushort last_hdpi, last_vdpi;
+
+static char *
+fake_font_lookup (const char *name,
+		  Ushort     *hdpi,
+		  Ushort     *vdpi)
+{
+	last_hdpi = *hdpi;
+	last_vdpi = *vdpi;
+
+	return mdvi_strdup ("/dev/null");
+}
+
+static int
+fake_font_load (DviParams *params,
+		DviFont   *font)
+{
+	return 0;
+}
+
+static void
+register_fake_font (void)
+{
+	DviFontInfo info;
+
+	memset (&info, 0, sizeof (info));
+	info.name = "fake";
+	info.load = fake_font_load;
+	info.lookup = fake_font_lookup;
+	g_assert_cmpint (mdvi_register_font_type (&info, 0), ==, 0);
 }
 
 static DviContext *
@@ -256,7 +312,7 @@ static void
 test_vf_macro_past_end (void)
 {
 	GByteArray *vf = g_byte_array_new ();
-	GByteArray *font = g_byte_array_new ();
+	GByteArray *font = build_font_def ("x", TEN_PT, TEN_PT);
 	GByteArray *page = g_byte_array_new ();
 	DviFontInfo info = vf_font_info;
 	gchar *vf_path, *path;
@@ -276,20 +332,11 @@ test_vf_macro_past_end (void)
 	info.lookup = lookup_test_vf;
 	g_assert_cmpint (mdvi_register_font_type (&info, 0), ==, 0);
 
-	put (font, 243, 1);		/* fnt_def1 */
-	put (font, 1, 1);
-	put (font, 0, 4);		/* checksum */
-	put (font, 10 << 16, 4);	/* scale */
-	put (font, 10 << 16, 4);	/* design size */
-	put (font, 0, 1);		/* no directory */
-	put (font, 1, 1);
-	put (font, 'x', 1);
-
 	put (page, 172, 1);		/* fnt_num_1 */
 	put (page, 65, 1);		/* set_char_65 */
 
 	/* mdvi warns about the macro and goes on with the page */
-	path = write_dvi_page (page, font);
+	path = write_dvi_page (page, font, 1);
 	g_assert_cmpint (run_page (path), ==, 0);
 
 	g_unlink (vf_path);
@@ -349,6 +396,97 @@ test_psfile (void)
 	g_free (path);
 }
 
+/* Pages that use fonts: 1 is defined, any other is an error */
+static void
+test_font_undefined (void)
+{
+	static const struct {
+		int font;
+		int status;
+	} pages[] = { { 1, 0 }, { 0, -1 }, { 2, -1 } };
+	GByteArray *font = build_font_def ("fake", TEN_PT, TEN_PT);
+	guint i;
+
+	register_fake_font ();
+	alarm (10);	/* the search never ended */
+	for (i = 0; i < G_N_ELEMENTS (pages); i++) {
+		GByteArray *page = g_byte_array_new ();
+		gchar *path;
+
+		put (page, 171 + pages[i].font, 1);	/* fnt_num */
+		path = write_dvi_page (page, font, 1);
+		g_assert_cmpint (run_page (path), ==, pages[i].status);
+		g_free (path);
+		g_byte_array_unref (page);
+	}
+	g_byte_array_unref (font);
+}
+
+/* A font definition in the page, without a name */
+static void
+test_font_no_name (void)
+{
+	GByteArray *font = build_font_def ("fake", TEN_PT, TEN_PT);
+	GByteArray *page = build_font_def ("", TEN_PT, TEN_PT);
+	gchar *path = write_dvi_page (page, font, 1);
+
+	register_fake_font ();
+	g_assert_cmpint (run_page (path), ==, 0);
+	g_free (path);
+	g_byte_array_unref (page);
+	g_byte_array_unref (font);
+}
+
+static void
+test_font_scale (void)
+{
+	static const struct {
+		guint32  scale;
+		guint32  design;
+		gboolean valid;
+	} fonts[] = {
+		{ TEN_PT, TEN_PT, TRUE },
+		{ 1, TEN_PT, TRUE },		/* less than 1 dpi */
+		{ 0, TEN_PT, FALSE },
+		{ 0xffffffff, TEN_PT, FALSE },
+		{ (1 << 27) - 1, TEN_PT, TRUE },
+		{ 1 << 27, TEN_PT, FALSE },
+		{ TEN_PT, 750, FALSE },		/* 65536 dpi */
+	};
+	GByteArray *page = g_byte_array_new ();
+	guint i;
+
+	register_fake_font ();
+	for (i = 0; i < G_N_ELEMENTS (fonts); i++) {
+		GByteArray *font = build_font_def ("fake", fonts[i].scale, fonts[i].design);
+		gchar *path = write_dvi_page (page, font, 1);
+		DviContext *dvi = open_dvi (path);
+
+		if (fonts[i].valid) {
+			g_assert_nonnull (dvi);
+			g_assert_cmpint (last_hdpi, >, 0);
+			g_assert_cmpint (last_vdpi, >, 0);
+			mdvi_destroy_context (dvi);
+		} else {
+			g_assert_null (dvi);
+		}
+		g_free (path);
+		g_byte_array_unref (font);
+	}
+	g_byte_array_unref (page);
+}
+
+static void
+test_no_pages (void)
+{
+	GByteArray *page = g_byte_array_new ();
+	gchar *path = write_dvi_page (page, NULL, 0);
+
+	g_assert_null (open_dvi (path));
+	g_free (path);
+	g_byte_array_unref (page);
+}
+
 static void
 run_in_subprocess (gconstpointer data)
 {
@@ -376,6 +514,10 @@ main (int argc, char **argv)
 		{ "/mdvi/dvi/page-past-eof", test_page_past_eof },
 		{ "/mdvi/dvi/vf-macro-past-end", test_vf_macro_past_end },
 		{ "/mdvi/dvi/psfile", test_psfile },
+		{ "/mdvi/dvi/font-undefined", test_font_undefined },
+		{ "/mdvi/dvi/font-no-name", test_font_no_name },
+		{ "/mdvi/dvi/font-scale", test_font_scale },
+		{ "/mdvi/dvi/no-pages", test_no_pages },
 	};
 	guint i;
 	int result;
