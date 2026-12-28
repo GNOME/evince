@@ -37,6 +37,7 @@ libevtest_dep = declare_dependency(
 
 libdocument_tests = {
   'test-ev-backends': test_backend_cflags,
+  'test-ev-backend-load': [],
   'test-ev-link': [],
   'test-ev-misc': [],
   'test-ev-annotation': test_backend_cflags,

@@ -119,6 +119,13 @@ ev_document_factory_new_document_for_mime_type (const gchar *mime_type,
 				    info->module_name, NULL);
 
 		module = g_module_open (path, 0);
+		if (module == NULL) {
+			const char *err = g_module_error ();
+			g_set_error (error, EV_DOCUMENT_ERROR, EV_DOCUMENT_ERROR_INVALID,
+				     "Failed to load backend for '%s': %s",
+				     mime_type, err ? err : "unknown error");
+			return NULL;
+		}
 
 		if (!g_module_symbol (module, "ev_backend_query_type",
 				      (void *) &query_type_function)) {
