@@ -50,6 +50,7 @@ typedef struct {
 
 #ifdef HAVE_LIBGNOME_DESKTOP
 	GnomeDesktopThumbnailFactory *thumbnail_factory;
+	gint                          cache_size; /* Of thumbnail_factory */
 #endif
 } EvRecentViewPrivate;
 
@@ -65,6 +66,11 @@ G_DEFINE_TYPE_WITH_PRIVATE (EvRecentView, ev_recent_view, ADW_TYPE_BIN);
 /* In logical pixels, as in evince-recent-view.ui */
 #define ICON_VIEW_SIZE 128
 #define MAX_RECENT_VIEW_ITEMS 64
+
+/* The sizes of the thumbnails in the cache, in pixels */
+#define CACHE_SIZE_LARGE 256
+#define CACHE_SIZE_XLARGE 512
+
 #define GET_PRIVATE(o) ev_recent_view_get_instance_private (o);
 
 typedef struct {
@@ -77,6 +83,13 @@ typedef struct {
         EvJob               *job;
         guint                needs_metadata : 1;
         guint                needs_thumbnail : 1;
+
+#ifdef HAVE_LIBGNOME_DESKTOP
+	/* The view changes its factory with the scale */
+	GnomeDesktopThumbnailFactory *thumbnail_factory;
+	gint                          cache_size;
+	gboolean                      cached_is_small;
+#endif
 } GetDocumentInfoAsyncData;
 
 static void
@@ -92,6 +105,9 @@ get_document_info_async_data_free (GetDocumentInfoAsyncData *data)
                 g_object_unref (data->job);
         }
 
+#ifdef HAVE_LIBGNOME_DESKTOP
+	g_clear_object (&data->thumbnail_factory);
+#endif
         g_clear_object (&data->cancellable);
         g_free (data->uri);
 
@@ -246,15 +262,23 @@ add_thumbnail_to_model (GetDocumentInfoAsyncData *data,
 }
 
 #ifdef HAVE_LIBGNOME_DESKTOP
+/* Uses the cache whose thumbnails are large enough for the scale */
 static void
 ev_recent_view_ensure_desktop_thumbnail_factory (EvRecentView *ev_recent_view)
 {
 	EvRecentViewPrivate *priv = GET_PRIVATE (ev_recent_view);
+	gint                 size;
 
-        if (priv->thumbnail_factory)
-                return;
+	size = ICON_VIEW_SIZE * priv->scale > CACHE_SIZE_LARGE ? CACHE_SIZE_XLARGE : CACHE_SIZE_LARGE;
+	if (priv->thumbnail_factory != NULL && priv->cache_size == size)
+		return;
 
-        priv->thumbnail_factory = gnome_desktop_thumbnail_factory_new (GNOME_DESKTOP_THUMBNAIL_SIZE_LARGE);
+	g_clear_object (&priv->thumbnail_factory);
+	priv->cache_size = size;
+	priv->thumbnail_factory =
+		gnome_desktop_thumbnail_factory_new (size == CACHE_SIZE_XLARGE ?
+						     GNOME_DESKTOP_THUMBNAIL_SIZE_XLARGE :
+						     GNOME_DESKTOP_THUMBNAIL_SIZE_LARGE);
 }
 
 static void
@@ -265,7 +289,6 @@ save_thumbnail_in_cache_thread (GTask                    *task,
 {
         GdkPixbuf       *thumbnail;
         cairo_surface_t *surface;
-	EvRecentViewPrivate *priv = GET_PRIVATE (ev_recent_view);
 #if defined(GNOME_DESKTOP_PLATFORM_VERSION) && GNOME_DESKTOP_PLATFORM_VERSION >= 43
         GError *error = NULL;
 #endif
@@ -276,14 +299,14 @@ save_thumbnail_in_cache_thread (GTask                    *task,
                                                  cairo_image_surface_get_height (surface));
 
 #if defined(GNOME_DESKTOP_PLATFORM_VERSION) && GNOME_DESKTOP_PLATFORM_VERSION >= 43
-        gnome_desktop_thumbnail_factory_save_thumbnail (priv->thumbnail_factory,
+        gnome_desktop_thumbnail_factory_save_thumbnail (data->thumbnail_factory,
                                                         thumbnail, data->uri, data->mtime, NULL, &error);
         if (error) {
                 g_warning ("Failed to save thumbnail %s: %s", data->uri, error->message);
                 g_error_free (error);
         }
 #else
-        gnome_desktop_thumbnail_factory_save_thumbnail (priv->thumbnail_factory,
+        gnome_desktop_thumbnail_factory_save_thumbnail (data->thumbnail_factory,
                                                         thumbnail, data->uri, data->mtime);
 #endif
         g_object_unref (thumbnail);
@@ -306,7 +329,6 @@ save_document_thumbnail_in_cache (GetDocumentInfoAsyncData *data)
 #ifdef HAVE_LIBGNOME_DESKTOP
         GTask *task;
 
-        ev_recent_view_ensure_desktop_thumbnail_factory (data->ev_recent_view);
         task = g_task_new (data->ev_recent_view, data->cancellable,
                            (GAsyncReadyCallback)save_thumbnail_in_cache_cb, data);
         g_task_set_task_data (task, data, NULL);
@@ -317,11 +339,44 @@ save_document_thumbnail_in_cache (GetDocumentInfoAsyncData *data)
 #endif /* HAVE_LIBGNOME_DESKTOP */
 }
 
+/* The size of an image or page of the given size when its longest side
+ * takes max_size */
+static void
+get_thumbnail_size (gdouble  max_size,
+		    gdouble  width,
+		    gdouble  height,
+		    gint    *thumbnail_width,
+		    gint    *thumbnail_height)
+{
+	gdouble zoom = max_size / MAX (width, height);
+
+	*thumbnail_width = MAX ((gint) (width * zoom + 0.5), 1);
+	*thumbnail_height = MAX ((gint) (height * zoom + 0.5), 1);
+}
+
+/* Returns the thumbnail at the size it is drawn, in device pixels */
+static GdkPixbuf *
+scale_thumbnail (GdkPixbuf *thumbnail,
+		 gdouble    scale)
+{
+	gint width = gdk_pixbuf_get_width (thumbnail);
+	gint height = gdk_pixbuf_get_height (thumbnail);
+	gint target_width, target_height;
+
+	get_thumbnail_size (ICON_VIEW_SIZE * scale, width, height,
+			    &target_width, &target_height);
+	if (width == target_width && height == target_height)
+		return g_object_ref (thumbnail);
+
+	return gdk_pixbuf_scale_simple (thumbnail, target_width, target_height,
+					width < target_width ? GDK_INTERP_BILINEAR : GDK_INTERP_HYPER);
+}
+
 static void
 thumbnail_job_completed_callback (EvJobThumbnailCairo      *job,
                                   GetDocumentInfoAsyncData *data)
 {
-	GdkPixbuf *pixbuf;
+	GdkPixbuf *pixbuf, *scaled;
 
         if (g_cancellable_is_cancelled (data->cancellable) ||
             ev_job_is_failed (EV_JOB (job))) {
@@ -333,24 +388,11 @@ thumbnail_job_completed_callback (EvJobThumbnailCairo      *job,
 			cairo_image_surface_get_width (job->thumbnail_surface),
 			cairo_image_surface_get_height (job->thumbnail_surface));
 
-	add_thumbnail_to_model (data, pixbuf);
+	scaled = scale_thumbnail (pixbuf, data->scale);
+	add_thumbnail_to_model (data, scaled);
+	g_object_unref (scaled);
 	g_object_unref (pixbuf);
         save_document_thumbnail_in_cache (data);
-}
-
-/* The size in device pixels of the thumbnail of a page, or image, of the
- * given size */
-static void
-get_thumbnail_size (gdouble  scale,
-		    gdouble  width,
-		    gdouble  height,
-		    gint    *thumbnail_width,
-		    gint    *thumbnail_height)
-{
-	gdouble zoom = ICON_VIEW_SIZE * scale / MAX (width, height);
-
-	*thumbnail_width = MAX ((gint) (width * zoom + 0.5), 1);
-	*thumbnail_height = MAX ((gint) (height * zoom + 0.5), 1);
 }
 
 static void
@@ -369,10 +411,16 @@ document_load_job_completed_callback (EvJobLoad                *job_load,
 
         if (data->needs_thumbnail) {
                 gdouble width, height;
+		gdouble max_size = ICON_VIEW_SIZE * data->scale;
                 gint    target_width, target_height;
 
+#ifdef HAVE_LIBGNOME_DESKTOP
+		/* So that the saved thumbnail is good for other scales, and
+		 * other applications */
+		max_size = MAX (max_size, data->cache_size);
+#endif
                 ev_document_get_page_size (document, 0, &width, &height);
-		get_thumbnail_size (data->scale, width, height,
+		get_thumbnail_size (max_size, width, height,
 				    &target_width, &target_height);
 
 		data->job = ev_job_thumbnail_cairo_new_with_target_size (document, 0, 0,
@@ -429,7 +477,6 @@ get_thumbnail_from_cache_thread (GTask                    *task,
         GFileInfo       *info;
         gchar           *path;
         GdkPixbuf       *thumbnail;
-	EvRecentViewPrivate *priv = GET_PRIVATE (ev_recent_view);
 
         if (g_task_return_error_if_cancelled (task))
                 return;
@@ -447,7 +494,7 @@ get_thumbnail_from_cache_thread (GTask                    *task,
         data->mtime = g_file_info_get_attribute_uint64 (info, G_FILE_ATTRIBUTE_TIME_MODIFIED);
         g_object_unref (info);
 
-        path = gnome_desktop_thumbnail_factory_lookup (priv->thumbnail_factory,
+        path = gnome_desktop_thumbnail_factory_lookup (data->thumbnail_factory,
                                                        data->uri, data->mtime);
         if (!path) {
                 g_task_return_pointer (task, NULL, NULL);
@@ -457,30 +504,14 @@ get_thumbnail_from_cache_thread (GTask                    *task,
         thumbnail = gdk_pixbuf_new_from_file (path, NULL);
         g_free (path);
 
-        if (thumbnail) {
-                gint width, height;
-                gint target_width, target_height;
+	if (thumbnail) {
+		GdkPixbuf *scaled = scale_thumbnail (thumbnail, data->scale);
 
-                width = gdk_pixbuf_get_width (thumbnail);
-                height = gdk_pixbuf_get_height (thumbnail);
-
-		get_thumbnail_size (data->scale, width, height,
-				    &target_width, &target_height);
-
-		/* Saved at a lower scale: render it again, it would be blurred */
-                if (width < target_width || height < target_height) {
-			g_clear_object (&thumbnail);
-                } else if (width != target_width || height != target_height) {
-                        GdkPixbuf *scaled;
-
-                        scaled = gdk_pixbuf_scale_simple (thumbnail,
-                                                          target_width,
-                                                          target_height,
-                                                          GDK_INTERP_HYPER);
-                        g_object_unref (thumbnail);
-                        thumbnail = scaled;
-                }
-        }
+		data->cached_is_small = gdk_pixbuf_get_width (thumbnail) < gdk_pixbuf_get_width (scaled) ||
+			gdk_pixbuf_get_height (thumbnail) < gdk_pixbuf_get_height (scaled);
+		g_object_unref (thumbnail);
+		thumbnail = scaled;
+	}
 
         g_task_return_pointer (task, thumbnail, (GDestroyNotify)g_object_unref);
 }
@@ -502,6 +533,9 @@ get_thumbnail_from_cache_cb (EvRecentView             *ev_recent_view,
         if (thumbnail) {
                 add_thumbnail_to_model (data, thumbnail);
 		g_object_unref (thumbnail);
+
+		/* Blurred, but better than an icon until it is rendered */
+		data->needs_thumbnail = data->cached_is_small;
         }
 
         if (data->needs_metadata || data->needs_thumbnail)
@@ -515,9 +549,12 @@ static void
 get_document_thumbnail_from_cache (GetDocumentInfoAsyncData *data)
 {
 #ifdef HAVE_LIBGNOME_DESKTOP
+	EvRecentViewPrivate *priv = GET_PRIVATE (data->ev_recent_view);
         GTask *task;
 
         ev_recent_view_ensure_desktop_thumbnail_factory (data->ev_recent_view);
+	data->thumbnail_factory = g_object_ref (priv->thumbnail_factory);
+	data->cache_size = priv->cache_size;
         task = g_task_new (data->ev_recent_view, data->cancellable,
                            (GAsyncReadyCallback)get_thumbnail_from_cache_cb, data);
         g_task_set_task_data (task, data, NULL);
