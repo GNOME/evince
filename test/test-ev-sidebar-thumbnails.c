@@ -599,7 +599,10 @@ test_blank_first_page_dual (void)
 	/* The selection moved with the page */
 	g_assert_cmpint (selected_row (&f), ==, 4);
 
-	/* Rows are the pages shifted by one */
+	/* Rows are the pages shifted by one. The blank cell, narrower than
+	 * the others, is in sight when the scroll starts */
+	ev_document_model_set_page (f.model, 0);
+	settle ();
 	ev_document_model_set_page (f.model, 6);
 	g_assert_cmpint (selected_row (&f), ==, 7);
 

@@ -457,10 +457,7 @@ get_distance_to_row (EvSidebarThumbnails *sidebar_thumbnails,
 
 		if (row == start_row) {
 			top = bounds.origin.y;
-			/* The bounds do not have the margins */
-			gtk_widget_measure (child, GTK_ORIENTATION_HORIZONTAL, -1,
-					    &width, NULL, NULL, NULL);
-			width = MAX (width, ceil (bounds.size.width));
+			width = ceil (bounds.size.width);
 		}
 		if (bounds.origin.y == top)
 			n_columns++;
@@ -478,7 +475,7 @@ get_distance_to_row (EvSidebarThumbnails *sidebar_thumbnails,
 	     child != NULL;
 	     child = gtk_widget_get_next_sibling (child)) {
 		gint row = get_cell_row (child);
-		gint height;
+		gint min_width, height;
 
 		if (row < 0)
 			continue;
@@ -494,9 +491,11 @@ get_distance_to_row (EvSidebarThumbnails *sidebar_thumbnails,
 		    !(line > end_line && line <= target_line))
 			continue;
 
-		/* The highest cell gives the height of the line, and all of
-		 * them have the same width */
-		gtk_widget_measure (child, GTK_ORIENTATION_VERTICAL, width,
+		/* The highest cell gives the height of the line. The width is
+		 * without the margins, so it can be less than what a cell needs */
+		gtk_widget_measure (child, GTK_ORIENTATION_HORIZONTAL, -1,
+				    &min_width, NULL, NULL, NULL);
+		gtk_widget_measure (child, GTK_ORIENTATION_VERTICAL, MAX (width, min_width),
 				    NULL, &height, NULL, NULL);
 		if (height > line_height) {
 			if (line < start_line)
