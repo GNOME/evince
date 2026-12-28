@@ -165,12 +165,18 @@ ev_job_class_init (EvJobClass *class)
 			      G_TYPE_NONE, 0);
 }
 
+/* The main loop can run emit_finished() before the thread of the job has
+ * stored the id of its source */
+G_LOCK_DEFINE_STATIC (idle_finished);
+
 static gboolean
 emit_finished (EvJob *job)
 {
 	ev_debug_message (DEBUG_JOBS, "%s (%p)", EV_GET_TYPE_NAME (job), job);
 
+	G_LOCK (idle_finished);
 	job->idle_finished_id = 0;
+	G_UNLOCK (idle_finished);
 
 	if (job->cancelled)
 		ev_debug_message (DEBUG_JOBS, "%s (%p) job was cancelled, do not emit finished", EV_GET_TYPE_NAME (job), job);
@@ -190,15 +196,17 @@ ev_job_emit_finished (EvJob *job)
 		return;
 	}
 
-	job->finished = TRUE;
-
 	if (job->run_mode == EV_JOB_RUN_THREAD) {
+		G_LOCK (idle_finished);
+		job->finished = TRUE;
 		job->idle_finished_id =
 			g_idle_add_full (G_PRIORITY_DEFAULT_IDLE,
 					 (GSourceFunc)emit_finished,
 					 g_object_ref (job),
 					 (GDestroyNotify)g_object_unref);
+		G_UNLOCK (idle_finished);
 	} else {
+		job->finished = TRUE;
 		g_signal_emit (job, job_signals[FINISHED], 0);
 	}
 }
@@ -214,6 +222,8 @@ ev_job_run (EvJob *job)
 void
 ev_job_cancel (EvJob *job)
 {
+	gboolean emitted;
+
 	if (job->cancelled)
 		return;
 
@@ -223,8 +233,11 @@ ev_job_cancel (EvJob *job)
 	job->cancelled = TRUE;
 	g_cancellable_cancel (job->cancellable);
 
-        if (job->finished && job->idle_finished_id == 0)
-                return;
+	G_LOCK (idle_finished);
+	emitted = job->finished && job->idle_finished_id == 0;
+	G_UNLOCK (idle_finished);
+	if (emitted)
+		return;
 
 	g_signal_emit (job, job_signals[CANCELLED], 0);
 }
