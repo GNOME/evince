@@ -813,6 +813,8 @@ DviContext *mdvi_init_context(DviParams *par, DviPageSpec *spec, const char *fil
 	dvi->dvi_page_w = fuget4(p);
 	dvi->stacksize = fuget2(p);
 	dvi->npages = fuget2(p);
+	if(dvi->npages <= 0)
+		goto bad_dvi;
 	DEBUG((DBG_DVI, "%s: from postamble: stack depth %d, %d page%s\n",
 		filename, dvi->stacksize, dvi->npages, dvi->npages > 1 ? "s" : ""));
 
