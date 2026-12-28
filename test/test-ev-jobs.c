@@ -27,6 +27,8 @@
 #define RED   0xff0000
 #define BLUE  0x0000ff
 
+#define N_THREAD_JOBS 20000
+
 /* Jobs normally run in a thread and emit "finished" from an idle
  * callback; in the main loop mode they emit it synchronously, which
  * keeps these tests deterministic.  */
@@ -121,6 +123,117 @@ test_job_state (void)
 	g_object_unref (job);
 
 	g_object_unref (document);
+}
+
+/* A job that does nothing */
+typedef struct {
+	EvJob parent;
+} TestThreadJob;
+
+typedef struct {
+	EvJobClass parent_class;
+} TestThreadJobClass;
+
+static GType test_thread_job_get_type (void);
+G_DEFINE_TYPE (TestThreadJob, test_thread_job, EV_TYPE_JOB)
+
+static gboolean
+test_thread_job_run (EvJob *job)
+{
+	ev_job_succeeded (job);
+
+	return FALSE;
+}
+
+static void
+test_thread_job_init (TestThreadJob *job)
+{
+}
+
+static void
+test_thread_job_class_init (TestThreadJobClass *klass)
+{
+	EV_JOB_CLASS (klass)->run = test_thread_job_run;
+}
+
+static gpointer
+run_jobs_thread (GAsyncQueue *queue)
+{
+	EvJob *job;
+
+	while (EV_IS_JOB (job = g_async_queue_pop (queue))) {
+		ev_job_run (job);
+		g_object_unref (job);
+	}
+	g_object_unref (job);
+
+	return NULL;
+}
+
+/* Runs jobs in another thread, and cancels each one when it finishes, or
+ * after it emits "finished" */
+static void
+cancel_thread_jobs (gboolean  wait_for_signal,
+		    gint     *finished,
+		    gint     *cancelled)
+{
+	GAsyncQueue *queue = g_async_queue_new ();
+	GThread     *thread = g_thread_new ("jobs", (GThreadFunc) run_jobs_thread, queue);
+	GPtrArray   *jobs = g_ptr_array_new_with_free_func (g_object_unref);
+
+	*finished = *cancelled = 0;
+
+	for (gint i = 0; i < N_THREAD_JOBS; i++) {
+		EvJob *job = g_object_new (test_thread_job_get_type (), NULL);
+
+		g_signal_connect (job, "finished", G_CALLBACK (count_cb), finished);
+		g_signal_connect (job, "cancelled", G_CALLBACK (count_cb), cancelled);
+		g_ptr_array_add (jobs, job);
+		g_async_queue_push (queue, g_object_ref (job));
+
+		if (wait_for_signal) {
+			while (*finished <= i)
+				g_main_context_iteration (NULL, FALSE);
+		} else {
+			while (!ev_job_is_finished (job))
+				g_thread_yield ();
+			ev_job_cancel (job);
+		}
+	}
+
+	/* Anything but a job ends the thread */
+	g_async_queue_push (queue, g_object_new (G_TYPE_OBJECT, NULL));
+	g_thread_join (thread);
+
+	for (guint i = 0; i < jobs->len; i++)
+		ev_job_cancel (g_ptr_array_index (jobs, i));
+	while (g_main_context_iteration (NULL, FALSE))
+		;
+
+	g_ptr_array_unref (jobs);
+	g_async_queue_unref (queue);
+}
+
+/* A job emits either "finished" or "cancelled", also when the main loop
+ * runs while the thread is still finishing it */
+static void
+test_job_cancel_finished (void)
+{
+	gint finished, cancelled;
+
+	cancel_thread_jobs (TRUE, &finished, &cancelled);
+	g_assert_cmpint (finished, ==, N_THREAD_JOBS);
+	g_assert_cmpint (cancelled, ==, 0);
+}
+
+static void
+test_job_cancel_finishing (void)
+{
+	gint finished, cancelled;
+
+	cancel_thread_jobs (FALSE, &finished, &cancelled);
+	g_assert_cmpint (finished, ==, 0);
+	g_assert_cmpint (cancelled, ==, N_THREAD_JOBS);
 }
 
 /* GdkTexture downloads in the layout of CAIRO_FORMAT_ARGB32 */
@@ -990,6 +1103,8 @@ main (int argc, char *argv[])
 
 	g_test_add_func ("/libview/jobs/surface-errors", test_job_surface_errors);
 	g_test_add_func ("/libview/jobs/state", test_job_state);
+	g_test_add_func ("/libview/jobs/cancel-finished", test_job_cancel_finished);
+	g_test_add_func ("/libview/jobs/cancel-finishing", test_job_cancel_finishing);
 #if EV_TEST_HAVE_PDF
 	g_test_add_func ("/libview/jobs/render", test_job_render);
 	g_test_add_func ("/libview/jobs/page-data", test_job_page_data);
