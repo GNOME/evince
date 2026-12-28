@@ -30,6 +30,7 @@
 #include <math.h>
 #include <string.h>
 
+#include <adwaita.h>
 #include <glib/gi18n.h>
 #include <gtk/gtk.h>
 
@@ -48,6 +49,9 @@
 
 /* For the thumbnails that are kept: about 600 pages, or 150 at scale 2 */
 #define THUMBNAILS_MEMORY_LIMIT (64 * 1024 * 1024)
+
+/* The same as GTK, in milliseconds */
+#define SCROLL_DURATION 200
 
 typedef struct _EvThumbsSize
 {
@@ -87,6 +91,10 @@ struct _EvSidebarThumbnailsPrivate {
 	/* Of all the thumbnails, in bytes */
 	gsize memory;
 	gsize memory_limit;
+
+	AdwAnimation *scroll_animation;
+	gint          scroll_row;
+	gdouble       scroll_offset;
 };
 
 enum {
@@ -309,6 +317,18 @@ get_n_rows (EvSidebarThumbnails *sidebar_thumbnails)
 	return g_list_model_get_n_items (G_LIST_MODEL (sidebar_thumbnails->priv->thumbnails));
 }
 
+/* The row of a child of the grid, or -1 if it has no cell */
+static gint
+get_cell_row (GtkWidget *child)
+{
+	GtkWidget *cell = gtk_widget_get_first_child (child);
+
+	if (cell == NULL)
+		return -1;
+
+	return gtk_list_item_get_position (g_object_get_data (G_OBJECT (cell), "list-item"));
+}
+
 /* GtkGridView does not tell what it shows, so look for the cells that are
  * inside of it. The ones that it hides keep their old position */
 static gboolean
@@ -326,11 +346,10 @@ get_visible_range (EvSidebarThumbnails *sidebar_thumbnails,
 	for (child = gtk_widget_get_first_child (grid_view);
 	     child != NULL;
 	     child = gtk_widget_get_next_sibling (child)) {
-		GtkWidget       *cell = gtk_widget_get_first_child (child);
-		graphene_rect_t  bounds;
-		gint             row;
+		graphene_rect_t bounds;
+		gint            row = get_cell_row (child);
 
-		if (cell == NULL ||
+		if (row < 0 ||
 		    !gtk_widget_get_child_visible (child) ||
 		    !gtk_widget_compute_bounds (child, grid_view, &bounds) ||
 		    bounds.size.height <= 0 ||
@@ -338,7 +357,6 @@ get_visible_range (EvSidebarThumbnails *sidebar_thumbnails,
 		    bounds.origin.y + bounds.size.height <= 0)
 			continue;
 
-		row = gtk_list_item_get_position (g_object_get_data (G_OBJECT (cell), "list-item"));
 		*start_row = MIN (*start_row, row);
 		*end_row = MAX (*end_row, row);
 	}
@@ -356,6 +374,13 @@ ev_sidebar_thumbnails_dispose (GObject *object)
 						      sidebar_thumbnails);
 		g_clear_object (&sidebar_thumbnails->priv->model);
 		clear_thumbnails (sidebar_thumbnails);
+	}
+
+	if (sidebar_thumbnails->priv->scroll_animation != NULL) {
+		g_signal_handlers_disconnect_by_data (sidebar_thumbnails->priv->scroll_animation,
+						      sidebar_thumbnails);
+		adw_animation_pause (sidebar_thumbnails->priv->scroll_animation);
+		g_clear_object (&sidebar_thumbnails->priv->scroll_animation);
 	}
 
 	g_clear_pointer (&sidebar_thumbnails->priv->loading_icons,
@@ -402,19 +427,174 @@ ev_sidebar_thumbnails_set_property (GObject      *object,
 	}
 }
 
+/* How far the row is from being in sight, in pixels. GtkGridView only gives
+ * a position to the cells in sight, so add the height of the lines from them
+ * to the row. Fails when the row is too far to have a cell */
+static gboolean
+get_distance_to_row (EvSidebarThumbnails *sidebar_thumbnails,
+		     gint                 target_row,
+		     gdouble             *distance)
+{
+	GtkWidget *grid_view = sidebar_thumbnails->priv->grid_view;
+	gint       start_row, end_row, first_row = -1, n_columns = 0;
+	gint       target_line, start_line, end_line, line = -1, line_height = 0;
+	gint       width = 0;
+	gdouble    top = 0, bottom = 0, before = 0, after = 0;
+	gboolean   found = FALSE;
+
+	if (!get_visible_range (sidebar_thumbnails, &start_row, &end_row))
+		return FALSE;
+
+	for (GtkWidget *child = gtk_widget_get_first_child (grid_view);
+	     child != NULL;
+	     child = gtk_widget_get_next_sibling (child)) {
+		graphene_rect_t bounds;
+		gint            row = get_cell_row (child);
+
+		if (row < start_row || row > end_row ||
+		    !gtk_widget_compute_bounds (child, grid_view, &bounds))
+			continue;
+
+		if (row == start_row) {
+			top = bounds.origin.y;
+			/* The bounds do not have the margins */
+			gtk_widget_measure (child, GTK_ORIENTATION_HORIZONTAL, -1,
+					    &width, NULL, NULL, NULL);
+			width = MAX (width, ceil (bounds.size.width));
+		}
+		if (bounds.origin.y == top)
+			n_columns++;
+		bottom = MAX (bottom, bounds.origin.y + bounds.size.height);
+	}
+
+	if (n_columns == 0)
+		return FALSE;
+
+	target_line = target_row / n_columns;
+	start_line = start_row / n_columns;
+	end_line = end_row / n_columns;
+
+	for (GtkWidget *child = gtk_widget_get_first_child (grid_view);
+	     child != NULL;
+	     child = gtk_widget_get_next_sibling (child)) {
+		gint row = get_cell_row (child);
+		gint height;
+
+		if (row < 0)
+			continue;
+		if (first_row < 0)
+			first_row = row;
+		found = found || row == target_row;
+
+		if (row / n_columns != line) {
+			line = row / n_columns;
+			line_height = 0;
+		}
+		if (!(line >= target_line && line < start_line) &&
+		    !(line > end_line && line <= target_line))
+			continue;
+
+		/* The highest cell gives the height of the line, and all of
+		 * them have the same width */
+		gtk_widget_measure (child, GTK_ORIENTATION_VERTICAL, width,
+				    NULL, &height, NULL, NULL);
+		if (height > line_height) {
+			if (line < start_line)
+				before += height - line_height;
+			else
+				after += height - line_height;
+			line_height = height;
+		}
+	}
+
+	if (!found || first_row > target_line * n_columns)
+		return FALSE;
+
+	if (target_line <= start_line)
+		*distance = MIN (top - before, 0);
+	else if (target_line >= end_line)
+		*distance = MAX (bottom + after - gtk_widget_get_height (grid_view), 0);
+	else
+		*distance = 0;
+
+	return TRUE;
+}
+
+static void
+scroll_to_row (EvSidebarThumbnails *sidebar_thumbnails,
+	       gint                 row)
+{
+	gtk_grid_view_scroll_to (GTK_GRID_VIEW (sidebar_thumbnails->priv->grid_view), row,
+				 GTK_LIST_SCROLL_NONE, NULL);
+}
+
+/* It moves by steps, as GtkGridView might change the value of the adjustment
+ * when it learns the height of more lines */
+static void
+scroll_animation_value_cb (gdouble              offset,
+			   EvSidebarThumbnails *sidebar_thumbnails)
+{
+	EvSidebarThumbnailsPrivate *priv = sidebar_thumbnails->priv;
+	GtkAdjustment *vadjustment = gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (priv->grid_view));
+
+	gtk_adjustment_set_value (vadjustment, gtk_adjustment_get_value (vadjustment) +
+				  offset - priv->scroll_offset);
+	priv->scroll_offset = offset;
+}
+
+static void
+scroll_animation_done_cb (EvSidebarThumbnails *sidebar_thumbnails)
+{
+	scroll_to_row (sidebar_thumbnails, sidebar_thumbnails->priv->scroll_row);
+}
+
+/* GtkGridView does not animate the scroll, as GtkIconView did */
+static void
+animate_to_row (EvSidebarThumbnails *sidebar_thumbnails,
+		gint                 row,
+		gdouble              distance)
+{
+	EvSidebarThumbnailsPrivate *priv = sidebar_thumbnails->priv;
+
+	if (priv->scroll_animation == NULL) {
+		AdwAnimationTarget *target;
+
+		target = adw_callback_animation_target_new ((AdwAnimationTargetFunc) scroll_animation_value_cb,
+							    sidebar_thumbnails, NULL);
+		priv->scroll_animation = adw_timed_animation_new (priv->grid_view, 0, 0,
+								  SCROLL_DURATION, target);
+		g_signal_connect_swapped (priv->scroll_animation, "done",
+					  G_CALLBACK (scroll_animation_done_cb),
+					  sidebar_thumbnails);
+	}
+
+	priv->scroll_row = row;
+	priv->scroll_offset = 0;
+	adw_timed_animation_set_value_to (ADW_TIMED_ANIMATION (priv->scroll_animation), distance);
+	adw_animation_play (priv->scroll_animation);
+}
+
 static void
 ev_sidebar_thumbnails_set_current_page (EvSidebarThumbnails *sidebar,
-					gint                 page)
+					gint                 page,
+					gboolean             animate)
 {
 	EvSidebarThumbnailsPrivate *priv = sidebar->priv;
 	gint                        row = priv->blank_first_dual_mode ? page + 1 : page;
+	gdouble                     distance;
 
 	if (row < 0 || row >= get_n_rows (sidebar))
 		return;
 
+	if (priv->scroll_animation != NULL)
+		adw_animation_pause (priv->scroll_animation);
+
 	gtk_single_selection_set_selected (priv->selection, row);
-	gtk_grid_view_scroll_to (GTK_GRID_VIEW (priv->grid_view), row,
-				 GTK_LIST_SCROLL_NONE, NULL);
+	if (animate && gtk_widget_get_mapped (priv->grid_view) &&
+	    get_distance_to_row (sidebar, row, &distance) && distance != 0)
+		animate_to_row (sidebar, row, distance);
+	else
+		scroll_to_row (sidebar, row);
 }
 
 static void
@@ -429,7 +609,7 @@ ev_sidebar_check_reset_current_page (EvSidebarThumbnails *sidebar)
 	row = sidebar->priv->blank_first_dual_mode ? page + 1 : page;
 	if (!get_visible_range (sidebar, &start_row, &end_row) ||
 	    row < start_row || row > end_row)
-		ev_sidebar_thumbnails_set_current_page (sidebar, page);
+		ev_sidebar_thumbnails_set_current_page (sidebar, page, FALSE);
 }
 
 GtkWidget *
@@ -710,7 +890,8 @@ ev_sidebar_thumbnails_reload (EvSidebarThumbnails *sidebar_thumbnails)
 	g_ptr_array_unref (thumbnails);
 
 	ev_sidebar_thumbnails_set_current_page (sidebar_thumbnails,
-						ev_document_model_get_page (priv->model));
+						ev_document_model_get_page (priv->model),
+						FALSE);
 }
 
 static void
@@ -890,7 +1071,7 @@ page_changed_cb (EvSidebarThumbnails *sidebar,
 		 gint                 old_page,
 		 gint                 new_page)
 {
-	ev_sidebar_thumbnails_set_current_page (sidebar, new_page);
+	ev_sidebar_thumbnails_set_current_page (sidebar, new_page, TRUE);
 }
 
 static void

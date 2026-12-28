@@ -417,6 +417,17 @@ count_page_changed_cb (EvDocumentModel *model,
 	(*count)++;
 }
 
+static gboolean
+row_is_visible (gpointer data)
+{
+	gpointer *args = data;
+	gint      row = GPOINTER_TO_INT (args[1]);
+	gint      first, last;
+
+	return get_visible_rows (args[0], &first, &last) &&
+	       first <= row && row <= last;
+}
+
 /* 1. The selection follows the current page, and the page follows the
  * selection */
 static void
@@ -424,7 +435,6 @@ test_selection_follows_page (void)
 {
 	Fixture  f;
 	gint     changes = 0;
-	gint     first, last;
 	gpointer args[2];
 
 	if (!ev_test_init_gtk ()) {
@@ -448,11 +458,8 @@ test_selection_follows_page (void)
 	/* The selected thumbnail is scrolled into view */
 	args[0] = &f;
 	args[1] = GINT_TO_POINTER (30);
-	settle ();
 	g_assert_true (wait_for (row_is_selected, args));
-	g_assert_true (get_visible_rows (&f, &first, &last));
-	g_assert_cmpint (first, <=, 30);
-	g_assert_cmpint (last, >=, 30);
+	g_assert_true (wait_for (row_is_visible, args));
 	g_assert_cmpint (changes, ==, 2);
 
 	/* Selecting a thumbnail changes the page, once */
@@ -466,6 +473,94 @@ test_selection_follows_page (void)
 	g_assert_true (wait_for (page_is, args));
 
 	fixture_tear_down (&f);
+}
+
+static void
+record_value_cb (GtkAdjustment *adjustment,
+		 GArray        *values)
+{
+	gdouble value = gtk_adjustment_get_value (adjustment);
+
+	g_array_append_val (values, value);
+}
+
+static gboolean
+is_still (gpointer data)
+{
+	GArray *values = data;
+	guint   len = values->len;
+
+	for (guint i = 0; i < 4; i++)
+		settle ();
+
+	return len > 0 && values->len == len;
+}
+
+static void
+check_animated_scroll (Fixture *f,
+		       gint     row)
+{
+	g_autoptr (GArray) values = g_array_new (FALSE, FALSE, sizeof (gdouble));
+	gulong   id;
+	gint     first, last;
+	gdouble  start = gtk_adjustment_get_value (f->vadjustment);
+	gdouble  end, step;
+	guint    n_between = 0;
+
+	id = g_signal_connect (f->vadjustment, "value-changed",
+			       G_CALLBACK (record_value_cb), values);
+	ev_document_model_set_page (f->model, row);
+	g_assert_true (wait_for (is_still, values));
+	g_signal_handler_disconnect (f->vadjustment, id);
+
+	end = gtk_adjustment_get_value (f->vadjustment);
+	for (guint i = 0; i < values->len; i++) {
+		gdouble value = g_array_index (values, gdouble, i);
+
+		if (value > MIN (start, end) + 1 && value < MAX (start, end) - 1)
+			n_between++;
+	}
+	g_assert_cmpuint (n_between, >=, 2);
+
+	/* It does not jump at the end */
+	step = values->len < 2 ? 0 :
+		end - g_array_index (values, gdouble, values->len - 2);
+	g_assert_cmpfloat (ABS (step), <, ABS (end - start) / 4);
+
+	g_assert_true (get_visible_rows (f, &first, &last));
+	g_assert_cmpint (first, <=, row);
+	g_assert_cmpint (last, >=, row);
+}
+
+/* The sidebar moves smoothly to a page that is near, and jumps to the ones
+ * that are far */
+static void
+test_scroll_animated (void)
+{
+	Fixture  f;
+	gint     first, last;
+	gboolean animations;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	g_object_get (gtk_settings_get_default (), "gtk-enable-animations", &animations, NULL);
+	g_object_set (gtk_settings_get_default (), "gtk-enable-animations", TRUE, NULL);
+
+	for (gint width = 300; width <= 500; width += 200) {
+		fixture_set_up (&f, "test-many-pages.pdf", EV_PAGE_LAYOUT_SINGLE, TRUE, width);
+
+		/* Out of sight, down and up */
+		g_assert_true (get_visible_rows (&f, &first, &last));
+		check_animated_scroll (&f, last + 1);
+		check_animated_scroll (&f, 0);
+
+		fixture_tear_down (&f);
+	}
+
+	g_object_set (gtk_settings_get_default (), "gtk-enable-animations", animations, NULL);
 }
 
 /* 2. In dual mode with the odd pages on the right, a blank cell before
@@ -1018,6 +1113,8 @@ main (int argc, char *argv[])
 
 	g_test_add_func ("/shell/sidebar-thumbnails/selection-follows-page",
 			 test_selection_follows_page);
+	g_test_add_func ("/shell/sidebar-thumbnails/scroll-animated",
+			 test_scroll_animated);
 	g_test_add_func ("/shell/sidebar-thumbnails/blank-first-page/dual",
 			 test_blank_first_page_dual);
 	g_test_add_func ("/shell/sidebar-thumbnails/blank-first-page/single-layout",
