@@ -579,17 +579,93 @@ test_recent_view_scale (void)
 	run_main_loop (200);
 }
 
-/* A thumbnail in the cache that is smaller than needed, saved at a lower
- * scale, is not scaled up */
+#ifdef HAVE_LIBGNOME_DESKTOP
+/* The cache that the recent view uses at a scale, and the size of its
+ * thumbnails */
+static GnomeDesktopThumbnailFactory *
+get_thumbnail_factory (gdouble  scale,
+		       gint    *size)
+{
+	*size = scale > 2 ? 512 : 256;
+
+	return gnome_desktop_thumbnail_factory_new (scale > 2 ?
+						    GNOME_DESKTOP_THUMBNAIL_SIZE_XLARGE :
+						    GNOME_DESKTOP_THUMBNAIL_SIZE_LARGE);
+}
+
+static time_t
+get_mtime (const gchar *uri)
+{
+	g_autoptr (GFile)     file = g_file_new_for_uri (uri);
+	g_autoptr (GFileInfo) info = g_file_query_info (file, G_FILE_ATTRIBUTE_TIME_MODIFIED,
+							G_FILE_QUERY_INFO_NONE, NULL, NULL);
+
+	return g_file_info_get_attribute_uint64 (info, G_FILE_ATTRIBUTE_TIME_MODIFIED);
+}
+
+/* Saves a red square, unlike the pages */
+static void
+save_red_thumbnail (GnomeDesktopThumbnailFactory *factory,
+		    const gchar                  *uri,
+		    gint                          size)
+{
+	g_autoptr (GdkPixbuf) pixbuf = gdk_pixbuf_new (GDK_COLORSPACE_RGB, FALSE, 8, size, size);
+
+	gdk_pixbuf_fill (pixbuf, 0xff0000ff);
+#if defined(GNOME_DESKTOP_PLATFORM_VERSION) && GNOME_DESKTOP_PLATFORM_VERSION >= 43
+	gnome_desktop_thumbnail_factory_save_thumbnail (factory, pixbuf, uri, get_mtime (uri), NULL, NULL);
+#else
+	gnome_desktop_thumbnail_factory_save_thumbnail (factory, pixbuf, uri, get_mtime (uri));
+#endif
+}
+
+/* The longest side of the thumbnail of a file in the cache, or 0 */
+static gint
+get_cached_size (GnomeDesktopThumbnailFactory *factory,
+		 const gchar                  *uri)
+{
+	g_autofree gchar *path = gnome_desktop_thumbnail_factory_lookup (factory, uri, get_mtime (uri));
+	gint              width = 0, height = 0;
+
+	if (path != NULL)
+		gdk_pixbuf_get_file_info (path, &width, &height);
+
+	return MAX (width, height);
+}
+
+/* Whether the item of a file shows a square, i.e. the red thumbnail */
+static gboolean
+shows_square (ScaleFixture *f,
+	      const gchar  *uri)
+{
+	for (guint i = 0; i < g_list_model_get_n_items (f->items); i++) {
+		g_autoptr (EvThumbnailItem) item = g_list_model_get_item (f->items, i);
+		g_autoptr (GdkPaintable)    paintable = NULL;
+		g_autofree gchar           *item_uri = NULL;
+
+		g_object_get (item, "uri", &item_uri, "paintable", &paintable, NULL);
+		if (g_str_equal (item_uri, uri))
+			return GDK_IS_TEXTURE (paintable) &&
+				gdk_texture_get_width (GDK_TEXTURE (paintable)) ==
+				gdk_texture_get_height (GDK_TEXTURE (paintable));
+	}
+
+	g_assert_not_reached ();
+}
+#endif /* HAVE_LIBGNOME_DESKTOP */
+
+/* A thumbnail in the cache that is smaller than needed is shown only until
+ * the page is rendered, and replaced in the cache */
 static void
 test_recent_view_small_cached_thumbnail (void)
 {
 #ifdef HAVE_LIBGNOME_DESKTOP
-	ScaleFixture                  f;
-	GnomeDesktopThumbnailFactory *factory;
-	GdkPixbuf                    *small;
-	g_autofree gchar             *small_uri = ev_test_get_uri (recent_files[0]);
-	gboolean                      found = FALSE;
+	ScaleFixture                             f;
+	g_autoptr (GnomeDesktopThumbnailFactory) factory = NULL;
+	g_autofree gchar                        *uri = ev_test_get_uri (recent_files[0]);
+	gdouble                                  scale;
+	gint                                     cache_size;
+	gint64                                   end;
 
 	if (!ev_test_init_gtk ()) {
 		g_test_skip ("No display available");
@@ -601,43 +677,83 @@ test_recent_view_small_cached_thumbnail (void)
 		return;
 	}
 
-	factory = gnome_desktop_thumbnail_factory_new (GNOME_DESKTOP_THUMBNAIL_SIZE_LARGE);
-	small = gdk_pixbuf_new (GDK_COLORSPACE_RGB, FALSE, 8, THUMBNAIL_SIZE / 2, THUMBNAIL_SIZE / 2);
-	gdk_pixbuf_fill (small, 0xff0000ff);
+	scale_fixture_init (&f);
+	scale = get_surface_scale (&f);
+	assert_thumbnails_size (&f, round (THUMBNAIL_SIZE * scale));
+	gtk_window_destroy (GTK_WINDOW (f.window));
+	run_main_loop (200);
 
-	{
-		g_autoptr (GFile)     file = g_file_new_for_uri (small_uri);
-		g_autoptr (GFileInfo) info = g_file_query_info (file, G_FILE_ATTRIBUTE_TIME_MODIFIED,
-								G_FILE_QUERY_INFO_NONE, NULL, NULL);
-		time_t mtime = g_file_info_get_attribute_uint64 (info, G_FILE_ATTRIBUTE_TIME_MODIFIED);
+	factory = get_thumbnail_factory (scale, &cache_size);
+	save_red_thumbnail (factory, uri, THUMBNAIL_SIZE / 2);
 
-#if defined(GNOME_DESKTOP_PLATFORM_VERSION) && GNOME_DESKTOP_PLATFORM_VERSION >= 43
-		gnome_desktop_thumbnail_factory_save_thumbnail (factory, small, small_uri, mtime, NULL, NULL);
+	reset_counters ();
+	block_scheduler ();
+	scale_fixture_init (&f);
+	end = g_get_monotonic_time () + WAIT_USEC;
+	while (!shows_square (&f, uri) && g_get_monotonic_time () < end)
+		run_main_loop (20);
+	g_assert_true (shows_square (&f, uri));
+
+	release_scheduler ();
+	end = g_get_monotonic_time () + WAIT_USEC;
+	while ((shows_square (&f, uri) || get_cached_size (factory, uri) != cache_size) &&
+	       g_get_monotonic_time () < end)
+		run_main_loop (20);
+	g_assert_false (shows_square (&f, uri));
+	g_assert_cmpint (get_cached_size (factory, uri), ==, cache_size);
+	assert_thumbnails_size (&f, round (THUMBNAIL_SIZE * scale));
+
+	gtk_window_destroy (GTK_WINDOW (f.window));
+	run_main_loop (200);
 #else
-		gnome_desktop_thumbnail_factory_save_thumbnail (factory, small, small_uri, mtime);
+	g_test_skip ("Built without libgnome-desktop");
 #endif
+}
+
+/* The thumbnails are saved with the size of the cache, not of the view, and
+ * the ones that are large enough are not rendered again */
+static void
+test_recent_view_cached_thumbnail (void)
+{
+#ifdef HAVE_LIBGNOME_DESKTOP
+	ScaleFixture                             f;
+	g_autoptr (GnomeDesktopThumbnailFactory) factory = NULL;
+	g_autofree gchar                        *red_uri = ev_test_get_uri (recent_files[0]);
+	gint                                     cache_size;
+	gdouble                                  scale;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
 	}
-	g_object_unref (small);
-	g_object_unref (factory);
+
+	if (!can_save_thumbnails ()) {
+		g_test_skip ("The thumbnails cannot be saved");
+		return;
+	}
 
 	scale_fixture_init (&f);
-	run_main_loop (500);
-	assert_thumbnails_size (&f, round (THUMBNAIL_SIZE * get_surface_scale (&f)));
+	scale = get_surface_scale (&f);
+	assert_thumbnails_size (&f, round (THUMBNAIL_SIZE * scale));
+	factory = get_thumbnail_factory (scale, &cache_size);
 
-	/* The page is not square, as the small thumbnail is */
-	for (guint i = 0; i < g_list_model_get_n_items (f.items); i++) {
-		g_autoptr (EvThumbnailItem) item = g_list_model_get_item (f.items, i);
-		g_autoptr (GdkTexture)      texture = NULL;
-		g_autofree gchar           *uri = NULL;
+	for (guint i = 0; i < G_N_ELEMENTS (recent_files); i++) {
+		g_autofree gchar *uri = ev_test_get_uri (recent_files[i]);
+		gint64            end = g_get_monotonic_time () + WAIT_USEC;
 
-		g_object_get (item, "uri", &uri, "paintable", &texture, NULL);
-		if (!g_str_equal (uri, small_uri))
-			continue;
-		found = TRUE;
-		g_assert_cmpint (gdk_texture_get_width (texture), !=,
-				 gdk_texture_get_height (texture));
+		while (get_cached_size (factory, uri) != cache_size &&
+		       g_get_monotonic_time () < end)
+			run_main_loop (20);
+		g_assert_cmpint (get_cached_size (factory, uri), ==, cache_size);
 	}
-	g_assert_true (found);
+	gtk_window_destroy (GTK_WINDOW (f.window));
+	run_main_loop (200);
+
+	save_red_thumbnail (factory, red_uri, cache_size);
+	scale_fixture_init (&f);
+	assert_thumbnails_size (&f, round (THUMBNAIL_SIZE * scale));
+	run_main_loop (500);
+	g_assert_true (shows_square (&f, red_uri));
 
 	gtk_window_destroy (GTK_WINDOW (f.window));
 	run_main_loop (200);
@@ -768,6 +884,8 @@ main (int argc, char *argv[])
 			 test_recent_view_scale);
 	g_test_add_func ("/shell/recent-view/small-cached-thumbnail",
 			 test_recent_view_small_cached_thumbnail);
+	g_test_add_func ("/shell/recent-view/cached-thumbnail",
+			 test_recent_view_cached_thumbnail);
 
 	result = g_test_run ();
 
