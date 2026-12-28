@@ -508,7 +508,7 @@ DviFontRef *font_find_mapped(DviContext *dvi, Int32 id)
 		if(sign == 0)
 			break;
 		else if(sign < 0)
-			lo = n;
+			lo = n + 1;
 		else
 			hi = n;
 	}
