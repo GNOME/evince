@@ -6140,9 +6140,6 @@ drag_prepare_cb (GtkDragSource	*self,
 		 EvView		*view)
 {
 	EvImage *image;
-	GdkPixbuf *pixbuf;
-	const char *tmp_uri;
-	GFile *file;
 	EvViewPrivate *priv = GET_PRIVATE (view);
 
 	/* The drag is for the annotation, which needs the button release */
@@ -6154,19 +6151,27 @@ drag_prepare_cb (GtkDragSource	*self,
 
 	if (EV_IS_SELECTION (priv->document) && priv->selection_info.in_drag &&
 	    location_in_selected_text (view, x + priv->scroll_x, y + priv->scroll_y)) {
-		gchar *text = get_selected_text (view);
+		g_autofree gchar *text = get_selected_text (view);
 
-		return gdk_content_provider_new_for_bytes ("text/plain",
-				g_bytes_new_take (text, strlen (text)));
+		return gdk_content_provider_new_typed (G_TYPE_STRING, text);
 	}
 
 	if (!location_in_text (view, x + priv->scroll_x, y + priv->scroll_y) &&
 				   (image = ev_view_get_image_at_location (view, x, y))) {
+		g_autoptr(GdkPixbuf) pixbuf = NULL;
+		g_autoptr(GFile) file = NULL;
+		const char *tmp_uri;
+
 		ev_document_doc_mutex_lock ();
 		pixbuf = ev_document_images_get_image (EV_DOCUMENT_IMAGES (priv->document), image);
 		ev_document_doc_mutex_unlock ();
+		if (pixbuf == NULL)
+			return NULL;
 
 		tmp_uri = ev_image_save_tmp (image, pixbuf);
+		if (tmp_uri == NULL)
+			return gdk_content_provider_new_typed (GDK_TYPE_PIXBUF, pixbuf);
+
 		file = g_file_new_for_uri (tmp_uri);
 
 		return gdk_content_provider_new_union ((GdkContentProvider *[2]) {

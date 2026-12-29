@@ -4088,13 +4088,12 @@ test_view_link_preview_remove_all (gconstpointer data)
 	g_object_unref (document);
 }
 
-#ifdef EV_TEST_HAVE_XTEST
-/* Moves the pointer to a point of page 1 of test-more.pdf, in points from
- * the bottom left corner */
+/* Converts a point of page 1 of a document whose first page has 200x300
+ * points, from the bottom left corner, to coordinates of the view */
 static void
-xtest_warp_to_page_point (GtkWidget *view,
-			  gdouble    x,
-			  gdouble    y)
+page_point_to_view (GtkWidget *view,
+		    gdouble   *x,
+		    gdouble   *y)
 {
 	GtkAdjustment *hadjustment = gtk_scrollable_get_hadjustment (GTK_SCROLLABLE (view));
 	GtkAdjustment *vadjustment = gtk_scrollable_get_vadjustment (GTK_SCROLLABLE (view));
@@ -4104,9 +4103,18 @@ xtest_warp_to_page_point (GtkWidget *view,
 
 	g_assert_true (ev_view_get_page_extents (EV_VIEW (view), 0, &page_area, &border));
 	scale = (gdouble) (page_area.width - border.left - border.right) / 200;
-	xtest_warp (view,
-		    page_area.x + border.left + x * scale - gtk_adjustment_get_value (hadjustment),
-		    page_area.y + border.top + (300 - y) * scale - gtk_adjustment_get_value (vadjustment));
+	*x = page_area.x + border.left + *x * scale - gtk_adjustment_get_value (hadjustment);
+	*y = page_area.y + border.top + (300 - *y) * scale - gtk_adjustment_get_value (vadjustment);
+}
+
+#ifdef EV_TEST_HAVE_XTEST
+static void
+xtest_warp_to_page_point (GtkWidget *view,
+			  gdouble    x,
+			  gdouble    y)
+{
+	page_point_to_view (view, &x, &y);
+	xtest_warp (view, x, y);
 	run_main_loop_for (100);
 }
 #endif
@@ -5557,6 +5565,156 @@ test_view_primary_selection (void)
 	view_fixture_clear (&f);
 }
 
+/* What the view offers when a drag starts at a point of the view */
+static GdkContentProvider *
+prepare_drag (GtkWidget *view,
+	      gdouble    x,
+	      gdouble    y)
+{
+	g_autoptr(GListModel) controllers = gtk_widget_observe_controllers (view);
+	GdkContentProvider *content = NULL;
+	guint i;
+
+	for (i = 0; i < g_list_model_get_n_items (controllers); i++) {
+		g_autoptr(GObject) controller = g_list_model_get_item (controllers, i);
+
+		if (GTK_IS_DRAG_SOURCE (controller))
+			g_signal_emit_by_name (controller, "prepare", x, y, &content);
+	}
+
+	return content;
+}
+
+static gboolean
+content_has_type (GdkContentProvider *content,
+		  GType               type)
+{
+	g_autoptr(GdkContentFormats) formats = gdk_content_provider_ref_formats (content);
+
+	return gdk_content_formats_contain_gtype (formats, type);
+}
+
+/* Every drag of an image leaked it, and its file */
+static void
+test_view_drag_image (void)
+{
+	ViewFixture f;
+	GdkContentProvider *content;
+	GValue value = G_VALUE_INIT;
+	GError *error = NULL;
+	GObject *pixbuf, *file;
+	gdouble x = 155, y = 225;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *dir = NULL;
+
+	if (!view_fixture_init (&f, "test-more.pdf"))
+		return;
+
+	/* The middle of the image */
+	page_point_to_view (f.view, &x, &y);
+
+	/* Without the folder for the file, only the image is offered */
+	close (ev_mkstemp ("XXXXXX", &path, &error));
+	g_assert_no_error (error);
+	dir = g_path_get_dirname (path);
+	g_unlink (path);
+	g_assert_cmpint (g_rmdir (dir), ==, 0);
+	g_file_set_contents (dir, "", 0, &error);
+	g_assert_no_error (error);
+	g_test_expect_message ("EvinceDocument", G_LOG_LEVEL_WARNING, "Error saving image: *");
+	content = prepare_drag (f.view, x, y);
+	g_test_assert_expected_messages ();
+	g_unlink (dir);
+	g_assert_nonnull (content);
+	g_assert_true (content_has_type (content, GDK_TYPE_PIXBUF));
+	g_assert_false (content_has_type (content, G_TYPE_FILE));
+	g_object_unref (content);
+
+	/* The same loaders save the images */
+	if (!ev_test_can_decode_images ()) {
+		g_test_skip ("Images cannot be saved");
+		view_fixture_clear (&f);
+		return;
+	}
+
+	content = prepare_drag (f.view, x, y);
+	g_assert_nonnull (content);
+
+	g_value_init (&value, GDK_TYPE_PIXBUF);
+	gdk_content_provider_get_value (content, &value, &error);
+	g_assert_no_error (error);
+	pixbuf = g_value_get_object (&value);
+	g_assert_nonnull (pixbuf);
+	g_object_add_weak_pointer (pixbuf, (gpointer *) &pixbuf);
+	g_value_unset (&value);
+
+	g_value_init (&value, G_TYPE_FILE);
+	gdk_content_provider_get_value (content, &value, &error);
+	g_assert_no_error (error);
+	file = g_value_get_object (&value);
+	g_assert_true (g_file_query_exists (G_FILE (file), NULL));
+	g_object_add_weak_pointer (file, (gpointer *) &file);
+	g_value_unset (&value);
+
+	g_object_unref (content);
+	g_assert_null (pixbuf);
+	g_assert_null (file);
+
+	view_fixture_clear (&f);
+}
+
+/* The text was offered as bytes in "text/plain", which GTK reads as ASCII */
+static void
+test_view_drag_text (void)
+{
+#ifdef EV_TEST_HAVE_XTEST
+	ViewFixture f;
+	Display *xdisplay;
+	GdkContentProvider *content = NULL;
+	GValue value = G_VALUE_INIT;
+	GError *error = NULL;
+	g_autofree gchar *text = NULL;
+	gdouble x = 30, y = 154;
+
+	if (!view_fixture_init (&f, "shapes.pdf"))
+		return;
+
+	if (!xtest_available (f.view)) {
+		g_test_skip ("Synthesizing input needs X11 with XTEST");
+		view_fixture_clear (&f);
+		return;
+	}
+
+	ev_view_select_all (EV_VIEW (f.view));
+	text = ev_view_get_selected_text (EV_VIEW (f.view));
+
+	/* On the text of the first page, which starts at (20, 150) */
+	page_point_to_view (f.view, &x, &y);
+
+	xdisplay = gdk_x11_display_get_xdisplay (gtk_widget_get_display (f.view));
+	xtest_warp (f.view, x, y);
+	XTestFakeButtonEvent (xdisplay, 1, True, CurrentTime);
+	XSync (xdisplay, False);
+	ev_test_wait_until ((content = prepare_drag (f.view, x, y)) != NULL);
+	XTestFakeButtonEvent (xdisplay, 1, False, CurrentTime);
+	XSync (xdisplay, False);
+	run_main_loop_for (100);
+
+	g_assert_nonnull (content);
+	g_assert_true (content_has_type (content, G_TYPE_STRING));
+	g_value_init (&value, G_TYPE_STRING);
+	gdk_content_provider_get_value (content, &value, &error);
+	g_assert_no_error (error);
+	g_assert_cmpstr (g_value_get_string (&value), ==, text);
+	g_value_unset (&value);
+	g_object_unref (content);
+
+	view_fixture_clear (&f);
+#else
+	g_test_skip ("Built without XTEST");
+#endif
+}
+
 typedef struct {
 	gint    count;
 	gdouble x;
@@ -5860,6 +6018,8 @@ main (int argc, char *argv[])
 			      GINT_TO_POINTER (TRUE),
 			      test_view_link_preview_remove_all);
 	g_test_add_func ("/libview/view/primary-selection", test_view_primary_selection);
+	g_test_add_func ("/libview/view/drag-image", test_view_drag_image);
+	g_test_add_func ("/libview/view/drag-text", test_view_drag_text);
 	g_test_add_func ("/libview/view/context-menu-key", test_view_context_menu_key);
 	g_test_add_func ("/libview/view/link-preview-hover",
 			 test_view_link_preview_hover);
