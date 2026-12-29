@@ -513,6 +513,48 @@ test_djvu_render_releases_page (void)
 #endif
 }
 
+/* The size of the second page is unknown: loading never ended */
+static void
+test_djvu_no_page_info (void)
+{
+	EvDocument *document;
+	cairo_surface_t *surface;
+	gdouble width, height;
+
+	if (!EV_TEST_HAVE_DJVU) {
+		g_test_skip ("Backend not built");
+		return;
+	}
+
+	if (!g_test_subprocess ()) {
+		g_test_trap_subprocess (NULL, 20 * G_USEC_PER_SEC, G_TEST_SUBPROCESS_DEFAULT);
+		g_assert_false (g_test_trap_reached_timeout ());
+		g_test_trap_assert_passed ();
+		return;
+	}
+
+	/* DjVuLibre reports the missing chunk when it decodes the page */
+	g_log_set_always_fatal (G_LOG_FATAL_MASK | G_LOG_LEVEL_CRITICAL);
+
+	document = ev_test_load_document_or_fail ("test-no-page-info.djvu");
+	g_assert_cmpint (ev_document_get_n_pages (document), ==, 2);
+
+	ev_document_get_page_size (document, 0, &width, &height);
+	g_assert_cmpfloat (width, ==, 200);
+	g_assert_cmpfloat (height, ==, 300);
+
+	ev_document_get_page_size (document, 1, &width, &height);
+	g_assert_cmpfloat (width, ==, 612);
+	g_assert_cmpfloat (height, ==, 792);
+
+	surface = ev_test_render_page (document, 1, 0, 1.0);
+	g_assert_cmpint (cairo_image_surface_get_width (surface), ==, 612);
+	g_assert_cmpint (cairo_image_surface_get_height (surface), ==, 792);
+	cairo_surface_destroy (surface);
+
+	g_object_unref (document);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -544,6 +586,7 @@ main (int argc, char *argv[])
 			 test_dvi_without_evince_in_path);
 	g_test_add_func ("/libdocument/djvu/render-releases-page",
 			 test_djvu_render_releases_page);
+	g_test_add_func ("/libdocument/djvu/no-page-info", test_djvu_no_page_info);
 	g_test_add_func ("/libdocument/comics/not-an-archive", test_comics_not_an_archive);
 	g_test_add_func ("/libdocument/ps/descend-no-pages", test_ps_descend_no_pages);
 
