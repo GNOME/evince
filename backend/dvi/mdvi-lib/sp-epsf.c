@@ -108,7 +108,7 @@ static char *parse_epsf_special(EpsfBox *box, char **ret,
 		for(name = ptr; *ptr && *ptr != ' ' && *ptr != '\t'; ptr++);
 	if(ptr == name)
 		return NULL;
-	*ptr++ = 0;
+	if(*ptr) *ptr++ = 0;
 	filename = name;
 
 	/* reset values to defaults */
