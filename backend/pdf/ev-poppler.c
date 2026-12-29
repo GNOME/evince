@@ -3243,6 +3243,9 @@ pdf_document_annotations_add_annotation (EvDocumentAnnotations *document_annotat
 		label = ev_annotation_markup_get_label (markup);
 		if (label)
 			poppler_annot_markup_set_label (POPPLER_ANNOT_MARKUP (poppler_annot), label);
+
+		poppler_annot_markup_set_opacity (POPPLER_ANNOT_MARKUP (poppler_annot),
+						  ev_annotation_markup_get_opacity (markup));
 	}
 
 	poppler_page_add_annot (poppler_page, poppler_annot);
