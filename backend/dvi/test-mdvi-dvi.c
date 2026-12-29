@@ -27,6 +27,7 @@
 #include <glib/gstdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/mman.h>
 #include <sys/resource.h>
 
 #include "mdvi.h"
@@ -100,12 +101,10 @@ write_dvi (guint32      length,
 	return path;
 }
 
-static int
-run_page (const gchar *path)
+static DviContext *
+open_dvi (const gchar *path)
 {
 	DviParams params;
-	DviContext *dvi;
-	int status;
 
 	memset (&params, 0, sizeof (params));
 	params.mag = 1.0;
@@ -115,7 +114,15 @@ run_page (const gchar *path)
 	params.gamma = 1.0;
 	params.hdrift = params.vdrift = -1;
 
-	dvi = mdvi_init_context (&params, NULL, path);
+	return mdvi_init_context (&params, NULL, path);
+}
+
+static int
+run_page (const gchar *path)
+{
+	DviContext *dvi = open_dvi (path);
+	int status;
+
 	g_assert_nonnull (dvi);
 	g_assert_cmpint (dvi->npages, ==, 1);
 
@@ -177,6 +184,55 @@ test_special_huge (void)
 }
 
 static void
+ignore_special (DviContext *dvi,
+		const char *prefix,
+		const char *arg)
+{
+}
+
+/* A psfile special with nothing after the file name ends where its
+ * memory ends: the page after it cannot be read */
+static void
+test_psfile (void)
+{
+	static const gchar * const specials[] = {
+		"psfile=x",
+		"psfile=\"x",
+		"psfile=\"x\"",
+		"psfile=x ",
+		"psfile=x llx=0",
+	};
+	gchar *path = write_dvi (5, "hello");
+	DviContext *dvi = open_dvi (path);
+	gsize page_size = sysconf (_SC_PAGESIZE);
+	gchar *map;
+	guint i;
+
+	g_assert_nonnull (dvi);
+	g_assert_cmpint (mdvi_dopage (dvi, 0), ==, 0);
+
+	/* the first one registers those of mdvi too */
+	mdvi_register_special ("Test", "test", NULL, ignore_special, 1);
+
+	map = mmap (NULL, 2 * page_size, PROT_READ | PROT_WRITE,
+		    MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	g_assert_true (map != MAP_FAILED);
+	g_assert_cmpint (mprotect (map + page_size, page_size, PROT_NONE), ==, 0);
+
+	for (i = 0; i < G_N_ELEMENTS (specials); i++) {
+		gsize size = strlen (specials[i]) + 1;
+		gchar *special = map + page_size - size;
+
+		memcpy (special, specials[i], size);
+		g_assert_cmpint (mdvi_do_special (dvi, special), ==, 0);
+	}
+
+	munmap (map, 2 * page_size);
+	mdvi_destroy_context (dvi);
+	g_free (path);
+}
+
+static void
 run_in_subprocess (gconstpointer data)
 {
 	const GTestFunc *func = data;
@@ -200,6 +256,7 @@ main (int argc, char **argv)
 		{ "/mdvi/dvi/special", test_special },
 		{ "/mdvi/dvi/special-truncated", test_special_truncated },
 		{ "/mdvi/dvi/special-huge", test_special_huge },
+		{ "/mdvi/dvi/psfile", test_psfile },
 	};
 	guint i;
 	int result;
