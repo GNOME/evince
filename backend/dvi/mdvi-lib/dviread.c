@@ -995,7 +995,7 @@ static int	mdvi_run_macro(DviContext *dvi, Uchar *macro, size_t len)
 
 	/* execute commands */
 	while((opcode = duget1(dvi)) != DVI_EOP) {
-		if(dvi_commands[opcode](dvi, opcode) < 0)
+		if(opcode < 0 || dvi_commands[opcode](dvi, opcode) < 0)
 			break;
 	}
 	if(opcode != DVI_EOP)
@@ -1105,7 +1105,7 @@ again:
 
 	/* execute all the commands in the page */
 	while((op = duget1(dvi)) != DVI_EOP) {
-		if(dvi_commands[op](dvi, op) < 0)
+		if(op < 0 || dvi_commands[op](dvi, op) < 0)
 			break;
 	}
 
