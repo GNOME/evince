@@ -8,6 +8,20 @@
     <value nick="automatic" value="3"/>
   </enum>
 
+  <!-- The values of EvAnnotationTextIcon -->
+  <enum id="org.gnome.Evince.NoteIcon">
+    <value nick="note" value="0"/>
+    <value nick="comment" value="1"/>
+    <value nick="key" value="2"/>
+    <value nick="help" value="3"/>
+    <value nick="new-paragraph" value="4"/>
+    <value nick="paragraph" value="5"/>
+    <value nick="insert" value="6"/>
+    <value nick="cross" value="7"/>
+    <value nick="circle" value="8"/>
+    <value nick="unknown" value="9"/>
+  </enum>
+
   <schema id="org.gnome.Evince" path="/org/gnome/evince/" gettext-domain="evince">
     <key name="override-restrictions" type="b">
       <default>true</default>
@@ -39,6 +53,33 @@
     <key type="b" name="allow-links-change-zoom">
       <default>true</default>
       <summary>Allow links to change the zoom level.</summary>
+    </key>
+    <key name="note-color" type="s">
+      <default>'rgb(255,255,0)'</default>
+      <summary>Color of new notes</summary>
+      <description>The color last applied to a note, used for the new ones.</description>
+    </key>
+    <key name="note-opacity" type="d">
+      <range min="0." max="1."/>
+      <default>1.</default>
+      <summary>Opacity of new notes</summary>
+      <description>The opacity last applied to a note, used for the new ones.</description>
+    </key>
+    <key name="note-icon" enum="org.gnome.Evince.NoteIcon">
+      <default>'note'</default>
+      <summary>Icon of new notes</summary>
+      <description>The icon last applied to a note, used for the new ones.</description>
+    </key>
+    <key name="highlight-color" type="s">
+      <default>'rgb(255,255,0)'</default>
+      <summary>Color of new highlights</summary>
+      <description>The color last applied to a highlight, used for the new ones.</description>
+    </key>
+    <key name="highlight-opacity" type="d">
+      <range min="0." max="1."/>
+      <default>1.</default>
+      <summary>Opacity of new highlights</summary>
+      <description>The opacity last applied to a highlight, used for the new ones.</description>
     </key>
     <child name="default" schema="org.gnome.Evince.Default"/>
   </schema>

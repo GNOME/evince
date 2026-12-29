@@ -215,7 +215,7 @@ if enable_viewer and enable_pdf
 
   shell_tests = ['test-ev-window-close', 'test-ev-recent-view',
                  'test-ev-properties-fonts', 'test-ev-thumbnail-frames',
-                 'test-ev-sidebar-thumbnails']
+                 'test-ev-sidebar-thumbnails', 'test-ev-window-annotations']
   # There are no portals without gio-unix
   if gio_unix_dep.found()
     shell_tests += 'test-ev-external-links'

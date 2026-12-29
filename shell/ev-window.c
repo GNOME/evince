@@ -241,6 +241,11 @@ typedef struct {
 #define GS_LAST_DOCUMENT_DIRECTORY "document-directory"
 #define GS_LAST_PICTURES_DIRECTORY "pictures-directory"
 #define GS_ALLOW_LINKS_CHANGE_ZOOM "allow-links-change-zoom"
+#define GS_NOTE_COLOR            "note-color"
+#define GS_NOTE_OPACITY          "note-opacity"
+#define GS_NOTE_ICON             "note-icon"
+#define GS_HIGHLIGHT_COLOR       "highlight-color"
+#define GS_HIGHLIGHT_OPACITY     "highlight-opacity"
 
 #define LINKS_SIDEBAR_ID "links"
 #define THUMBNAILS_SIDEBAR_ID "thumbnails"
@@ -6178,6 +6183,76 @@ ev_window_begin_add_annot (EvWindow        *window,
 	ev_view_begin_add_annotation (EV_VIEW (priv->view), annot_type);
 }
 
+static gboolean
+annot_is_highlight (EvAnnotation *annot)
+{
+	return EV_IS_ANNOTATION_TEXT_MARKUP (annot) &&
+		ev_annotation_text_markup_get_markup_type (EV_ANNOTATION_TEXT_MARKUP (annot)) == EV_ANNOTATION_TEXT_MARKUP_HIGHLIGHT;
+}
+
+/* Use the properties in @mask for the new annotations of the same type. New
+ * text markup annotations are highlights, so the other types do not count */
+static void
+ev_window_remember_annot_properties (EvWindow             *window,
+				     EvAnnotation         *annot,
+				     EvAnnotationsSaveMask mask)
+{
+	GSettings *settings = ev_window_ensure_settings (window);
+	gboolean   is_note = EV_IS_ANNOTATION_TEXT (annot);
+
+	if (!is_note && !annot_is_highlight (annot))
+		return;
+
+	if (mask & EV_ANNOTATIONS_SAVE_COLOR) {
+		GdkRGBA           rgba;
+		g_autofree gchar *color = NULL;
+
+		ev_annotation_get_rgba (annot, &rgba);
+		color = gdk_rgba_to_string (&rgba);
+		g_settings_set_string (settings,
+				       is_note ? GS_NOTE_COLOR : GS_HIGHLIGHT_COLOR,
+				       color);
+	}
+
+	if (mask & EV_ANNOTATIONS_SAVE_OPACITY)
+		g_settings_set_double (settings,
+				       is_note ? GS_NOTE_OPACITY : GS_HIGHLIGHT_OPACITY,
+				       ev_annotation_markup_get_opacity (EV_ANNOTATION_MARKUP (annot)));
+
+	if (mask & EV_ANNOTATIONS_SAVE_TEXT_ICON)
+		g_settings_set_enum (settings, GS_NOTE_ICON,
+				     ev_annotation_text_get_icon (EV_ANNOTATION_TEXT (annot)));
+}
+
+/* Runs before the annotation is in the document, so it is never shown
+ * without these properties */
+static void
+view_annot_created (EvView       *view,
+		    EvAnnotation *annot,
+		    EvWindow     *window)
+{
+	GSettings        *settings = ev_window_ensure_settings (window);
+	gboolean          is_note = EV_IS_ANNOTATION_TEXT (annot);
+	g_autofree gchar *color = NULL;
+	GdkRGBA           rgba;
+
+	if (!is_note && !annot_is_highlight (annot))
+		return;
+
+	color = g_settings_get_string (settings,
+				       is_note ? GS_NOTE_COLOR : GS_HIGHLIGHT_COLOR);
+	if (gdk_rgba_parse (&rgba, color))
+		ev_annotation_set_rgba (annot, &rgba);
+
+	ev_annotation_markup_set_opacity (EV_ANNOTATION_MARKUP (annot),
+					  g_settings_get_double (settings,
+								 is_note ? GS_NOTE_OPACITY : GS_HIGHLIGHT_OPACITY));
+
+	if (is_note)
+		ev_annotation_text_set_icon (EV_ANNOTATION_TEXT (annot),
+					     g_settings_get_enum (settings, GS_NOTE_ICON));
+}
+
 static void
 view_annot_added (EvView       *view,
 		  EvAnnotation *annot,
@@ -6860,6 +6935,7 @@ ev_window_popup_cmd_annot_properties_response_cb (GtkDialog	*self,
 							 priv->annot,
 							 mask);
 		ev_document_doc_mutex_unlock ();
+		ev_window_remember_annot_properties (window, annot, mask);
 
 		/* FIXME: update annot region only */
 		ev_view_reload (EV_VIEW (priv->view));
@@ -7278,6 +7354,9 @@ ev_window_init (EvWindow *ev_window)
 				 ev_window, 0);
 	gtk_widget_add_controller (priv->scrolled_window, controller);
 
+	g_signal_connect_object (priv->view, "annot-created",
+				 G_CALLBACK (view_annot_created),
+				 ev_window, 0);
 	g_signal_connect_object (priv->view, "annot-added",
 				 G_CALLBACK (view_annot_added),
 				 ev_window, 0);
