@@ -35,6 +35,8 @@
 #define DVI_NUM 25400000
 #define DVI_DEN 473628672
 
+extern DviFontInfo vf_font_info;
+
 static gchar *tmp_dir;
 
 static void
@@ -47,16 +49,30 @@ put (GByteArray *a, guint32 value, int n)
 	}
 }
 
-/* A DVI file without fonts, with one page that holds a special of
- * `length' bytes, of which only `data' is in the file.
- */
 static gchar *
-write_dvi (guint32      length,
-	   const gchar *data)
+write_file (const gchar *name,
+	    GByteArray  *a)
+{
+	gchar *path = g_build_filename (tmp_dir, name, NULL);
+	GError *error = NULL;
+
+	g_file_set_contents (path, (const gchar *) a->data, a->len, &error);
+	g_assert_no_error (error);
+
+	return path;
+}
+
+/* What write_dvi_page() puts before the contents of the page */
+#define PAGE_OFFSET 60
+
+/* A DVI file with one page, and optionally a font definition in the
+ * postamble */
+static gchar *
+write_dvi_page (GByteArray *page,
+		GByteArray *font)
 {
 	GByteArray *a = g_byte_array_new ();
-	gchar *path = g_build_filename (tmp_dir, "test.dvi", NULL);
-	GError *error = NULL;
+	gchar *path;
 	guint32 bop, post;
 	int i;
 
@@ -72,9 +88,8 @@ write_dvi (guint32      length,
 	for (i = 0; i < 10; i++)
 		put (a, i == 0 ? 1 : 0, 4);
 	put (a, 0xffffffff, 4);		/* no previous page */
-	put (a, 242, 1);		/* xxx4 */
-	put (a, length, 4);
-	g_byte_array_append (a, (const guint8 *) data, strlen (data));
+	g_assert_cmpuint (a->len, ==, PAGE_OFFSET);
+	g_byte_array_append (a, page->data, page->len);
 	put (a, 140, 1);		/* eop */
 
 	post = a->len;
@@ -87,6 +102,8 @@ write_dvi (guint32      length,
 	put (a, 1000, 4);		/* width */
 	put (a, 1, 2);			/* stack depth */
 	put (a, 1, 2);			/* pages */
+	if (font != NULL)
+		g_byte_array_append (a, font->data, font->len);
 	put (a, 249, 1);		/* post_post */
 	put (a, post, 4);
 	put (a, 2, 1);
@@ -94,9 +111,27 @@ write_dvi (guint32      length,
 	while (a->len % 4 != 0)
 		put (a, 223, 1);
 
-	g_file_set_contents (path, (const gchar *) a->data, a->len, &error);
-	g_assert_no_error (error);
+	path = write_file ("test.dvi", a);
 	g_byte_array_unref (a);
+
+	return path;
+}
+
+/* A DVI file without fonts, with one page that holds a special of
+ * `length' bytes, of which only `data' is in the file.
+ */
+static gchar *
+write_dvi (guint32      length,
+	   const gchar *data)
+{
+	GByteArray *page = g_byte_array_new ();
+	gchar *path;
+
+	put (page, 242, 1);		/* xxx4 */
+	put (page, length, 4);
+	g_byte_array_append (page, (const guint8 *) data, strlen (data));
+	path = write_dvi_page (page, NULL);
+	g_byte_array_unref (page);
 
 	return path;
 }
@@ -183,6 +218,88 @@ test_special_huge (void)
 	g_free (path);
 }
 
+/* The special is the last thing in the file, without an eop: the end of
+ * the file must not be taken as a command */
+static void
+test_page_past_eof (void)
+{
+	gchar *path = write_dvi (5, "hello");
+	GStatBuf buf;
+
+	g_assert_cmpint (g_stat (path, &buf), ==, 0);
+	g_free (path);
+
+	/* xxx4 and its length take 5 bytes */
+	path = write_dvi (buf.st_size - PAGE_OFFSET - 5, "hello");
+	g_assert_cmpint (run_page (path), ==, -1);
+	g_free (path);
+}
+
+/* Finds the virtual font of the test, whatever the name */
+static char *
+lookup_test_vf (const char *name,
+		Ushort     *hdpi,
+		Ushort     *vdpi)
+{
+	gchar *path = g_build_filename (tmp_dir, "test.vf", NULL);
+	char *filename = mdvi_strdup (path);
+
+	g_free (path);
+
+	return filename;
+}
+
+/* The macro of the character ends in a command without its operand, which
+ * takes the eop that mdvi adds: the end of the macro must not be taken as
+ * a command */
+static void
+test_vf_macro_past_end (void)
+{
+	GByteArray *vf = g_byte_array_new ();
+	GByteArray *font = g_byte_array_new ();
+	GByteArray *page = g_byte_array_new ();
+	DviFontInfo info = vf_font_info;
+	gchar *vf_path, *path;
+
+	put (vf, 247, 1);		/* pre */
+	put (vf, 202, 1);		/* VF id */
+	put (vf, 0, 1);			/* no comment */
+	put (vf, 0, 4);			/* checksum */
+	put (vf, 10 << 20, 4);		/* design size */
+	put (vf, 1, 1);			/* short char, 1 byte of DVI */
+	put (vf, 65, 1);
+	put (vf, 0x100000, 3);
+	put (vf, 143, 1);		/* right1 */
+	put (vf, 248, 1);		/* post */
+	vf_path = write_file ("test.vf", vf);
+
+	info.lookup = lookup_test_vf;
+	g_assert_cmpint (mdvi_register_font_type (&info, 0), ==, 0);
+
+	put (font, 243, 1);		/* fnt_def1 */
+	put (font, 1, 1);
+	put (font, 0, 4);		/* checksum */
+	put (font, 10 << 16, 4);	/* scale */
+	put (font, 10 << 16, 4);	/* design size */
+	put (font, 0, 1);		/* no directory */
+	put (font, 1, 1);
+	put (font, 'x', 1);
+
+	put (page, 172, 1);		/* fnt_num_1 */
+	put (page, 65, 1);		/* set_char_65 */
+
+	/* mdvi warns about the macro and goes on with the page */
+	path = write_dvi_page (page, font);
+	g_assert_cmpint (run_page (path), ==, 0);
+
+	g_unlink (vf_path);
+	g_free (vf_path);
+	g_free (path);
+	g_byte_array_unref (page);
+	g_byte_array_unref (font);
+	g_byte_array_unref (vf);
+}
+
 static void
 ignore_special (DviContext *dvi,
 		const char *prefix,
@@ -256,6 +373,8 @@ main (int argc, char **argv)
 		{ "/mdvi/dvi/special", test_special },
 		{ "/mdvi/dvi/special-truncated", test_special_truncated },
 		{ "/mdvi/dvi/special-huge", test_special_huge },
+		{ "/mdvi/dvi/page-past-eof", test_page_past_eof },
+		{ "/mdvi/dvi/vf-macro-past-end", test_vf_macro_past_end },
 		{ "/mdvi/dvi/psfile", test_psfile },
 	};
 	guint i;
