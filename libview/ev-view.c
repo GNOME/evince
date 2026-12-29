@@ -6140,6 +6140,10 @@ drag_prepare_cb (GtkDragSource	*self,
 	GFile *file;
 	EvViewPrivate *priv = GET_PRIVATE (view);
 
+	/* The drag is for the annotation, which needs the button release */
+	if (priv->adding_annot_info.adding_annot)
+		return NULL;
+
 	if (priv->selection_info.in_select)
 		return NULL;
 

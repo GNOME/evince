@@ -4215,6 +4215,70 @@ test_view_add_annotation_outside_page (void)
 }
 
 #ifdef EV_TEST_HAVE_XTEST
+/* Press the button at a point of the first page, and release it at another */
+static void
+xtest_drag_in_page (GtkWidget *view,
+		    gdouble    x1,
+		    gdouble    y1,
+		    gdouble    x2,
+		    gdouble    y2)
+{
+	Display *xdisplay = gdk_x11_display_get_xdisplay (gtk_widget_get_display (view));
+	gint     i;
+
+	xtest_warp_to_page_point (view, x1, y1);
+	XTestFakeButtonEvent (xdisplay, 1, True, CurrentTime);
+	for (i = 1; i <= 4; i++)
+		xtest_warp_to_page_point (view, x1 + (x2 - x1) * i / 4, y1 + (y2 - y1) * i / 4);
+	XTestFakeButtonEvent (xdisplay, 1, False, CurrentTime);
+	XSync (xdisplay, False);
+}
+#endif
+
+/* Highlighting over an image dragged the image, and the highlight never
+ * finished: the next one did not show */
+static void
+test_view_add_annotation_on_image (void)
+{
+#ifdef EV_TEST_HAVE_XTEST
+	ViewFixture f;
+	gint        added = 0;
+	gint        cancelled = 0;
+
+	if (!view_fixture_init (&f, "test-more.pdf"))
+		return;
+
+	if (!xtest_available (f.view)) {
+		g_test_skip ("Synthesizing input needs X11 with XTEST");
+		view_fixture_clear (&f);
+		return;
+	}
+
+	g_signal_connect_swapped (f.view, "annot-added",
+				  G_CALLBACK (count_cb), &added);
+	g_signal_connect_swapped (f.view, "annot-cancel-add",
+				  G_CALLBACK (count_cb), &cancelled);
+
+	/* There is no text to highlight in the image */
+	ev_view_begin_add_annotation (EV_VIEW (f.view), EV_ANNOTATION_TYPE_TEXT_MARKUP);
+	xtest_drag_in_page (f.view, 140, 240, 170, 210);
+	ev_test_wait_until (added + cancelled > 0);
+	g_assert_cmpint (cancelled, ==, 1);
+	g_assert_cmpint (added, ==, 0);
+
+	ev_view_begin_add_annotation (EV_VIEW (f.view), EV_ANNOTATION_TYPE_TEXT_MARKUP);
+	xtest_drag_in_page (f.view, 22, 274, 80, 274);
+	ev_test_wait_until (added + cancelled > 1);
+	g_assert_cmpint (cancelled, ==, 1);
+	g_assert_cmpint (added, ==, 1);
+
+	view_fixture_clear (&f);
+#else
+	g_test_skip ("Built without XTEST");
+#endif
+}
+
+#ifdef EV_TEST_HAVE_XTEST
 static GtkWidget *
 get_media_player (GtkWidget *view)
 {
@@ -5565,6 +5629,8 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/view/home-end-caret", test_view_home_end_caret);
 	g_test_add_func ("/libview/view/add-annotation-outside-page",
 			 test_view_add_annotation_outside_page);
+	g_test_add_func ("/libview/view/add-annotation-on-image",
+			 test_view_add_annotation_on_image);
 	g_test_add_data_func ("/libview/view/media-page-changed",
 			      GINT_TO_POINTER (FALSE),
 			      test_view_media_page_changed);
