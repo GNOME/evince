@@ -536,6 +536,15 @@ def make_links_djvu():
         shutil.rmtree(tmp)
 
 
+def make_no_page_info_djvu():
+    # Unknown chunks are ignored, so page two has no INFO chunk
+    with open(out('shapes.djvu'), 'rb') as f:
+        data = f.read()
+    index = data.rindex(b'INFO')
+    with open(out('test-no-page-info.djvu'), 'wb') as f:
+        f.write(data[:index] + b'iNFO' + data[index + 4:])
+
+
 def make_aniso_tiff():
     # Half the vertical resolution: 200x150 pixels at 72x36 dpi are
     # shown as a 200x300 page
@@ -848,6 +857,7 @@ def main():
     make_not_an_archive_cbr()
     make_xps()
     make_links_djvu()
+    make_no_page_info_djvu()
     make_aniso_tiff()
     make_comics()
     make_huge_size_cbz()

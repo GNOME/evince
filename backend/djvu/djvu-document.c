@@ -65,6 +65,10 @@ EV_BACKEND_REGISTER_WITH_CODE (DjvuDocument, djvu_document,
      });
 
 
+/* In points, for pages whose size is unknown */
+#define DEFAULT_PAGE_WIDTH  612
+#define DEFAULT_PAGE_HEIGHT 792
+
 #define EV_DJVU_ERROR ev_djvu_error_quark ()
 
 static GQuark
@@ -306,8 +310,13 @@ document_get_page_size (DjvuDocument *djvu_document,
 	while ((r = ddjvu_document_get_pageinfo(djvu_document->d_document, page, &info)) < DDJVU_JOB_OK)
 		djvu_handle_events(djvu_document, TRUE, NULL);
 
-	if (r >= DDJVU_JOB_FAILED)
-		djvu_handle_events(djvu_document, TRUE, NULL);
+	if (r >= DDJVU_JOB_FAILED) {
+		/* There may be no message to wait for */
+		djvu_handle_events(djvu_document, FALSE, NULL);
+		info.width = DEFAULT_PAGE_WIDTH;
+		info.height = DEFAULT_PAGE_HEIGHT;
+		info.dpi = 72;
+	}
 
 	if (width)
 		*width = info.width * 72.0 / info.dpi;
