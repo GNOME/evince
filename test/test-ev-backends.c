@@ -435,6 +435,34 @@ test_comics_not_an_archive (void)
 	g_assert_nonnull (error);
 }
 
+/* libspectre up to 0.2.12 cannot get the only page of this document */
+static void
+test_ps_descend_no_pages (void)
+{
+	g_autoptr(GError) error = NULL;
+	EvDocument *document;
+	gdouble width, height;
+
+	if (!EV_TEST_HAVE_PS) {
+		g_test_skip ("Backend not built");
+		return;
+	}
+
+	document = ev_test_load_document ("descend-no-pages.ps", &error);
+	if (document == NULL) {
+		g_assert_error (error, G_FILE_ERROR, G_FILE_ERROR_FAILED);
+		return;
+	}
+
+	g_assert_no_error (error);
+	g_assert_cmpint (ev_document_get_n_pages (document), ==, 1);
+	ev_document_get_page_size (document, 0, &width, &height);
+	g_assert_cmpfloat (width, ==, 200);
+	g_assert_cmpfloat (height, ==, 300);
+
+	g_object_unref (document);
+}
+
 static void
 add_backend_test (const BackendTest *test,
 		  const gchar       *name,
@@ -517,6 +545,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libdocument/djvu/render-releases-page",
 			 test_djvu_render_releases_page);
 	g_test_add_func ("/libdocument/comics/not-an-archive", test_comics_not_an_archive);
+	g_test_add_func ("/libdocument/ps/descend-no-pages", test_ps_descend_no_pages);
 
 	result = g_test_run ();
 

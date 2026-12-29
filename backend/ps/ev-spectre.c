@@ -70,6 +70,20 @@ ps_document_dispose (GObject *object)
 	G_OBJECT_CLASS (ps_document_parent_class)->dispose (object);
 }
 
+static gboolean
+load_spectre_document (SpectreDocument *doc,
+		       const char      *filename)
+{
+	spectre_document_load (doc, filename);
+	if (spectre_document_status (doc))
+		return FALSE;
+
+	/* libspectre can load a document whose pages it cannot get */
+	spectre_page_free (spectre_document_get_page (doc, 0));
+
+	return spectre_document_status (doc) == SPECTRE_STATUS_SUCCESS;
+}
+
 /* EvDocumentIface */
 static gboolean
 ps_document_load (EvDocument *document,
@@ -85,8 +99,7 @@ ps_document_load (EvDocument *document,
 
 	ps->doc = spectre_document_new ();
 
-	spectre_document_load (ps->doc, filename);
-	if (spectre_document_status (ps->doc)) {
+	if (!load_spectre_document (ps->doc, filename)) {
 		gchar *filename_dsp;
 
 		filename_dsp = g_filename_display_name (filename);

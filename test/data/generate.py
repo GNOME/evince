@@ -150,6 +150,17 @@ def make_ps():
         f.write('%%Trailer\n%%EOF\n')
 
 
+def make_descend_no_pages_ps():
+    # libspectre up to 0.2.12 says that it has one page, but cannot get it
+    with open(out('descend-no-pages.ps'), 'w') as f:
+        f.write('%%!PS-Adobe-3.0\n'
+                '%%%%BoundingBox: 0 0 %d %d\n'
+                '%%%%PageOrder: Descend\n'
+                '%%%%EndComments\n'
+                'showpage\n'
+                '%%%%EOF\n' % (WIDTH, HEIGHT))
+
+
 def make_tiff():
     pages = [pil_page(i) for i in range(2)]
     pages[0].save(out('shapes.tiff'), save_all=True, append_images=pages[1:],
@@ -869,6 +880,7 @@ def main():
     make_a11y_pdf()
     make_many_pages_pdf()
     make_ps()
+    make_descend_no_pages_ps()
     make_tiff()
     make_cbz()
     make_djvu()

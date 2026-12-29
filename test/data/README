@@ -47,6 +47,10 @@ color-specials.dvi
 	"rgb 2 -1 nan" (red), "cmyk -1 0 1 0" (yellow) and "hsb 1.5 2 -1"
 	(black).
 
+descend-no-pages.ps
+	An empty page of 200x300 points, with "%%PageOrder: Descend" but
+	without "%%Page:" comments.
+
 not-an-archive.cbr
 	"Rar!" followed by text: sniffed as a RAR archive, but libarchive
 	cannot open it.
