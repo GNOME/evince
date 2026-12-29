@@ -56,6 +56,7 @@ enum {
 	SIGNAL_POPUP_MENU,
 	SIGNAL_SELECTION_CHANGED,
 	SIGNAL_SYNC_SOURCE,
+	SIGNAL_ANNOT_CREATED,
 	SIGNAL_ANNOT_ADDED,
 	SIGNAL_ANNOT_CANCEL_ADD,
 	SIGNAL_ANNOT_CHANGED,
@@ -3889,6 +3890,7 @@ ev_view_create_annotation_real (EvView *view,
 
 	ev_document_doc_mutex_lock ();
 	page = ev_document_get_page (priv->document, annot_page);
+	ev_document_doc_mutex_unlock ();
         switch (priv->adding_annot_info.type) {
         case EV_ANNOTATION_TYPE_TEXT:
                 doc_rect.x1 = end.x;
@@ -3907,7 +3909,6 @@ ev_view_create_annotation_real (EvView *view,
 	case EV_ANNOTATION_TYPE_ATTACHMENT:
 		/* TODO */
 		g_object_unref (page);
-		ev_document_doc_mutex_unlock ();
 		return;
 	default:
 		g_assert_not_reached ();
@@ -3931,6 +3932,10 @@ ev_view_create_annotation_real (EvView *view,
 			      "opacity", 1.0,
 			      NULL);
 	}
+
+	g_signal_emit (view, signals[SIGNAL_ANNOT_CREATED], 0, annot);
+
+	ev_document_doc_mutex_lock ();
 	ev_document_annotations_add_annotation (EV_DOCUMENT_ANNOTATIONS (priv->document),
 						annot, &doc_rect);
 	/* Re-fetch area as eg. adding Text Markup annots updates area for its bounding box */
@@ -8447,6 +8452,27 @@ ev_view_class_init (EvViewClass *class)
 		         g_cclosure_marshal_VOID__BOXED,
 		         G_TYPE_NONE, 1,
 			 EV_TYPE_SOURCE_LINK | G_SIGNAL_TYPE_STATIC_SCOPE);
+	/**
+	 * EvView::annot-created:
+	 * @view: the #EvView
+	 * @annot: the new #EvAnnotation
+	 *
+	 * Emitted when the user starts adding an annotation, before it is
+	 * added to the document. The handlers can change the properties of
+	 * @annot, such as its color, and it is never shown without them.
+	 *
+	 * If the user completes the annotation, #EvView::annot-added follows.
+	 *
+	 * Since: 49.0
+	 */
+	signals[SIGNAL_ANNOT_CREATED] = g_signal_new ("annot-created",
+		         G_TYPE_FROM_CLASS (object_class),
+		         G_SIGNAL_RUN_LAST,
+		         0,
+		         NULL, NULL,
+		         g_cclosure_marshal_VOID__OBJECT,
+		         G_TYPE_NONE, 1,
+			 EV_TYPE_ANNOTATION);
 	signals[SIGNAL_ANNOT_ADDED] = g_signal_new ("annot-added",
 	  	         G_TYPE_FROM_CLASS (object_class),
 		         G_SIGNAL_RUN_LAST | G_SIGNAL_ACTION,

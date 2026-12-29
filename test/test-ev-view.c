@@ -4214,6 +4214,153 @@ test_view_add_annotation_outside_page (void)
 #endif
 }
 
+static guint
+count_annotations (EvDocument *document,
+		   gint        page_index)
+{
+	EvPage        *page = ev_document_get_page (document, page_index);
+	EvMappingList *annots;
+	guint          n_annots = 0;
+
+	annots = ev_document_annotations_get_annotations (EV_DOCUMENT_ANNOTATIONS (document), page);
+	if (annots != NULL) {
+		n_annots = ev_mapping_list_length (annots);
+		ev_mapping_list_unref (annots);
+	}
+	g_object_unref (page);
+
+	return n_annots;
+}
+
+static const GdkRGBA annot_color = { 1., 0., 0., 1. };
+
+static void
+annot_created_cb (EvView       *view,
+		  EvAnnotation *annot,
+		  EvDocument   *document)
+{
+	/* Nothing can show the annotation yet */
+	ev_document_doc_mutex_lock ();
+	g_assert_cmpuint (count_annotations (document, ev_annotation_get_page_index (annot)), ==, 0);
+	ev_document_doc_mutex_unlock ();
+
+	ev_annotation_set_rgba (annot, &annot_color);
+	ev_annotation_markup_set_opacity (EV_ANNOTATION_MARKUP (annot), 0.5);
+	if (EV_IS_ANNOTATION_TEXT (annot))
+		ev_annotation_text_set_icon (EV_ANNOTATION_TEXT (annot),
+					     EV_ANNOTATION_TEXT_ICON_CIRCLE);
+}
+
+static void
+annot_added_cb (EvView        *view,
+		EvAnnotation  *annot,
+		EvAnnotation **added)
+{
+	*added = annot;
+}
+
+/* The new annotation, read again from a copy of the document */
+static void
+assert_saved_annotation (EvDocument *document,
+			 GType       type)
+{
+	g_autofree gchar *filename = NULL;
+	g_autofree gchar *uri = NULL;
+	GError           *error = NULL;
+	EvDocument       *saved;
+	EvPage           *page;
+	EvMappingList    *annots;
+	EvAnnotation     *annot;
+	GdkRGBA           rgba;
+	gint              fd;
+
+	fd = g_file_open_tmp ("test-ev-view-XXXXXX.pdf", &filename, &error);
+	g_assert_no_error (error);
+	g_close (fd, NULL);
+	uri = g_filename_to_uri (filename, NULL, &error);
+	g_assert_no_error (error);
+
+	ev_document_doc_mutex_lock ();
+	ev_document_save (document, uri, &error);
+	ev_document_doc_mutex_unlock ();
+	g_assert_no_error (error);
+
+	saved = ev_document_factory_get_document (uri, &error);
+	g_assert_no_error (error);
+	page = ev_document_get_page (saved, 0);
+	annots = ev_document_annotations_get_annotations (EV_DOCUMENT_ANNOTATIONS (saved), page);
+	g_assert_nonnull (annots);
+	g_assert_cmpuint (ev_mapping_list_length (annots), ==, 1);
+	annot = ev_mapping_list_nth (annots, 0)->data;
+	g_assert_true (g_type_is_a (G_OBJECT_TYPE (annot), type));
+
+	ev_annotation_get_rgba (annot, &rgba);
+	g_assert_true (gdk_rgba_equal (&rgba, &annot_color));
+	g_assert_cmpfloat_with_epsilon (ev_annotation_markup_get_opacity (EV_ANNOTATION_MARKUP (annot)),
+					0.5, 0.01);
+	if (EV_IS_ANNOTATION_TEXT (annot))
+		g_assert_cmpint (ev_annotation_text_get_icon (EV_ANNOTATION_TEXT (annot)), ==,
+				 EV_ANNOTATION_TEXT_ICON_CIRCLE);
+
+	ev_mapping_list_unref (annots);
+	g_object_unref (page);
+	g_object_unref (saved);
+	g_unlink (filename);
+}
+
+/* Issue #176: the properties of a new annotation can be set before it is
+ * shown */
+static void
+test_view_annot_created_highlight (void)
+{
+	ViewFixture   f;
+	EvAnnotation *added = NULL;
+
+	if (!view_fixture_init (&f, "4-page.pdf"))
+		return;
+
+	g_signal_connect (f.view, "annot-created", G_CALLBACK (annot_created_cb), f.document);
+	g_signal_connect (f.view, "annot-added", G_CALLBACK (annot_added_cb), &added);
+	ev_view_select_all (EV_VIEW (f.view));
+	g_assert_true (ev_view_add_text_markup_annotation_for_selected_text (EV_VIEW (f.view)));
+	g_assert_nonnull (added);
+	assert_saved_annotation (f.document, EV_TYPE_ANNOTATION_TEXT_MARKUP);
+
+	view_fixture_clear (&f);
+}
+
+/* The same for a note, with a click */
+static void
+test_view_annot_created_note (void)
+{
+#ifdef EV_TEST_HAVE_XTEST
+	ViewFixture   f;
+	EvAnnotation *added = NULL;
+
+	if (!view_fixture_init (&f, "4-page.pdf"))
+		return;
+
+	if (!xtest_available (f.view)) {
+		g_test_skip ("Synthesizing input needs X11 with XTEST");
+		view_fixture_clear (&f);
+		return;
+	}
+
+	g_signal_connect (f.view, "annot-created", G_CALLBACK (annot_created_cb), f.document);
+	g_signal_connect (f.view, "annot-added", G_CALLBACK (annot_added_cb), &added);
+	ev_view_begin_add_annotation (EV_VIEW (f.view), EV_ANNOTATION_TYPE_TEXT);
+	xtest_click (f.view, gtk_widget_get_width (f.view) / 2.0,
+		     gtk_widget_get_height (f.view) / 3.0, 1);
+	ev_test_wait_until (added != NULL);
+	g_assert_nonnull (added);
+	assert_saved_annotation (f.document, EV_TYPE_ANNOTATION_TEXT);
+
+	view_fixture_clear (&f);
+#else
+	g_test_skip ("Built without XTEST");
+#endif
+}
+
 #ifdef EV_TEST_HAVE_XTEST
 /* Press the button at a point of the first page, and release it at another */
 static void
@@ -5631,6 +5778,10 @@ main (int argc, char *argv[])
 			 test_view_add_annotation_outside_page);
 	g_test_add_func ("/libview/view/add-annotation-on-image",
 			 test_view_add_annotation_on_image);
+	g_test_add_func ("/libview/view/annot-created/highlight",
+			 test_view_annot_created_highlight);
+	g_test_add_func ("/libview/view/annot-created/note",
+			 test_view_annot_created_note);
 	g_test_add_data_func ("/libview/view/media-page-changed",
 			      GINT_TO_POINTER (FALSE),
 			      test_view_media_page_changed);
