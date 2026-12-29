@@ -794,6 +794,33 @@ def make_outline_newlines_pdf():
     w.write(out('test-outline-newlines.pdf'), catalog)
 
 
+def make_outline_nested_pdf():
+    w = PDFWriter()
+    catalog = w.reserve()
+    pages = w.reserve()
+    kids = [w.reserve() for _ in range(3)]
+    outlines = w.reserve()
+    first, second, child = w.reserve(), w.reserve(), w.reserve()
+    content = w.stream('', '')
+    w.set(first, '<< /Title (Chapter 1) /Parent %d 0 R /Next %d 0 R '
+                 '/First %d 0 R /Last %d 0 R /Count -1 /Dest [%d 0 R /Fit] >>'
+                 % (outlines, second, child, child, kids[0]))
+    w.set(second, '<< /Title (Chapter 2) /Parent %d 0 R /Prev %d 0 R '
+                  '/Dest [%d 0 R /Fit] >>' % (outlines, first, kids[1]))
+    w.set(child, '<< /Title (Section) /Parent %d 0 R /Dest [%d 0 R /Fit] >>'
+                 % (first, kids[0]))
+    w.set(outlines, '<< /Type /Outlines /First %d 0 R /Last %d 0 R /Count 2 >>'
+                    % (first, second))
+    for kid in kids:
+        w.set(kid, '<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %d %d] '
+                   '/Contents %d 0 R >>' % (pages, WIDTH, HEIGHT, content))
+    w.set(pages, '<< /Type /Pages /Kids [%s] /Count %d >>'
+                 % (' '.join('%d 0 R' % kid for kid in kids), len(kids)))
+    w.set(catalog, '<< /Type /Catalog /Pages %d 0 R /Outlines %d 0 R >>'
+                   % (pages, outlines))
+    w.write(out('test-outline-nested.pdf'), catalog)
+
+
 def make_labels_outline_pdf():
     w = PDFWriter()
     catalog = w.reserve()
@@ -934,6 +961,7 @@ def main():
     make_bad_links_pdf()
     make_bad_xmp_pdf()
     make_outline_newlines_pdf()
+    make_outline_nested_pdf()
     make_labels_outline_pdf()
     make_combo_pdf()
     make_dual_sizes_pdf()

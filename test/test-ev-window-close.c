@@ -1021,6 +1021,113 @@ test_window_close_frees_sidebar_pages (void)
 	g_object_unref (document);
 }
 
+static GtkWidget *
+find_menu_item (GtkWidget   *widget,
+		const gchar *label)
+{
+	GtkWidget *child, *found = NULL;
+
+	if (g_str_equal (G_OBJECT_TYPE_NAME (widget), "GtkModelButton")) {
+		g_autofree gchar *text = NULL;
+
+		g_object_get (widget, "text", &text, NULL);
+		/* The menu is translated */
+		return g_strcmp0 (text, g_dgettext (NULL, label)) == 0 ? widget : NULL;
+	}
+
+	for (child = gtk_widget_get_first_child (widget);
+	     child != NULL && found == NULL;
+	     child = gtk_widget_get_next_sibling (child))
+		found = find_menu_item (child, label);
+
+	return found;
+}
+
+static void
+click_menu_item (GtkWidget   *popup,
+		 const gchar *label)
+{
+	GtkWidget *item = find_menu_item (popup, label);
+
+	g_assert_nonnull (item);
+	gtk_popover_popup (GTK_POPOVER (popup));
+	ev_test_wait_until (gtk_widget_get_mapped (item));
+	g_assert_true (gtk_widget_get_mapped (item));
+	g_assert_true (gtk_widget_is_sensitive (item));
+	g_assert_true (gtk_widget_activate (item));
+	ev_test_wait_until (!gtk_widget_get_mapped (popup));
+}
+
+/* Two items of the context menu of the outline were always disabled */
+static void
+test_outline_menu (void)
+{
+	EvWindow         *window;
+	GtkWidget        *sidebar;
+	GtkWidget        *popup;
+	GtkTreeView      *tree_view;
+	GtkTreePath      *path;
+	g_autofree gchar *uri = NULL;
+#if GTKUNIXPRINT_ENABLED
+	GtkPrintUnixDialog *dialog;
+	GtkPrintSettings   *settings;
+	GtkPageRange       *ranges;
+	gint                n_ranges;
+#endif
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	uri = ev_test_get_uri ("test-outline-nested.pdf");
+	window = ev_window_new ();
+	g_object_add_weak_pointer (G_OBJECT (window), (gpointer *) &window);
+	ev_window_open_uri (window, uri, NULL, EV_WINDOW_MODE_NORMAL, NULL);
+	gtk_window_present (GTK_WINDOW (window));
+	wait_for_view (window);
+
+	sidebar = find_widget_of_type (GTK_WIDGET (window), EV_TYPE_SIDEBAR_LINKS);
+	tree_view = GTK_TREE_VIEW (find_widget_of_type (sidebar, GTK_TYPE_TREE_VIEW));
+	popup = find_widget_of_type (sidebar, GTK_TYPE_POPOVER_MENU);
+	ev_sidebar_set_page (EV_SIDEBAR (find_widget_of_type (GTK_WIDGET (window), EV_TYPE_SIDEBAR)),
+			     sidebar);
+	ev_test_wait_until (gtk_widget_get_mapped (sidebar) &&
+			    gtk_tree_model_iter_n_children (gtk_tree_view_get_model (tree_view), NULL) == 2);
+
+	g_assert_true (gtk_widget_get_mapped (sidebar));
+
+	/* The entry of the current page is selected and expanded */
+	path = gtk_tree_path_new_first ();
+	g_assert_true (gtk_tree_selection_path_is_selected (gtk_tree_view_get_selection (tree_view), path));
+	gtk_tree_view_collapse_row (tree_view, path);
+	g_assert_false (gtk_tree_view_row_expanded (tree_view, path));
+	click_menu_item (popup, "Expand all Under This Element");
+	g_assert_true (gtk_tree_view_row_expanded (tree_view, path));
+	gtk_tree_path_free (path);
+
+#if GTKUNIXPRINT_ENABLED
+	click_menu_item (popup, "Print This Section…");
+	ev_test_wait_until (find_dialog (window) != NULL);
+	dialog = GTK_PRINT_UNIX_DIALOG (find_dialog (window));
+	settings = gtk_print_unix_dialog_get_settings (dialog);
+	g_assert_cmpint (gtk_print_settings_get_print_pages (settings), ==, GTK_PRINT_PAGES_RANGES);
+	/* Up to the page before the next chapter */
+	ranges = gtk_print_settings_get_page_ranges (settings, &n_ranges);
+	g_assert_cmpint (n_ranges, ==, 1);
+	g_assert_cmpint (ranges[0].start, ==, 0);
+	g_assert_cmpint (ranges[0].end, ==, 0);
+	g_free (ranges);
+	g_object_unref (settings);
+	gtk_dialog_response (GTK_DIALOG (dialog), GTK_RESPONSE_CANCEL);
+	ev_test_wait_until (find_dialog (window) == NULL);
+#endif
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	ev_test_wait_until (window == NULL);
+	g_assert_null (window);
+}
+
 #if GTKUNIXPRINT_ENABLED
 static gboolean
 is_whole_pdf (const gchar *filename)
@@ -1183,6 +1290,7 @@ main (int argc, char *argv[])
 
 	g_test_add_func ("/shell/sidebar-thumbnails/destroy-with-pending-idle",
 			 test_thumbnails_destroy_with_pending_idle);
+	g_test_add_func ("/shell/sidebar-links/menu", test_outline_menu);
 	g_test_add_func ("/shell/sidebar-annotations/remove",
 			 test_annotations_remove);
 	g_test_add_func ("/shell/sidebar-annotations/page-labels",
