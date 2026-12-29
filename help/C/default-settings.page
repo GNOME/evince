@@ -4,7 +4,7 @@
 
   <info>
     <link type="guide" xref="index#faq"/>
-    <desc>Save current settings as default for new documents.</desc>
+    <desc>The settings of the last document you close are the default for new documents.</desc>
 
     <revision pkgversion="3.6.0" version="0.1" date="2012-12-09" status="draft"/>
     <revision pkgversion="3.34.1" version="0.2" date="2019-11-26" status="draft"/>
@@ -23,9 +23,8 @@
   <p>When a document is opened for the first time, default settings, such as
   zoom and page view preferences, are applied. Any changes you make to these
   settings are saved for the document.</p>
-  <p>You can save the settings which you are currently using as default for all
-  new documents by pressing the menu button in the top-right corner of the window
-  and selecting <gui style="menuitem">Save Current Settings as Default</gui>.</p>
+  <p>When you close a document, <app>Evince</app> saves its current
+  settings as the default for new documents.</p>
 
   <note style="important">
     <p>The new default settings do not override settings of previously opened
