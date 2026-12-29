@@ -208,6 +208,130 @@ test_focus_out_then_destroy (void)
 	g_object_unref (document);
 }
 
+static GtkWidget *
+find_popover (GtkWidget *entry)
+{
+	GtkWidget *child;
+
+	for (child = gtk_widget_get_first_child (entry);
+	     child != NULL;
+	     child = gtk_widget_get_next_sibling (child)) {
+		if (GTK_IS_POPOVER (child))
+			return child;
+	}
+
+	return NULL;
+}
+
+static void
+link_title_cb (EvPageActionWidget *action_widget,
+	       EvLink             *link,
+	       gchar             **title)
+{
+	g_free (*title);
+	*title = g_strdup (ev_link_get_title (link));
+}
+
+/* Choose the first result of the search */
+static void
+assert_search_works (EvPageActionWidget *action_widget)
+{
+	GtkWidget *entry = get_entry (GTK_WIDGET (action_widget));
+	GtkEntryCompletion *completion = gtk_entry_get_completion (GTK_ENTRY (entry));
+	GtkTreeModel *results;
+	GtkTreeIter iter;
+	gchar *title = NULL;
+	gboolean handled = FALSE;
+	gulong id;
+
+	g_assert_nonnull (completion);
+	g_assert_nonnull (find_popover (entry));
+
+	id = g_signal_connect (action_widget, "activate-link",
+			       G_CALLBACK (link_title_cb), &title);
+	gtk_entry_completion_complete (completion);
+	results = gtk_entry_completion_get_model (completion);
+	g_assert_true (gtk_tree_model_get_iter_first (results, &iter));
+	g_signal_emit_by_name (completion, "match-selected", results, &iter, &handled);
+	g_signal_handler_disconnect (action_widget, id);
+
+	g_assert_true (handled);
+	g_assert_cmpstr (title, ==, "Chapter");
+	g_free (title);
+}
+
+/* The search is disabled when the outline is loaded, and each time that the
+ * entry loses the focus. Enabling it again crashed */
+static void
+test_search_outline_again (void)
+{
+	EvDocument *document;
+	EvDocumentModel *model;
+	EvPageActionWidget *action_widget;
+	GtkTreeModel *links_model;
+	GtkWidget *window;
+	GtkEntry *entry;
+	gchar *label;
+	gint i;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+#if EV_TEST_HAVE_PDF
+	document = ev_test_load_document_or_fail ("test-labels-outline.pdf");
+#else
+	g_test_skip ("PDF backend not built");
+	return;
+#endif
+	model = ev_document_model_new_with_document (document);
+	action_widget = g_object_new (EV_TYPE_PAGE_ACTION_WIDGET, NULL);
+	ev_page_action_widget_set_model (action_widget, model);
+	window = gtk_window_new ();
+	gtk_window_set_child (GTK_WINDOW (window), GTK_WIDGET (action_widget));
+	gtk_window_present (GTK_WINDOW (window));
+	ev_test_wait_until (gtk_widget_get_mapped (window));
+
+	/* The outline may be gone before the next search */
+	links_model = ev_document_links_get_links_model (EV_DOCUMENT_LINKS (document));
+	ev_page_action_widget_update_links_model (action_widget, links_model);
+	g_object_unref (links_model);
+	ev_page_action_widget_enable_completion_search (action_widget, FALSE);
+
+	entry = GTK_ENTRY (get_entry (GTK_WIDGET (action_widget)));
+	g_assert_null (gtk_entry_get_completion (entry));
+
+	for (i = 0; i < 2; i++) {
+		GtkEntryCompletion *completion;
+
+		/* From the menu of the outline */
+		ev_page_action_widget_enable_completion_search (action_widget, TRUE);
+		gtk_editable_set_text (GTK_EDITABLE (entry), "Chapter");
+		assert_search_works (action_widget);
+
+		/* It does not start again if it is enabled */
+		completion = gtk_entry_get_completion (entry);
+		ev_page_action_widget_enable_completion_search (action_widget, TRUE);
+		g_assert_true (gtk_entry_get_completion (entry) == completion);
+		assert_search_works (action_widget);
+
+		ev_page_action_widget_enable_completion_search (action_widget, FALSE);
+		g_assert_null (gtk_entry_get_completion (entry));
+
+		/* With a word in the entry */
+		label = activate_with_text (GTK_WIDGET (action_widget), "Chapter");
+		g_assert_null (label);
+		assert_search_works (action_widget);
+
+		ev_page_action_widget_enable_completion_search (action_widget, FALSE);
+	}
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	g_object_unref (model);
+	g_object_unref (document);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -222,6 +346,8 @@ main (int argc, char *argv[])
 			 test_page_label_with_outline);
 	g_test_add_func ("/libmisc/page-action-widget/focus-out-then-destroy",
 			 test_focus_out_then_destroy);
+	g_test_add_func ("/libmisc/page-action-widget/search-outline-again",
+			 test_search_outline_again);
 
 	result = g_test_run ();
 

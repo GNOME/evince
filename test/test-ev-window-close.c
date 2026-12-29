@@ -32,10 +32,12 @@
 #include "ev-init.h"
 #include "ev-job-scheduler.h"
 #include "ev-metadata.h"
+#include "ev-page-action-widget.h"
 #include "ev-test-utils.h"
 #include "ev-sidebar.h"
 #include "ev-sidebar-annotations.h"
 #include "ev-sidebar-bookmarks.h"
+#include "ev-sidebar-links.h"
 #include "ev-sidebar-page.h"
 #include "ev-sidebar-thumbnails.h"
 #include "ev-toolbar.h"
@@ -789,6 +791,55 @@ test_window_modified_title (void)
 	g_object_unref (document);
 }
 
+/* "Search in the Outline…", in the context menu of the outline, crashed */
+static void
+test_window_search_outline (void)
+{
+	EvWindow         *window;
+	GtkWidget        *sidebar, *tree_view, *popup, *entry;
+	GtkEditable      *editable;
+	g_autofree gchar *uri = NULL;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	uri = ev_test_get_uri ("test-labels-outline.pdf");
+	window = ev_window_new ();
+	g_object_add_weak_pointer (G_OBJECT (window), (gpointer *) &window);
+	ev_window_open_uri (window, uri, NULL, EV_WINDOW_MODE_NORMAL, NULL);
+	gtk_window_present (GTK_WINDOW (window));
+	wait_for_view (window);
+
+	sidebar = find_widget_of_type (GTK_WIDGET (window), EV_TYPE_SIDEBAR_LINKS);
+	tree_view = find_widget_of_type (sidebar, GTK_TYPE_TREE_VIEW);
+	popup = find_widget_of_type (sidebar, GTK_TYPE_POPOVER_MENU);
+	entry = find_widget_of_type (find_widget_of_type (GTK_WIDGET (window), EV_TYPE_PAGE_ACTION_WIDGET),
+				     GTK_TYPE_ENTRY);
+	editable = GTK_EDITABLE (entry);
+	ev_test_wait_until (gtk_tree_view_get_model (GTK_TREE_VIEW (tree_view)) != NULL &&
+			    GTK_IS_TREE_STORE (gtk_tree_view_get_model (GTK_TREE_VIEW (tree_view))));
+	g_assert_null (gtk_entry_get_completion (GTK_ENTRY (entry)));
+
+	g_assert_true (gtk_widget_activate_action (popup, "links.search-outline", NULL));
+	g_assert_nonnull (gtk_entry_get_completion (GTK_ENTRY (entry)));
+	g_assert_cmpstr (gtk_editable_get_text (editable), ==, "");
+
+	/* The search ends when the entry loses the focus */
+	gtk_widget_grab_focus (find_widget_of_type (GTK_WIDGET (window), EV_TYPE_VIEW));
+	ev_test_wait_until (gtk_entry_get_completion (GTK_ENTRY (entry)) == NULL);
+	g_assert_null (gtk_entry_get_completion (GTK_ENTRY (entry)));
+	g_assert_cmpstr (gtk_editable_get_text (editable), ==, "6-131");
+
+	g_assert_true (gtk_widget_activate_action (popup, "links.search-outline", NULL));
+	g_assert_nonnull (gtk_entry_get_completion (GTK_ENTRY (entry)));
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	ev_test_wait_until (window == NULL);
+	g_assert_null (window);
+}
+
 /* Issue #1660: a document may outlive the window, or be replaced in it.
  * Modifying it then updated the title of a freed window */
 static void
@@ -1058,6 +1109,8 @@ main (int argc, char *argv[])
 			 test_window_save_as_folder);
 	g_test_add_func ("/shell/window/modified-title",
 			 test_window_modified_title);
+	g_test_add_func ("/shell/window/search-outline",
+			 test_window_search_outline);
 	g_test_add_func ("/shell/window/modified-after-close",
 			 test_window_modified_after_close);
 	g_test_add_func ("/shell/window/close-compressed",

@@ -52,7 +52,6 @@ struct _EvPageActionWidget
 	gulong notify_document_signal_id;
 	GtkTreeModel *filter_model;
 	GtkTreeModel *model;
-	GtkEntryCompletion *completion;
 	guint idle_completion_id;
 };
 
@@ -389,7 +388,7 @@ ev_page_action_widget_finalize (GObject *object)
 		action_widget->doc_model = NULL;
 	}
 
-	g_clear_object (&action_widget->completion);
+	g_clear_object (&action_widget->model);
 
         ev_page_action_widget_set_document (action_widget, NULL);
 
@@ -603,22 +602,23 @@ get_filter_model_from_model (GtkTreeModel *model)
 void
 ev_page_action_widget_update_links_model (EvPageActionWidget *proxy, GtkTreeModel *model)
 {
-	GtkTreeModel *filter_model;
-	GtkEntryCompletion *completion;
-	GtkCellRenderer *renderer;
-
 	if (!model || model == proxy->model)
 		return;
 
-	/* Magik */
-	proxy->model = model;
-	filter_model = get_filter_model_from_model (model);
+	/* The completion uses the old model */
+	ev_page_action_widget_enable_completion_search (proxy, FALSE);
+	g_set_object (&proxy->model, model);
+}
+
+static GtkEntryCompletion *
+create_completion (EvPageActionWidget *proxy)
+{
+	GtkEntryCompletion *completion;
+	GtkCellRenderer *renderer;
 
 	completion = gtk_entry_completion_new ();
-	g_clear_object (&proxy->completion);
-	proxy->completion = completion;
 	gtk_entry_completion_set_popup_set_width (completion, FALSE);
-	gtk_entry_completion_set_model (completion, filter_model);
+	gtk_entry_completion_set_model (completion, get_filter_model_from_model (proxy->model));
 
 	g_signal_connect (completion, "match-selected", G_CALLBACK (match_selected_cb), proxy);
 	gtk_entry_completion_set_match_func (completion,
@@ -636,7 +636,8 @@ ev_page_action_widget_update_links_model (EvPageActionWidget *proxy, GtkTreeMode
 					    renderer,
 					    (GtkCellLayoutDataFunc) display_completion_text,
 					    proxy, NULL);
-	gtk_entry_set_completion (GTK_ENTRY (proxy->entry), completion);
+
+	return completion;
 }
 
 void
@@ -661,7 +662,15 @@ ev_page_action_widget_set_temporary_entry_width (EvPageActionWidget *proxy, gint
 void
 ev_page_action_widget_enable_completion_search (EvPageActionWidget *proxy, gboolean enable)
 {
-	GtkEntryCompletion *completion = enable ? proxy->completion : NULL;
+	g_autoptr (GtkEntryCompletion) completion = NULL;
+
+	if (enable == ev_page_action_widget_completion_search_is_enabled (proxy))
+		return;
+
+	/* GTK frees the popover of a completion when it is removed from the
+	 * entry, so a completion cannot be used again */
+	if (enable && proxy->model != NULL)
+		completion = create_completion (proxy);
 	gtk_entry_set_completion (GTK_ENTRY (proxy->entry), completion);
 }
 
