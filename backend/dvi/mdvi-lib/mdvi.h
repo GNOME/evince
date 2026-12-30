@@ -264,6 +264,7 @@ struct _DviFont {
 	DviFontSearch	search;
 	DviFontChar	*chars;
 	DviFontRef	*subfonts;
+	int	missing;	/* it, or a subfont, is not the wanted font */
 	void	*private;
 };
 
@@ -616,6 +617,7 @@ extern int mdvi_unregister_font_type __PROTO((const char *, int));
 extern char *mdvi_lookup_font __PROTO((DviFontSearch *));
 extern DviFont *mdvi_add_font __PROTO((const char *, Int32, int, int, Int32));
 extern int mdvi_font_retry __PROTO((DviParams *, DviFont *));
+extern int mdvi_font_is_substitute __PROTO((DviFont *));
 
 /* Miscellaneous */
 

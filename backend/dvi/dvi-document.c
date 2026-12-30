@@ -22,6 +22,7 @@
 #include "dvi-document.h"
 #include "texmfcnf.h"
 #include "ev-document-misc.h"
+#include "ev-document-private.h"
 #include "ev-file-exporter.h"
 #include "ev-file-helpers.h"
 
@@ -87,12 +88,26 @@ EV_BACKEND_REGISTER_WITH_CODE (DviDocument, dvi_document,
      });
 
 static gboolean
+has_missing_fonts (DviContext *context)
+{
+	DviFontRef *ref;
+
+	for (ref = context->fonts; ref != NULL; ref = ref->next) {
+		if (ref->ref->missing)
+			return TRUE;
+	}
+
+	return FALSE;
+}
+
+static gboolean
 dvi_document_load (EvDocument  *document,
 		   const char  *uri,
 		   GError     **error)
 {
 	gchar *filename;
 	DviDocument *dvi_document = DVI_DOCUMENT(document);
+	gboolean missing_fonts;
 
 	filename = g_filename_from_uri (uri, NULL, error);
 	if (!filename)
@@ -103,6 +118,8 @@ dvi_document_load (EvDocument  *document,
 		mdvi_destroy_context (dvi_document->context);
 
 	dvi_document->context = mdvi_init_context(dvi_document->params, dvi_document->spec, filename);
+	missing_fonts = dvi_document->context != NULL &&
+		has_missing_fonts (dvi_document->context);
 	g_mutex_unlock (&dvi_context_mutex);
 	g_free (filename);
 
@@ -113,6 +130,9 @@ dvi_document_load (EvDocument  *document,
                                      _("DVI document has incorrect format"));
         	return FALSE;
 	}
+
+	g_object_set_data (G_OBJECT (document), EV_DOCUMENT_MISSING_FONTS_KEY,
+			   GINT_TO_POINTER (missing_fonts));
 
 	mdvi_cairo_device_init (&dvi_document->context->device);
 

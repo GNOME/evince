@@ -348,6 +348,7 @@ DviFont	*mdvi_add_font(const char *name, Int32 sum,
 	font->in = NULL;
 	font->chars = NULL;
 	font->subfonts = NULL;
+	font->missing = 0;
 
 	return font;
 }
@@ -371,4 +372,13 @@ int	mdvi_font_retry(DviParams *params, DviFont *font)
 	font->vdpi = font->search.actual_vdpi;
 
 	return 0;
+}
+
+/* whether the search ended in the fallback font, or only in a metric
+ * file, which has no glyphs to draw */
+int	mdvi_font_is_substitute(DviFont *font)
+{
+	return (font->search.id >= MAX_CLASS - 1 ||
+		font->search.actual_name == NULL ||
+		!STREQ(font->search.actual_name, font->fontname));
 }
