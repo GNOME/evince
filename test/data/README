@@ -161,7 +161,8 @@ test-synctex-refs.pdf, test-synctex-refs.synctex
 	first node of every page is a reference to a form: on page one, to
 	a form with a box of line 5 of main.tex; on pages two and three, to
 	a form that does not exist.  Pages one and two also have a box, of
-	lines 2 and 3, at (20, 180)-(120, 200).
+	lines 2 and 3, at (20, 180)-(120, 200).  The last node of the last
+	form is a reference to the other form.
 
 test-a11y.pdf
 	Three pages of 200x300 points with three lines of text each, using
