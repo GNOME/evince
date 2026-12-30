@@ -3577,8 +3577,8 @@ ev_window_print_operation_done (EvPrintOperation       *op,
 
 		break;
 	case GTK_PRINT_OPERATION_RESULT_ERROR: {
-		GtkWidget *dialog;
-		GError    *error = NULL;
+		GtkAlertDialog *dialog;
+		GError         *error = NULL;
 
 
 		ev_print_operation_get_error (op, &error);
@@ -3587,17 +3587,11 @@ ev_window_print_operation_done (EvPrintOperation       *op,
 		 * the printing progress, so it's better to
 		 * use a popup dialog in this case
 		 */
-		dialog = gtk_message_dialog_new (GTK_WINDOW (ev_window),
-						 GTK_DIALOG_DESTROY_WITH_PARENT,
-						 GTK_MESSAGE_ERROR,
-						 GTK_BUTTONS_CLOSE,
-						 "%s", _("Failed to print document"));
-		gtk_message_dialog_format_secondary_text (GTK_MESSAGE_DIALOG (dialog),
-							  "%s", error->message);
-		g_signal_connect (dialog, "response",
-				  G_CALLBACK (gtk_window_destroy),
-				  NULL);
-		gtk_widget_set_visible (dialog, TRUE);
+		dialog = gtk_alert_dialog_new ("%s", _("Failed to print document"));
+		gtk_alert_dialog_set_detail (dialog, error->message);
+		gtk_alert_dialog_set_modal (dialog, FALSE);
+		gtk_alert_dialog_show (dialog, GTK_WINDOW (ev_window));
+		g_object_unref (dialog);
 
 		g_error_free (error);
 	}
