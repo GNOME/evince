@@ -903,6 +903,24 @@ def make_links_xps():
                        % (WIDTH, HEIGHT, '\n'.join(paths)))
 
 
+def make_layout_xps():
+    pages = [
+        (400, 600, (0, 0, 400, 600)),
+        (2112, 816, (0, 0, 1056, 816)),
+    ]
+    with zipfile.ZipFile(out('layout.xps'), 'w', zipfile.ZIP_DEFLATED) as z:
+        z.writestr('[Content_Types].xml', XPS_CONTENT_TYPES)
+        z.writestr('_rels/.rels', XPS_RELS)
+        z.writestr('FixedDocSeq.fdseq', XPS_FDSEQ)
+        z.writestr('Documents/1/FixedDoc.fdoc', XPS_FDOC)
+        for index, (width, height, box) in enumerate(pages):
+            z.writestr('Documents/1/Pages/%d.fpage' % (index + 1),
+                       '<?xml version="1.0" encoding="UTF-8"?>\n'
+                       '<FixedPage xmlns="http://schemas.microsoft.com/xps/2005/06" '
+                       'Width="%d" Height="%d" xml:lang="en">\n%s\n</FixedPage>'
+                       % (width, height, xps_rect(RED, box)))
+
+
 def make_bad_links_pdf():
     w = PDFWriter()
     catalog = w.reserve()
@@ -1405,6 +1423,7 @@ def main():
     make_comics()
     make_huge_size_cbz()
     make_links_xps()
+    make_layout_xps()
 
 
 if __name__ == '__main__':

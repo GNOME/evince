@@ -5902,6 +5902,122 @@ count_red (cairo_surface_t *surface)
 	return red;
 }
 
+static void
+assert_red_area (EvDocument *document,
+		 gint        page,
+		 gint        x1,
+		 gint        y1,
+		 gint        x2,
+		 gint        y2)
+{
+	cairo_surface_t *surface = render_page (document, page, 0, 1.0);
+	guchar *data = cairo_image_surface_get_data (surface);
+	gint stride = cairo_image_surface_get_stride (surface);
+	gint left = G_MAXINT, top = G_MAXINT, right = 0, bottom = 0;
+	gint x, y;
+
+	for (y = 0; y < cairo_image_surface_get_height (surface); y++) {
+		guint32 *row = (guint32 *) (data + y * stride);
+
+		for (x = 0; x < cairo_image_surface_get_width (surface); x++) {
+			if ((row[x] & 0xffffff) != 0xff0000)
+				continue;
+			left = MIN (left, x);
+			top = MIN (top, y);
+			right = MAX (right, x + 1);
+			bottom = MAX (bottom, y + 1);
+		}
+	}
+	cairo_surface_destroy (surface);
+
+	g_test_message ("page %d: %d,%d %d,%d", page, left, top, right, bottom);
+	g_assert_cmpint (ABS (left - x1), <=, 1);
+	g_assert_cmpint (ABS (top - y1), <=, 1);
+	g_assert_cmpint (ABS (right - x2), <=, 1);
+	g_assert_cmpint (ABS (bottom - y2), <=, 1);
+}
+
+/*
+ * XPS pages are printed as large as the paper, which is how they are
+ * scaled, centered and rotated as the paper needs.  In layout.xps, the
+ * first page is red, and the left half of the second one, in landscape.
+ */
+static void
+test_export_xps (gconstpointer data)
+{
+	static const struct {
+		EvFileExporterFormat format;
+		gdouble              scale;
+	} tests[] = {
+		{ EV_FILE_FORMAT_PDF, 1.0 },
+		{ EV_FILE_FORMAT_PDF, 1.5 },
+		{ EV_FILE_FORMAT_PDF, 0.9 },
+#if EV_TEST_HAVE_PS
+		{ EV_FILE_FORMAT_PS, 1.0 },
+#endif
+	};
+	EvSandboxMethod method = GPOINTER_TO_INT (data);
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *uri = NULL;
+	EvDocument *document;
+	guint n;
+
+	if (!require_method (method) ||
+	    !require_backend ("shapes.xps") || !require_backend ("shapes.pdf"))
+		return;
+
+	dir = make_temp_dir ("ev-sandbox-xps-XXXXXX");
+	path = g_build_filename (dir, "exported", NULL);
+	uri = g_filename_to_uri (path, NULL, NULL);
+	document = load_sandboxed_or_fail (method, "layout.xps");
+
+	for (n = 0; n < G_N_ELEMENTS (tests); n++) {
+		gdouble scale = tests[n].scale;
+		EvFileExporterContext fc = { 0, };
+		EvDocument *exported;
+		gdouble width, height;
+		gint i;
+
+		fc.format = tests[n].format;
+		fc.filename = path;
+		fc.last_page = 1;
+		/* Letter, in landscape; the print operation scales the paper */
+		fc.paper_width = 792 * scale;
+		fc.paper_height = 612 * scale;
+		/* Both pages in a sheet: they must not be drawn one over the other */
+		fc.pages_per_sheet = 2;
+
+		ev_file_exporter_begin (EV_FILE_EXPORTER (document), &fc);
+		ev_file_exporter_begin_page (EV_FILE_EXPORTER (document));
+		for (i = 0; i < 2; i++) {
+			EvPage *page = ev_document_get_page (document, i);
+			EvRenderContext *rc = ev_render_context_new (page, 0, 1.0);
+
+			ev_file_exporter_do_page (EV_FILE_EXPORTER (document), rc);
+			g_object_unref (rc);
+			g_object_unref (page);
+		}
+		ev_file_exporter_end_page (EV_FILE_EXPORTER (document));
+		ev_file_exporter_end (EV_FILE_EXPORTER (document));
+
+		exported = ev_document_factory_get_document (uri, &error);
+		g_assert_no_error (error);
+		g_assert_cmpint (ev_document_get_n_pages (exported), ==, 2);
+		ev_document_get_page_size (exported, 0, &width, &height);
+		g_test_message ("format %d, scale %g: %gx%g", fc.format, scale, width, height);
+		g_assert_cmpfloat_with_epsilon (width, 612 * scale, 1);
+		g_assert_cmpfloat_with_epsilon (height, 792 * scale, 1);
+		assert_red_area (exported, 0, 42 * scale, 0, 570 * scale, 792 * scale);
+		assert_red_area (exported, 1, 153 * scale, 0, 459 * scale, 396 * scale);
+		g_object_unref (exported);
+	}
+
+	g_object_unref (document);
+	remove_dir (dir);
+}
+
 /* Figures included with \special{psfile=...} are files next to the DVI */
 static void
 test_document_dir_dvi (gconstpointer data)
@@ -6246,6 +6362,7 @@ add_tests (const gchar    *prefix,
 		{ "interfaces", test_interfaces },
 		{ "export", test_export },
 		{ "export-cancelled", test_export_cancelled },
+		{ "export-xps", test_export_xps },
 		{ "links", test_links },
 		{ "backend-links", test_backend_links },
 		{ "find", test_find },

@@ -19,13 +19,17 @@
 
 #include <config.h>
 
+#include <cairo-pdf.h>
+#include <cairo-ps.h>
 #include <glib/gi18n-lib.h>
+#include <glib/gstdio.h>
 #include <libgxps/gxps.h>
 
 #include "xps-document.h"
 #include "ev-document-links.h"
 #include "ev-document-print.h"
 #include "ev-document-misc.h"
+#include "ev-file-exporter.h"
 
 struct _XPSDocument {
 	EvDocument    object;
@@ -33,6 +37,12 @@ struct _XPSDocument {
 	GFile        *file;
 	GXPSFile     *xps;
 	GXPSDocument *doc;
+
+	/* The export in progress */
+	cairo_t      *export_cr;
+	gchar        *export_filename;
+	gdouble       export_width;
+	gdouble       export_height;
 };
 
 struct _XPSDocumentClass {
@@ -41,12 +51,15 @@ struct _XPSDocumentClass {
 
 static void xps_document_document_links_iface_init (EvDocumentLinksInterface *iface);
 static void xps_document_document_print_iface_init (EvDocumentPrintInterface *iface);
+static void xps_document_file_exporter_iface_init (EvFileExporterInterface *iface);
 
 G_DEFINE_TYPE_WITH_CODE (XPSDocument, xps_document, EV_TYPE_DOCUMENT,
 			 G_IMPLEMENT_INTERFACE (EV_TYPE_DOCUMENT_LINKS,
 						xps_document_document_links_iface_init)
 			 G_IMPLEMENT_INTERFACE (EV_TYPE_DOCUMENT_PRINT,
-						xps_document_document_print_iface_init))
+						xps_document_document_print_iface_init)
+			 G_IMPLEMENT_INTERFACE (EV_TYPE_FILE_EXPORTER,
+						xps_document_file_exporter_iface_init))
 
 /* XPSDocument */
 static void
@@ -73,6 +86,9 @@ xps_document_dispose (GObject *object)
 		g_object_unref (xps->doc);
 		xps->doc = NULL;
 	}
+
+	g_clear_pointer (&xps->export_cr, cairo_destroy);
+	g_clear_pointer (&xps->export_filename, g_free);
 
 	G_OBJECT_CLASS (xps_document_parent_class)->dispose (object);
 }
@@ -496,6 +512,109 @@ static void
 xps_document_document_print_iface_init (EvDocumentPrintInterface *iface)
 {
 	iface->print_page = xps_document_print_print_page;
+}
+
+/* EvFileExporter */
+static void
+xps_document_file_exporter_begin (EvFileExporter        *exporter,
+				  EvFileExporterContext *fc)
+{
+	XPSDocument     *xps = XPS_DOCUMENT (exporter);
+	cairo_surface_t *surface;
+
+	g_clear_pointer (&xps->export_cr, cairo_destroy);
+	g_free (xps->export_filename);
+	xps->export_filename = g_strdup (fc->filename);
+
+	/* Always portrait: the pages are rotated when necessary */
+	xps->export_width = MIN (fc->paper_width, fc->paper_height);
+	xps->export_height = MAX (fc->paper_width, fc->paper_height);
+
+	if (fc->format == EV_FILE_FORMAT_PDF)
+		surface = cairo_pdf_surface_create (fc->filename, xps->export_width, xps->export_height);
+	else
+		surface = cairo_ps_surface_create (fc->filename, xps->export_width, xps->export_height);
+	xps->export_cr = cairo_create (surface);
+	cairo_surface_destroy (surface);
+}
+
+static void
+xps_document_file_exporter_do_page (EvFileExporter  *exporter,
+				    EvRenderContext *rc)
+{
+	XPSDocument *xps = XPS_DOCUMENT (exporter);
+	cairo_t     *cr = xps->export_cr;
+	gdouble      width, height;
+	gdouble      scale;
+	gboolean     rotate;
+
+	g_return_if_fail (cr != NULL);
+
+	gxps_page_get_size (GXPS_PAGE (rc->page->backend_page), &width, &height);
+	rotate = width > height;
+
+	/* As large as the paper, as PDF documents: the print operation
+	 * scales the pages by giving a larger or smaller paper */
+	scale = MIN (xps->export_width / (rotate ? height : width),
+		     xps->export_height / (rotate ? width : height));
+
+	cairo_save (cr);
+	cairo_translate (cr, xps->export_width / 2, xps->export_height / 2);
+	if (rotate)
+		cairo_rotate (cr, G_PI / 2);
+	cairo_scale (cr, scale, scale);
+	cairo_translate (cr, -width / 2, -height / 2);
+	xps_document_print_print_page (EV_DOCUMENT_PRINT (exporter), rc->page, cr);
+	cairo_restore (cr);
+
+	/* Not in end_page(), which is called once per sheet */
+	cairo_show_page (cr);
+}
+
+static void
+xps_document_file_exporter_end (EvFileExporter *exporter)
+{
+	XPSDocument     *xps = XPS_DOCUMENT (exporter);
+	cairo_surface_t *surface;
+	cairo_status_t   status;
+
+	g_return_if_fail (xps->export_cr != NULL);
+
+	surface = cairo_get_target (xps->export_cr);
+	cairo_surface_finish (surface);
+	status = cairo_status (xps->export_cr);
+	if (status == CAIRO_STATUS_SUCCESS)
+		status = cairo_surface_status (surface);
+	if (status != CAIRO_STATUS_SUCCESS) {
+		g_warning ("Error exporting the document: %s", cairo_status_to_string (status));
+		/* Do not leave a truncated document to be printed */
+		g_unlink (xps->export_filename);
+	}
+
+	g_clear_pointer (&xps->export_cr, cairo_destroy);
+	g_clear_pointer (&xps->export_filename, g_free);
+}
+
+static EvFileExporterCapabilities
+xps_document_file_exporter_get_capabilities (EvFileExporter *exporter)
+{
+	return (EvFileExporterCapabilities) (
+		EV_FILE_EXPORTER_CAN_PAGE_SET |
+		EV_FILE_EXPORTER_CAN_COPIES |
+		EV_FILE_EXPORTER_CAN_COLLATE |
+		EV_FILE_EXPORTER_CAN_REVERSE |
+		EV_FILE_EXPORTER_CAN_SCALE |
+		EV_FILE_EXPORTER_CAN_GENERATE_PDF |
+		EV_FILE_EXPORTER_CAN_GENERATE_PS);
+}
+
+static void
+xps_document_file_exporter_iface_init (EvFileExporterInterface *iface)
+{
+	iface->begin = xps_document_file_exporter_begin;
+	iface->do_page = xps_document_file_exporter_do_page;
+	iface->end = xps_document_file_exporter_end;
+	iface->get_capabilities = xps_document_file_exporter_get_capabilities;
 }
 
 GType
