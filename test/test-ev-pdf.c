@@ -1113,6 +1113,65 @@ test_factory_full (void)
 	g_assert_error (error, EV_DOCUMENT_ERROR, EV_DOCUMENT_ERROR_INVALID);
 }
 
+static void
+assert_synctex_page (EvDocument *document,
+		     gint        line,
+		     gint        page)
+{
+	EvSourceLink *link = ev_source_link_new ("main.tex", line, 0);
+	g_autofree EvMapping *mapping = NULL;
+
+	mapping = ev_document_synctex_forward_search (document, link);
+	g_assert_nonnull (mapping);
+	g_assert_cmpint (GPOINTER_TO_INT (mapping->data), ==, page);
+
+	ev_source_link_free (link);
+}
+
+static void
+assert_synctex_line (EvDocument *document,
+		     gint        page,
+		     gfloat      x,
+		     gfloat      y,
+		     gint        line)
+{
+	EvSourceLink *link;
+
+	link = ev_document_synctex_backward_search (document, page, x, y);
+	g_assert_nonnull (link);
+	g_assert_cmpstr (link->filename, ==, "main.tex");
+	g_assert_cmpint (link->line, ==, line);
+
+	ev_source_link_free (link);
+}
+
+/* A reference to a form as the first node of a page was freed while the
+ * page still pointed to it (#2194) */
+static void
+test_synctex_first_ref (void)
+{
+	EvDocument *document;
+
+	if (!EV_TEST_INTERNAL_SYNCTEX) {
+		g_test_skip ("The system's libsynctex may not have the fix");
+		return;
+	}
+
+	document = ev_test_load_document_or_fail ("test-synctex-refs.pdf");
+	g_assert_true (ev_document_has_synctex (document));
+
+	assert_synctex_page (document, 5, 0);
+	assert_synctex_page (document, 2, 0);
+	assert_synctex_page (document, 3, 1);
+
+	assert_synctex_line (document, 0, 70, 20, 5);
+	assert_synctex_line (document, 0, 70, 190, 2);
+	assert_synctex_line (document, 1, 70, 190, 3);
+	g_assert_null (ev_document_synctex_backward_search (document, 2, 70, 190));
+
+	g_object_unref (document);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -1140,6 +1199,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libdocument/pdf/selection", test_selection);
 	g_test_add_func ("/libdocument/pdf/file-exporter", test_file_exporter);
 	g_test_add_func ("/libdocument/pdf/print-page", test_print_page);
+	g_test_add_func ("/libdocument/pdf/synctex-first-ref", test_synctex_first_ref);
 	g_test_add_func ("/libdocument/factory/gfile", test_factory_gfile);
 	g_test_add_func ("/libdocument/factory/stream", test_factory_stream);
 	g_test_add_func ("/libdocument/factory/stream-no-mime-type",

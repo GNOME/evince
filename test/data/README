@@ -134,6 +134,13 @@ test-dual-sizes.pdf
 	Three empty pages: the first of 600x300 points, the others of
 	200x300 points.
 
+test-synctex-refs.pdf, test-synctex-refs.synctex
+	Three empty pages of 200x300 points and their SyncTeX file.  The
+	first node of every page is a reference to a form: on page one, to
+	a form with a box of line 5 of main.tex; on pages two and three, to
+	a form that does not exist.  Pages one and two also have a box, of
+	lines 2 and 3, at (20, 180)-(120, 200).
+
 test-a11y.pdf
 	Three pages of 200x300 points with three lines of text each, using
 	the non-embedded Helvetica font; only page two has the word

@@ -5701,14 +5701,18 @@ SYNCTEX_INLINE static synctex_ns_s __synctex_replace_ref(synctex_node_p ref) {
     if ((parent = _synctex_tree_parent(ref))) {
         synctex_node_p sibling = __synctex_tree_reset_sibling(ref);
         synctex_node_p arg_sibling = synctex_node_arg_sibling(ref);
-        /*  arg_sibling != NULL because the child of a box
-         *  is always a box boundary, not a ref. */
+        /*  arg_sibling is NULL when ref is the first child of its
+         *  parent, which must not keep a pointer to it. */
         synctex_node_p target = synctex_form_content(ref->class_->scanner, _synctex_data_tag(ref));
         /*  The target is a single node (box)
          *  with children and no siblings. */
         if ((ns.node = __synctex_new_proxy_from_ref_to(ref, target))) {
             /*  Insert this proxy instead of ref. */
-            _synctex_node_set_sibling(arg_sibling,ns.node);
+            if (arg_sibling) {
+                _synctex_node_set_sibling(arg_sibling,ns.node);
+            } else {
+                _synctex_node_set_child(parent,ns.node);
+            }
             /*  Then append the original sibling of ref. */
             _synctex_node_set_sibling(ns.node,sibling);
 #   if defined(SYNCTEX_USE_CHARINDEX)
@@ -5725,7 +5729,12 @@ SYNCTEX_INLINE static synctex_ns_s __synctex_replace_ref(synctex_node_p ref) {
             synctex_node_display(synctex_node_sibling(ref));
 #endif
         } else /*  simply remove ref */ {
-            _synctex_tree_set_sibling(arg_sibling,sibling);
+            if (arg_sibling) {
+                _synctex_tree_set_sibling(arg_sibling,sibling);
+            } else {
+                _synctex_tree_set_arg_sibling(sibling,NULL);
+                _synctex_node_set_child(parent,sibling);
+            }
         }
         __synctex_tree_reset_parent(ref);
     } else {
