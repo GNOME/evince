@@ -136,7 +136,7 @@ po_dir = join_paths(source_root, 'po')
 
 top_inc = include_directories('.')
 
-glib_req_version = '>= 2.75.0'
+glib_req_version = '>= 2.76.0'
 gtk_req_version = '>= 4.12.0'
 libaw_req_version = '>= 1.4.0'
 libxml_req_version = '>= 2.5.0'
