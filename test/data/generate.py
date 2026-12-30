@@ -887,6 +887,43 @@ def make_dual_sizes_pdf():
     w.write(out('test-dual-sizes.pdf'), catalog)
 
 
+def make_synctex_refs():
+    w = PDFWriter()
+    catalog = w.reserve()
+    pages = w.reserve()
+    content = w.stream('', '')
+    kids = []
+    for _ in range(3):
+        kids.append(w.add('<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %d %d] '
+                          '/Contents %d 0 R >>' % (pages, WIDTH, HEIGHT, content)))
+    w.set(pages, '<< /Type /Pages /Kids [%s] /Count %d >>'
+                 % (' '.join('%d 0 R' % kid for kid in kids), len(kids)))
+    w.set(catalog, '<< /Type /Catalog /Pages %d 0 R >>' % pages)
+    w.write(out('test-synctex-refs.pdf'), catalog)
+
+    def sp(points):
+        return round(points * 65536 * 72.27 / 72)
+
+    def box(line, x, y):
+        """A line of text, 100x20 points, with its baseline at (x, y)"""
+        size = '%d,%d,0' % (sp(100), sp(20))
+        return ('[1,{0}:{1},{2}:{3}\n(1,{0}:{1},{2}:{3}\n'
+                'x1,{0}:{4},{2}\n)\n]\n').format(line, sp(x), sp(y), size,
+                                                sp(x + 10))
+
+    with open(out('test-synctex-refs.synctex'), 'w') as f:
+        f.write('SyncTeX Version:1\nInput:1:main.tex\nOutput:pdf\n'
+                'Magnification:1000\nUnit:1\nX Offset:0\nY Offset:0\n'
+                'Content:\n')
+        # In every sheet, the first child is a reference to a form: one that
+        # exists, and one that does not, with and without a sibling
+        f.write('<1\n' + box(5, 0, 0) + '>\n')
+        f.write('{1\nf1:%d,%d\n' % (sp(20), sp(50)) + box(2, 20, 200) + '}1\n')
+        f.write('{2\nf9:0,0\n' + box(3, 20, 200) + '}2\n')
+        f.write('{3\nf9:0,0\n}3\n')
+        f.write('Postamble:\nCount:3\nPost scriptum:\n')
+
+
 def make_a11y_pdf():
     w = PDFWriter()
     catalog = w.reserve()
@@ -965,6 +1002,7 @@ def main():
     make_labels_outline_pdf()
     make_combo_pdf()
     make_dual_sizes_pdf()
+    make_synctex_refs()
     make_a11y_pdf()
     make_many_pages_pdf()
     make_ps()

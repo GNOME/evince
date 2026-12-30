@@ -47,7 +47,9 @@ libdocument_tests = {
 if enable_pdf
   libdocument_tests += {
     'test-ev-document': [],
-    'test-ev-pdf': test_backend_cflags,
+    'test-ev-pdf': test_backend_cflags + [
+      '-DEV_TEST_INTERNAL_SYNCTEX=@0@'.format(external_synctex ? 'FALSE' : 'TRUE'),
+    ],
   }
 endif
 
