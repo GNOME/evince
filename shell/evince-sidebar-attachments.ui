@@ -48,13 +48,6 @@
                 <signal name="prepare" handler="ev_sidebar_attachments_drag_prepare" />
               </object>
             </child>
-            <child>
-              <object class="GtkDropTarget">
-                <property name="formats">GFile</property>
-                <property name="actions">copy</property>
-                <signal name="drop" handler="ev_sidebar_attachments_drop_cb" />
-              </object>
-            </child>
           </object>
         </child>
       </object>

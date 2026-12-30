@@ -5627,30 +5627,6 @@ save_attachment_to_target_file (EvAttachment *attachment,
 	return TRUE;
 }
 
-
-static gboolean
-attachment_bar_save_attachment_cb (EvSidebarAttachments  *attachbar,
-                                   EvAttachment          *attachment,
-                                   const char            *uri,
-                                   EvWindow              *ev_window)
-{
-	GFile    *target_file;
-	gboolean  is_native;
-	gboolean  success;
-
-	target_file = g_file_new_for_uri (uri);
-	is_native = g_file_is_native (target_file);
-
-	success = save_attachment_to_target_file (attachment,
-	                                          target_file,
-	                                          FALSE,
-	                                          is_native,
-	                                          ev_window);
-
-	g_object_unref (target_file);
-	return success;
-}
-
 static void
 find_sidebar_result_activated_cb (EvFindSidebar *find_sidebar,
 				  gint           page,
@@ -7510,7 +7486,6 @@ ev_window_class_init (EvWindowClass *ev_window_class)
 	gtk_widget_class_bind_template_callback (widget_class, sidebar_links_link_model_changed);
 	gtk_widget_class_bind_template_callback (widget_class, sidebar_annots_annot_activated_cb);
 	gtk_widget_class_bind_template_callback (widget_class, attachment_bar_menu_popup_cb);
-	gtk_widget_class_bind_template_callback (widget_class, attachment_bar_save_attachment_cb);
 	gtk_widget_class_bind_template_callback (widget_class, sidebar_layers_visibility_changed);
 
 	/* password view */

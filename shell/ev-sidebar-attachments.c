@@ -57,7 +57,6 @@ enum {
 
 enum {
 	SIGNAL_POPUP_MENU,
-	SIGNAL_SAVE_ATTACHMENT,
 	N_SIGNALS
 };
 
@@ -182,46 +181,6 @@ secondary_button_clicked_cb (GtkGestureClick		*self,
 	ev_sidebar_attachments_popup_menu_show (ev_attachbar, x, y);
 }
 
-/* Presents an overwrite confirmation dialog; returns whether the file
- * should be overwritten.
- */
-static GtkWidget *
-ev_sidebar_attachments_confirm_overwrite_dialog_new (EvSidebarAttachments   *attachbar,
-						     const gchar            *uri)
-{
-	GtkWidget *dialog;
-	GtkNative *native;
-	gchar     *basename;
-	g_autoptr (GFile) file = NULL;
-
-	file = g_file_new_for_uri (uri);
-	basename = g_file_get_basename (file);
-
-	native = gtk_widget_get_native (GTK_WIDGET (attachbar));
-	dialog = adw_message_dialog_new (native ? GTK_WINDOW (native) : NULL,
-	                                 _("A file named “%s” already exists. Do you want to "
-	                                   "replace it?"),
-	                                 basename);
-
-	adw_message_dialog_format_body (ADW_MESSAGE_DIALOG (dialog),
-	                                _("The file “%s” already exists. Replacing"
-	                                  " it will overwrite its contents."), uri);
-
-	adw_message_dialog_add_responses (ADW_MESSAGE_DIALOG (dialog),
-                                	"cancel",  _("_Cancel"),
-                                	"replace", _("_Replace"),
-                                	NULL);
-
-	adw_message_dialog_set_response_appearance (ADW_MESSAGE_DIALOG (dialog), "replace", ADW_RESPONSE_DESTRUCTIVE);
-
-	adw_message_dialog_set_default_response (ADW_MESSAGE_DIALOG (dialog), "cancel");
-	adw_message_dialog_set_close_response (ADW_MESSAGE_DIALOG (dialog), "cancel");
-
-	g_object_set_data_full (G_OBJECT (dialog), "uri", g_strdup (uri), g_free);
-
-	return dialog;
-}
-
 static EvAttachment *
 ev_sidebar_attachments_get_selected_attachment (EvSidebarAttachments *ev_attachbar)
 {
@@ -291,73 +250,6 @@ ev_sidebar_attachments_drag_prepare (GtkDragSource		*source,
 	}
 
 	return gdk_content_provider_new_typed (G_TYPE_FILE, file);
-}
-
-typedef struct {
-	EvAttachment *attachment;
-	EvSidebarAttachments *attachbar;
-	gchar *uri;
-} EvConfirmWriteData;
-
-static void
-response_cb (AdwMessageDialog	*self,
-	     gchar		*response,
-	     gpointer		 user_data)
-{
-	EvConfirmWriteData *data = user_data;
-
-	if (g_strcmp0 (response, "replace"))
-		g_signal_emit (data->attachbar,
-		               signals[SIGNAL_SAVE_ATTACHMENT],
-		               0,
-		               data->attachment,
-		               data->uri,
-		               NULL);
-
-	g_clear_object (&data->attachbar);
-	g_clear_object (&data->attachment);
-	g_free (data->uri);
-	g_free (data);
-
-	gtk_window_destroy (GTK_WINDOW (self));
-}
-
-static gboolean
-ev_sidebar_attachments_drop_cb (GtkDropTarget	*self,
-				const GValue	*value,
-				gdouble		 x,
-				gdouble		 y,
-				gpointer	 user_data)
-{
-	EvSidebarAttachments *ev_attachbar = EV_SIDEBAR_ATTACHMENTS (user_data);
-	EvAttachment *attachment = ev_sidebar_attachments_get_selected_attachment (ev_attachbar);
-	g_autoptr (GFile) file = NULL;
-	g_autofree gchar *uri = NULL;
-	GtkWidget *dialog;
-	g_autofree gchar *filename = NULL;
-	EvConfirmWriteData *data = NULL;
-
-	if (!G_VALUE_HOLDS (value, G_TYPE_FILE) || !attachment)
-		return FALSE;
-
-	file = g_value_get_object (value);
-	uri = g_file_get_uri (file);
-
-	filename = g_filename_from_uri (uri, NULL, NULL);
-	if (!g_file_test (filename, G_FILE_TEST_EXISTS))
-		return FALSE;
-
-	dialog = ev_sidebar_attachments_confirm_overwrite_dialog_new (ev_attachbar, uri);
-
-	data = g_new (EvConfirmWriteData, 1);
-	data->attachment = g_object_ref (attachment);
-	data->attachbar = g_object_ref (ev_attachbar);
-	data->uri = g_strdup (uri);
-	g_signal_connect (dialog, "response", G_CALLBACK (response_cb), attachment);
-
-	g_clear_object (&attachment);
-
-	return TRUE;
 }
 
 static void
@@ -439,7 +331,6 @@ ev_sidebar_attachments_class_init (EvSidebarAttachmentsClass *ev_attachbar_class
 	gtk_widget_class_bind_template_callback (widget_class, icon_view_item_activated_cb);
 	gtk_widget_class_bind_template_callback (widget_class, secondary_button_clicked_cb);
 	gtk_widget_class_bind_template_callback (widget_class, ev_sidebar_attachments_drag_prepare);
-	gtk_widget_class_bind_template_callback (widget_class, ev_sidebar_attachments_drop_cb);
 
 	g_object_class->dispose = ev_sidebar_attachments_dispose;
 	g_object_class->get_property = ev_sidebar_attachments_get_property;
@@ -457,17 +348,6 @@ ev_sidebar_attachments_class_init (EvSidebarAttachmentsClass *ev_attachbar_class
 			      G_TYPE_DOUBLE,
 			      G_TYPE_DOUBLE,
 			      G_TYPE_POINTER);
-
-	signals[SIGNAL_SAVE_ATTACHMENT] =
-		g_signal_new ("save-attachment",
-			      G_TYPE_FROM_CLASS (g_object_class),
-			      G_SIGNAL_RUN_LAST | G_SIGNAL_ACTION,
-			      G_STRUCT_OFFSET (EvSidebarAttachmentsClass, save_attachment),
-			      NULL, NULL,
-			      g_cclosure_marshal_generic,
-			      G_TYPE_BOOLEAN, 2,
-			      G_TYPE_OBJECT,
-		              G_TYPE_STRING);
 
 	g_object_class_override_property (g_object_class, PROP_WIDGET, "main-widget");
 	g_object_class_override_property (g_object_class, PROP_DOCUMENT_MODEL, "document-model");

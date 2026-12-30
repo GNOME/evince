@@ -39,9 +39,6 @@ struct _EvSidebarAttachmentsClass {
 	/* Signals */
 	void (*popup_menu)      (EvSidebarAttachments *ev_attachbar,
 			         EvAttachment         *attachment);
-	void (*save_attachment) (EvSidebarAttachments *ev_attachbar,
-			         EvAttachment         *attachment,
-	                         const char          *uri);
 };
 
 GtkWidget *ev_sidebar_attachments_new          (void);
