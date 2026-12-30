@@ -273,6 +273,38 @@ def make_dvi_color_specials():
         shutil.rmtree(tmp)
 
 
+# A figure that is only found from the directory of the document
+FIGURE_TEX = r'''
+\nopagenumbers
+\parindent=0pt \topskip=0pt
+\shipout\vbox{\kern100pt\hbox{\special{psfile=test-figure.eps}}}
+\end
+'''
+
+FIGURE_EPS = '''%!PS-Adobe-3.0 EPSF-3.0
+%%BoundingBox: 0 0 100 100
+1 0 0 setrgbcolor
+0 0 100 100 rectfill
+showpage
+%%EOF
+'''
+
+
+def make_dvi_figure():
+    with open(out('test-figure.eps'), 'w') as f:
+        f.write(FIGURE_EPS)
+    tmp = tempfile.mkdtemp()
+    try:
+        with open(os.path.join(tmp, 'test-figure.tex'), 'w') as f:
+            f.write(FIGURE_TEX)
+        subprocess.run(['tex', '-interaction=nonstopmode', 'test-figure.tex'],
+                       cwd=tmp, check=True, stdout=subprocess.DEVNULL)
+        shutil.copy(os.path.join(tmp, 'test-figure.dvi'),
+                    out('test-figure.dvi'))
+    finally:
+        shutil.rmtree(tmp)
+
+
 def make_not_an_archive_cbr():
     # Sniffed as a RAR archive, but libarchive cannot open it
     with open(out('not-an-archive.cbr'), 'wb') as f:
@@ -1068,6 +1100,7 @@ def main():
     make_djvu()
     make_dvi()
     make_dvi_color_specials()
+    make_dvi_figure()
     make_not_an_archive_cbr()
     make_xps()
     make_links_djvu()

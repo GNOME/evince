@@ -51,6 +51,10 @@ descend-no-pages.ps
 	An empty page of 200x300 points, with "%%PageOrder: Descend" but
 	without "%%Page:" comments.
 
+test-figure.dvi, test-figure.eps
+	One page with a PostScript figure, a red square of 100x100 points at
+	the usual TeX origin (1in, 1in).  The figure is in the .eps file.
+
 not-an-archive.cbr
 	"Rar!" followed by text: sniffed as a RAR archive, but libarchive
 	cannot open it.

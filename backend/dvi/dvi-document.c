@@ -287,7 +287,7 @@ dvi_document_file_exporter_begin (EvFileExporter        *exporter,
 	if (dvi_document->exporter_opts) {
 		g_string_free (dvi_document->exporter_opts, TRUE);
 	}
-	dvi_document->exporter_opts = g_string_new ("-s ");
+	dvi_document->exporter_opts = g_string_new (NULL);
 }
 
 static void
@@ -302,27 +302,33 @@ dvi_document_file_exporter_do_page (EvFileExporter  *exporter,
 static void
 dvi_document_file_exporter_end (EvFileExporter *exporter)
 {
-	gchar *command_line;
+	DviDocument *dvi_document = DVI_DOCUMENT(exporter);
+	const gchar *filename = dvi_document->context->filename;
+	gchar *argv[] = {
+		"dvipdfm",
+		"-s", dvi_document->exporter_opts->str, /* 1,2,.. */
+		"-o", dvi_document->exporter_filename,
+		(gchar *) filename,
+		NULL
+	};
+	gchar *directory;
+	gchar **env;
 	gint exit_stat;
 	GError *err = NULL;
 	gboolean success;
 
-	DviDocument *dvi_document = DVI_DOCUMENT(exporter);
-	gchar* quoted_filename = g_shell_quote (dvi_document->context->filename);
-
-	command_line = g_strdup_printf ("dvipdfm %s -o %s %s", /* dvipdfm -s 1,2,.., -o exporter_filename dvi_filename */
-					dvi_document->exporter_opts->str,
-					dvi_document->exporter_filename,
-					quoted_filename);
-	g_free (quoted_filename);
-
-	success = g_spawn_command_line_sync (command_line,
-					     NULL,
-					     NULL,
-					     &exit_stat,
-					     &err);
-
-	g_free (command_line);
+	/* dvipdfm looks for the figures in its working directory, where it
+	 * must not leave a missfont.log */
+	directory = g_path_get_dirname (filename);
+	env = g_environ_setenv (g_get_environ (), "MISSFONT_LOG", "/dev/null", TRUE);
+	success = g_spawn_sync (directory, argv, env,
+				G_SPAWN_SEARCH_PATH,
+				NULL, NULL,
+				NULL, NULL,
+				&exit_stat,
+				&err);
+	g_strfreev (env);
+	g_free (directory);
 
 	if (success == FALSE) {
 		g_warning ("Error: %s", err->message);

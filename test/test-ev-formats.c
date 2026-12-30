@@ -924,6 +924,42 @@ test_dvi_info (void)
 	g_object_unref (document);
 }
 
+/* dvipdfm must find the figures, which are next to the document */
+static void
+test_dvi_export_figure (void)
+{
+	g_autofree gchar *dvipdfm = g_find_program_in_path ("dvipdfm");
+	g_autofree gchar *gs = g_find_program_in_path ("gs");
+	g_autofree gchar *output = NULL;
+	g_autofree gchar *uri = NULL;
+	g_autoptr(GError) error = NULL;
+	EvDocument *document, *exported;
+	cairo_surface_t *surface;
+
+	if (!skip_unless (EV_TEST_HAVE_DVI && EV_TEST_HAVE_PDF, "DVI or PDF"))
+		return;
+	if (dvipdfm == NULL || gs == NULL) {
+		g_test_skip ("dvipdfm or Ghostscript not installed");
+		return;
+	}
+
+	output = tmp_filename ("test-ev-formats-XXXXXX.pdf");
+	uri = g_filename_to_uri (output, NULL, NULL);
+
+	document = ev_test_load_document_or_fail ("test-figure.dvi");
+	export_pages (document, EV_FILE_FORMAT_PDF, output);
+	g_object_unref (document);
+
+	exported = ev_document_factory_get_document (uri, &error);
+	g_assert_no_error (error);
+	surface = ev_test_render_page (exported, 0, 0, 1.0);
+	ev_test_assert_pixel (surface, 72 + 50, 72 + 50, RED);
+
+	cairo_surface_destroy (surface);
+	g_object_unref (exported);
+	g_unlink (output);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -960,6 +996,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/backends/xps/link-without-anchor", test_xps_link_without_anchor);
 	g_test_add_func ("/backends/xps/print", test_xps_print);
 	g_test_add_func ("/backends/dvi/info", test_dvi_info);
+	g_test_add_func ("/backends/dvi/export-figure", test_dvi_export_figure);
 
 	result = g_test_run ();
 
