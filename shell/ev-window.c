@@ -3256,8 +3256,7 @@ ev_window_cmd_open_containing_folder (GSimpleAction *action,
 	context = gdk_display_get_app_launch_context (display);
 	gdk_app_launch_context_set_timestamp (context, GDK_CURRENT_TIME);
 
-	/* FIXME: Evince will hang forever when we pass the context here */
-	g_app_info_launch (app, &list, NULL, &error);
+	g_app_info_launch (app, &list, G_APP_LAUNCH_CONTEXT (context), &error);
 
 	if (error != NULL) {
 		gchar *uri;
