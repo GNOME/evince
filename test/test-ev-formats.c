@@ -24,6 +24,7 @@
 #include <unistd.h>
 #include <glib/gstdio.h>
 
+#include "ev-document-private.h"
 #include "ev-test-utils.h"
 
 #if defined (__SANITIZE_ADDRESS__)
@@ -999,12 +1000,49 @@ test_dvi_export_failed (void)
 	g_rmdir (dir);
 }
 
+/* The documents drawn with other fonts than theirs are marked, so that the
+ * window can tell the user */
+static void
+test_dvi_missing_fonts (void)
+{
+	const struct {
+		const gchar *filename;
+		gboolean     missing;
+	} tests[] = {
+		{ "test-font.dvi", FALSE },
+		{ "test-missing-font.dvi", TRUE },
+		{ "test-missing-subfont.dvi", TRUE },
+	};
+	guint i;
+
+	if (!skip_unless (EV_TEST_HAVE_DVI, "DVI"))
+		return;
+
+	for (i = 0; i < G_N_ELEMENTS (tests); i++) {
+		EvDocument *document = ev_test_load_document_or_fail (tests[i].filename);
+
+		g_test_message ("%s", tests[i].filename);
+		g_assert_cmpint (g_object_get_data (G_OBJECT (document),
+						    EV_DOCUMENT_MISSING_FONTS_KEY) != NULL,
+				 ==, tests[i].missing);
+		g_object_unref (document);
+	}
+}
+
 int
 main (int argc, char *argv[])
 {
+	gchar *fonts_dir;
 	int result;
 
 	g_test_init (&argc, &argv, NULL);
+
+	/* Only the TeX fonts of the tests, and do not generate others */
+	fonts_dir = g_test_build_filename (G_TEST_DIST, "data", "texfonts", NULL);
+	g_setenv ("PKFONTS", fonts_dir, TRUE);
+	g_setenv ("VFFONTS", fonts_dir, TRUE);
+	g_setenv ("MKTEXPK", "0", TRUE);
+	g_free (fonts_dir);
 
 	if (!ev_init ())
 		g_error ("No document backends found");
@@ -1037,6 +1075,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/backends/dvi/info", test_dvi_info);
 	g_test_add_func ("/backends/dvi/export-figure", test_dvi_export_figure);
 	g_test_add_func ("/backends/dvi/export-failed", test_dvi_export_failed);
+	g_test_add_func ("/backends/dvi/missing-fonts", test_dvi_missing_fonts);
 
 	result = g_test_run ();
 

@@ -55,6 +55,16 @@ test-figure.dvi, test-figure.eps
 	One page with a PostScript figure, a red square of 100x100 points at
 	the usual TeX origin (1in, 1in).  The figure is in the .eps file.
 
+test-font.dvi, test-missing-font.dvi, test-missing-subfont.dvi
+	One page with an "A".  Its font is, in that order: evfont, which is
+	in texfonts/; evmissing, which does not exist; and evvirtual, a
+	virtual font in texfonts/ that takes its "A" from evmissing.
+
+texfonts/
+	The fonts of those documents, and a cmr10 that replaces the missing
+	ones, so that the tests need no TeX fonts.  The "A" of evfont and
+	cmr10 is a black square.
+
 not-an-archive.cbr
 	"Rar!" followed by text: sniffed as a RAR archive, but libarchive
 	cannot open it.

@@ -219,6 +219,9 @@ if enable_viewer and enable_pdf
                  'test-ev-properties-fonts', 'test-ev-thumbnail-frames',
                  'test-ev-sidebar-thumbnails', 'test-ev-window-annotations',
                  'test-ev-containing-folder']
+  if backends.has_key('dvi')
+    shell_tests += 'test-ev-missing-fonts'
+  endif
   # There are no portals without gio-unix
   if gio_unix_dep.found()
     shell_tests += 'test-ev-external-links'
