@@ -1968,20 +1968,13 @@ export_unix_print_dialog_response_cb (GtkDialog              *dialog,
 	export->current_page = gtk_print_unix_dialog_get_current_page (GTK_PRINT_UNIX_DIALOG (dialog));
 
         if (!ev_print_operation_export_update_ranges (export)) {
-		GtkWidget *message_dialog;
+		GtkAlertDialog *message_dialog;
 
-		message_dialog = gtk_message_dialog_new (GTK_WINDOW (dialog),
-						 GTK_DIALOG_MODAL,
-						 GTK_MESSAGE_WARNING,
-						 GTK_BUTTONS_CLOSE,
-						 "%s", _("Invalid page selection"));
-		gtk_window_set_title (GTK_WINDOW (message_dialog), _("Warning"));
-		gtk_message_dialog_format_secondary_text (GTK_MESSAGE_DIALOG (message_dialog),
-							  "%s", _("Your print range selection does not include any pages"));
-		g_signal_connect (message_dialog, "response",
-				  G_CALLBACK (gtk_window_destroy),
-				  NULL);
-		gtk_widget_set_visible (message_dialog, TRUE);
+		message_dialog = gtk_alert_dialog_new ("%s", _("Invalid page selection"));
+		gtk_alert_dialog_set_detail (message_dialog,
+					     _("Your print range selection does not include any pages"));
+		gtk_alert_dialog_show (message_dialog, GTK_WINDOW (dialog));
+		g_object_unref (message_dialog);
 
 		return;
 	}

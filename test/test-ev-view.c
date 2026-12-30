@@ -1737,6 +1737,16 @@ find_print_dialogs (PrintDialogs *dialogs)
 	g_list_free (toplevels);
 }
 
+static gboolean
+has_message_dialog (void)
+{
+	PrintDialogs dialogs = { NULL, NULL };
+
+	find_print_dialogs (&dialogs);
+
+	return dialogs.message_dialog != NULL;
+}
+
 static void
 count_status_cb (EvPrintOperation *op,
 		 gint             *n_status)
@@ -1858,7 +1868,8 @@ test_print_export_range_past_end (gconstpointer data)
 			g_source_remove (timeout_id);
 		g_assert_cmpint (n_status, ==, 0);
 		g_assert_nonnull (dialogs.message_dialog);
-		gtk_window_destroy (GTK_WINDOW (dialogs.message_dialog));
+		gtk_dialog_response (GTK_DIALOG (dialogs.message_dialog), GTK_RESPONSE_CLOSE);
+		ev_test_wait_until (!has_message_dialog ());
 		g_assert_false (has_open_file ("evince_print."));
 
 		/* Issue #95: a single page has no even sheets */
