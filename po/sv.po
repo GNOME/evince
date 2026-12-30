@@ -1,9 +1,9 @@
 # Swedish messages for evince.
-# Copyright © 2004-2024 Free Software Foundation, Inc.
+# Copyright © 2004-2026 Free Software Foundation, Inc.
 # Christian Rose <menthos@menthos.com>, 2004, 2005.
 # Daniel Nylander <po@danielnylander.se>, 2006, 2007, 2008, 2009, 2010, 2011, 2012.
 # Erik Hellberg <hellberg.erik@outlook.com>, 2014.
-# Anders Jonsson <anders.jonsson@norsjovallen.se>, 2014, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024.
+# Anders Jonsson <anders.jonsson@norsjovallen.se>, 2014, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2026.
 # Sebastian Rasmussen <sebras@gmail.com>, 2015, 2016.
 # Luna Jernberg <droidbittin@gmail.com>, 2021, 2022.
 #
@@ -13,9 +13,9 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: evince\n"
-"Report-Msgid-Bugs-To: https://gitlab.gnome.org/GNOME/evince/issues\n"
-"POT-Creation-Date: 2024-01-19 13:35+0000\n"
-"PO-Revision-Date: 2024-01-19 17:11+0100\n"
+"Report-Msgid-Bugs-To: https://gitlab.gnome.org/GNOME/evince/issues/\n"
+"POT-Creation-Date: 2026-12-30 11:26+0000\n"
+"PO-Revision-Date: 2026-12-30 14:06+0100\n"
 "Last-Translator: Anders Jonsson <anders.jonsson@norsjovallen.se>\n"
 "Language-Team: Swedish <tp-sv@listor.tp-sv.se>\n"
 "Language: sv\n"
@@ -23,7 +23,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
-"X-Generator: Poedit 3.4.2\n"
+"X-Generator: Poedit 3.10\n"
 
 #: backend/comics/comics-document.c:190 backend/comics/comics-document.c:261
 msgid "File is corrupted"
@@ -48,17 +48,16 @@ msgstr "Inte en MIME-typ för en serietidning: %s"
 
 #: backend/comics/comics-document.c:322
 msgid ""
-"libarchive lacks support for this comic book’s compression, please contact "
-"your distributor"
+"libarchive lacks support for this comic book’s compression, please contact your "
+"distributor"
 msgstr ""
-"libarchive saknar stöd för den här serietidningens komprimering, kontakta "
-"din distributör"
+"libarchive saknar stöd för den här serietidningens komprimering, kontakta din distributör"
 
 #: backend/comics/comics-document.c:362
 msgid "Can not get local path for archive"
 msgstr "Kan inte hitta lokal sökväg för arkiv"
 
-#: backend/comics/comicsdocument.evince-backend.desktop.in.in:4
+#: backend/comics/comicsdocument.evince-backend.desktop.in.in:3
 #: backend/comics/evince-comicsdocument.metainfo.xml.in.in:5
 msgid "Comic Books"
 msgstr "Serietidningar"
@@ -67,19 +66,16 @@ msgstr "Serietidningar"
 msgid "Adds support for reading comic books"
 msgstr "Lägger till stöd för att läsa serietidningar"
 
-#: backend/djvu/djvu-document.c:179
+#: backend/djvu/djvu-document.c:183
 msgid "DjVu document has incorrect format"
 msgstr "DjVu-dokumentet har ett felaktigt format"
 
-#: backend/djvu/djvu-document.c:266
+#: backend/djvu/djvu-document.c:270
 msgid ""
-"The document is composed of several files. One or more of these files cannot "
-"be accessed."
-msgstr ""
-"Dokumentet består av flera filer. En eller flera av dessa filer går inte "
-"komma åt."
+"The document is composed of several files. One or more of these files cannot be accessed."
+msgstr "Dokumentet består av flera filer. En eller flera av dessa filer går inte komma åt."
 
-#: backend/djvu/djvudocument.evince-backend.desktop.in.in:4
+#: backend/djvu/djvudocument.evince-backend.desktop.in.in:3
 #: backend/djvu/evince-djvudocument.metainfo.xml.in.in:5
 msgid "DjVu Documents"
 msgstr "DjVu-dokument"
@@ -88,11 +84,11 @@ msgstr "DjVu-dokument"
 msgid "Adds support for reading DjVu documents"
 msgstr "Lägger till stöd för att läsa DjVu-dokument"
 
-#: backend/dvi/dvi-document.c:110
+#: backend/dvi/dvi-document.c:113
 msgid "DVI document has incorrect format"
 msgstr "DVI-dokumentet har felaktigt format"
 
-#: backend/dvi/dvidocument.evince-backend.desktop.in.in:4
+#: backend/dvi/dvidocument.evince-backend.desktop.in.in:3
 #: backend/dvi/evince-dvidocument.metainfo.xml.in.in:5
 msgid "DVI Documents"
 msgstr "DVI-dokument"
@@ -102,7 +98,7 @@ msgid "Adds support for reading DVI documents"
 msgstr "Lägger till stöd för att läsa DVI-dokument"
 
 #: backend/pdf/evince-pdfdocument.metainfo.xml.in.in:5
-#: backend/pdf/pdfdocument.evince-backend.desktop.in.in:5
+#: backend/pdf/pdfdocument.evince-backend.desktop.in.in:4
 msgid "PDF Documents"
 msgstr "PDF-dokument"
 
@@ -111,65 +107,64 @@ msgid "Adds support for reading PDF Documents"
 msgstr "Lägger till stöd för att läsa PDF-dokument"
 
 #. translators: this is the document security state
-#: backend/pdf/ev-poppler.c:726 backend/pdf/ev-poppler.c:732
+#: backend/pdf/ev-poppler.c:732 backend/pdf/ev-poppler.c:738
 #: properties/ev-properties-view.c:429
 msgid "Yes"
 msgstr "Ja"
 
 #. translators: this is the document security state
-#: backend/pdf/ev-poppler.c:729 backend/pdf/ev-poppler.c:732
+#: backend/pdf/ev-poppler.c:735 backend/pdf/ev-poppler.c:738
 #: properties/ev-properties-view.c:431
 msgid "No"
 msgstr "Nej"
 
-#: backend/pdf/ev-poppler.c:868
+#: backend/pdf/ev-poppler.c:877
 msgid "Type 1"
 msgstr "Typ 1"
 
-#: backend/pdf/ev-poppler.c:870
+#: backend/pdf/ev-poppler.c:879
 msgid "Type 1C"
 msgstr "Typ 1C"
 
-#: backend/pdf/ev-poppler.c:872
+#: backend/pdf/ev-poppler.c:881
 msgid "Type 3"
 msgstr "Typ 3"
 
-#: backend/pdf/ev-poppler.c:874
+#: backend/pdf/ev-poppler.c:883
 msgid "TrueType"
 msgstr "Truetype"
 
-#: backend/pdf/ev-poppler.c:876
+#: backend/pdf/ev-poppler.c:885
 msgid "Type 1 (CID)"
 msgstr "Typ 1 (CID)"
 
-#: backend/pdf/ev-poppler.c:878
+#: backend/pdf/ev-poppler.c:887
 msgid "Type 1C (CID)"
 msgstr "Typ 1C (CID)"
 
-#: backend/pdf/ev-poppler.c:880
+#: backend/pdf/ev-poppler.c:889
 msgid "TrueType (CID)"
 msgstr "Truetype (CID)"
 
-#: backend/pdf/ev-poppler.c:882
+#: backend/pdf/ev-poppler.c:891
 msgid "Unknown font type"
 msgstr "Okänd typsnittstyp"
 
-#: backend/pdf/ev-poppler.c:926
+#: backend/pdf/ev-poppler.c:935
 msgid ""
-"This document contains non-embedded fonts that are not from the PDF Standard "
-"14 fonts. If the substitute fonts selected by fontconfig are not the same as "
-"the fonts used to create the PDF, the rendering may not be correct."
+"This document contains non-embedded fonts that are not from the PDF Standard 14 fonts. "
+"If the substitute fonts selected by fontconfig are not the same as the fonts used to "
+"create the PDF, the rendering may not be correct."
 msgstr ""
-"Detta dokument innehåller ej inbäddade typsnitt som ej är del av PDF-"
-"standardens 14 typsnitt.  Om de ersättande typsnitten som är valda av "
-"fontconfig inte är desamma som typsnitten som användes när PDF-filen "
-"skapades så kan renderingen bli felaktig."
+"Detta dokument innehåller ej inbäddade typsnitt som ej är del av PDF-standardens 14 "
+"typsnitt.  Om de ersättande typsnitten som är valda av fontconfig inte är desamma som "
+"typsnitten som användes när PDF-filen skapades så kan renderingen bli felaktig."
 
-#: backend/pdf/ev-poppler.c:931
+#: backend/pdf/ev-poppler.c:940
 msgid "All fonts are either standard or embedded."
 msgstr "Alla typsnitten är antingen standard eller inbäddade."
 
-#: backend/pdf/ev-poppler.c:961
+#: backend/pdf/ev-poppler.c:970
 msgid "No name"
 msgstr "Inget namn"
 
@@ -183,20 +178,20 @@ msgstr "Inget namn"
 #. Author: None
 #. Keywords: None
 #.
-#: backend/pdf/ev-poppler.c:970 libview/ev-print-operation.c:2691
+#: backend/pdf/ev-poppler.c:979 libview/ev-print-operation.c:2684
 #: properties/ev-properties-view.c:230
 msgid "None"
 msgstr "Ingen"
 
-#: backend/pdf/ev-poppler.c:978
+#: backend/pdf/ev-poppler.c:987
 msgid "Embedded subset"
 msgstr "Inbyggd delmängd"
 
-#: backend/pdf/ev-poppler.c:980
+#: backend/pdf/ev-poppler.c:989
 msgid "Embedded"
 msgstr "Inbyggd"
 
-#: backend/pdf/ev-poppler.c:982
+#: backend/pdf/ev-poppler.c:991
 msgid "Not embedded"
 msgstr "Inte inbyggd"
 
@@ -205,7 +200,7 @@ msgstr "Inte inbyggd"
 #. * type. Example:
 #. * "Type 1 (One of the Standard 14 Fonts)"
 #.
-#: backend/pdf/ev-poppler.c:989
+#: backend/pdf/ev-poppler.c:998
 msgid " (One of the Standard 14 Fonts)"
 msgstr " (Ett av de 14 standardtypsnitten)"
 
@@ -214,7 +209,7 @@ msgstr " (Ett av de 14 standardtypsnitten)"
 #. * type. Example:
 #. * "TrueType (Not one of the Standard 14 Fonts)"
 #.
-#: backend/pdf/ev-poppler.c:996
+#: backend/pdf/ev-poppler.c:1005
 msgid " (Not one of the Standard 14 Fonts)"
 msgstr " (Inte ett av de 14 standardtypsnitten)"
 
@@ -228,7 +223,7 @@ msgstr " (Inte ett av de 14 standardtypsnitten)"
 #. * Substituting with TeXGyreTermes-Regular
 #. * (/usr/share/textmf/.../texgyretermes-regular.otf)
 #.
-#: backend/pdf/ev-poppler.c:1015
+#: backend/pdf/ev-poppler.c:1024
 #, c-format
 msgid ""
 "%s%s\n"
@@ -252,7 +247,7 @@ msgstr ""
 #. * Encoding: Custom
 #. * Embedded subset
 #.
-#: backend/pdf/ev-poppler.c:1033
+#: backend/pdf/ev-poppler.c:1042
 #, c-format
 msgid ""
 "%s%s\n"
@@ -264,7 +259,7 @@ msgstr ""
 "%s"
 
 #: backend/ps/evince-psdocument.metainfo.xml.in.in:5
-#: backend/ps/psdocument.evince-backend.desktop.in.in:5
+#: backend/ps/psdocument.evince-backend.desktop.in.in:4
 msgid "PostScript Documents"
 msgstr "Postscript-dokument"
 
@@ -283,7 +278,7 @@ msgid "Failed to save document “%s”"
 msgstr "Misslyckades med att spara dokumentet ”%s”"
 
 #: backend/tiff/evince-tiffdocument.metainfo.xml.in.in:5
-#: backend/tiff/tiffdocument.evince-backend.desktop.in.in:4
+#: backend/tiff/tiffdocument.evince-backend.desktop.in.in:3
 msgid "TIFF Documents"
 msgstr "TIFF-dokument"
 
@@ -296,7 +291,7 @@ msgid "Invalid document"
 msgstr "Ogiltigt dokument"
 
 #: backend/xps/evince-xpsdocument.metainfo.xml.in.in:5
-#: backend/xps/xpsdocument.evince-backend.desktop.in.in:5
+#: backend/xps/xpsdocument.evince-backend.desktop.in.in:4
 msgid "XPS Documents"
 msgstr "XPS-dokument"
 
@@ -305,25 +300,21 @@ msgid "Adds support for reading XPS documents"
 msgstr "Lägger till stöd för att läsa XPS-dokument"
 
 #. Manually set name and icon
-#: data/org.gnome.Evince.desktop.in.in:3
-#: data/org.gnome.Evince.metainfo.xml.in:23 shell/ev-window-title.c:131
-#: shell/main.c:300
+#: data/org.gnome.Evince.desktop.in.in:2 data/org.gnome.Evince.metainfo.xml.in:23
+#: shell/ev-window-title.c:131 shell/main.c:369
 msgid "Document Viewer"
 msgstr "Dokumentvisare"
 
-#: data/org.gnome.Evince.desktop.in.in:4
+#: data/org.gnome.Evince.desktop.in.in:3
 msgid "View multi-page documents"
 msgstr "Visa dokument med flera sidor"
 
 #. Translators: Search terms to find this application. Do NOT translate or localize the semicolons! The list MUST also end with a semicolon!
-#: data/org.gnome.Evince.desktop.in.in:6
-msgid ""
-"pdf;ps;postscript;dvi;xps;djvu;tiff;document;presentation;viewer;evince;"
-msgstr ""
-"pdf;ps;postscript;dvi;xps;djvu;tiff;dokument;presentation;visare;bläddrare;"
-"evince;"
+#: data/org.gnome.Evince.desktop.in.in:5
+msgid "pdf;ps;postscript;dvi;xps;djvu;tiff;document;presentation;viewer;evince;"
+msgstr "pdf;ps;postscript;dvi;xps;djvu;tiff;dokument;presentation;visare;bläddrare;evince;"
 
-#: data/org.gnome.Evince.desktop.in.in:19
+#: data/org.gnome.Evince.desktop.in.in:18
 msgid "New Window"
 msgstr "Nytt fönster"
 
@@ -334,8 +325,8 @@ msgstr "Åsidosätt dokumentbegränsningar"
 #: data/org.gnome.Evince.gschema.xml:15
 msgid "Override document restrictions, like restriction to copy or to print."
 msgstr ""
-"Åsidosätt dokumentbegränsningar, som till exempel begränsning i att kopiera "
-"eller att skriva ut."
+"Åsidosätt dokumentbegränsningar, som till exempel begränsning i att kopiera eller att "
+"skriva ut."
 
 #: data/org.gnome.Evince.gschema.xml:19
 msgid "Automatically reload the document"
@@ -347,8 +338,7 @@ msgstr "Dokumentet läses in automatiskt vid ändring av filen."
 
 #: data/org.gnome.Evince.gschema.xml:24
 msgid "The URI of the directory last used to open or save a document"
-msgstr ""
-"URI på katalogen som senast användes för att öppna eller spara ett dokument"
+msgstr "URI på katalogen som senast användes för att öppna eller spara ett dokument"
 
 #: data/org.gnome.Evince.gschema.xml:28
 msgid "The URI of the directory last used to save a picture"
@@ -360,19 +350,14 @@ msgstr "Sidans cachestorlek i MiB"
 
 #: data/org.gnome.Evince.gschema.xml:33
 msgid ""
-"The maximum size that will be used to cache rendered pages, limits maximum "
-"zoom level."
+"The maximum size that will be used to cache rendered pages, limits maximum zoom level."
 msgstr ""
-"Den maximala storleken som kommer att användas för att cacha renderade "
-"sidor, vilket begränsar den maximala zoomnivån."
+"Den maximala storleken som kommer att användas för att cacha renderade sidor, vilket "
+"begränsar den maximala zoomnivån."
 
 #: data/org.gnome.Evince.gschema.xml:37
-msgid ""
-"Show a dialog to confirm that the user wants to activate the caret "
-"navigation."
-msgstr ""
-"Visa en dialog för bekräftelse på att användaren vill aktivera "
-"markörnavigering."
+msgid "Show a dialog to confirm that the user wants to activate the caret navigation."
+msgstr "Visa en dialog för bekräftelse på att användaren vill aktivera markörnavigering."
 
 #: data/org.gnome.Evince.gschema.xml:41
 msgid "Allow links to change the zoom level."
@@ -380,38 +365,29 @@ msgstr "Tillåt länkar att ändra zoomnivån."
 
 #: data/org.gnome.Evince.gschema.xml:49
 msgid "Check spelling when writing annotation notes or filling text forms."
-msgstr ""
-"Kontrollera stavning vid skrivande av kommentarer eller ifyllande av "
-"textformulär."
+msgstr "Kontrollera stavning vid skrivande av kommentarer eller ifyllande av textformulär."
 
 #: data/org.gnome.Evince.gschema.xml:53
 msgid "Show a side bar next to the document to help navigate the document."
-msgstr ""
-"Visa en sidopanel intill dokumentet för hjälp med att navigera dokumentet."
+msgstr "Visa en sidopanel intill dokumentet för hjälp med att navigera dokumentet."
 
 #: data/org.gnome.Evince.gschema.xml:63
 msgid "Set the default zoom level to display a document."
 msgstr "Ställ in standardzoomnivån för att visa dokument."
 
 #: data/org.gnome.Evince.gschema.xml:70
-msgid ""
-"Display the document as a continuous stream of pages instead of page at a "
-"time."
+msgid "Display the document as a continuous stream of pages instead of page at a time."
 msgstr ""
-"Visa dokumentet som en kontinuerlig ström av sidor i stället för en sida åt "
-"gången."
+"Visa dokumentet som en kontinuerlig ström av sidor i stället för en sida åt gången."
 
 #: data/org.gnome.Evince.gschema.xml:74
 msgid "Show two pages side by side."
 msgstr "Visa två sidor bredvid varandra."
 
 #: data/org.gnome.Evince.gschema.xml:78
-msgid ""
-"Show the first page (odd page) on the left (when displaying two pages side "
-"by side)"
+msgid "Show the first page (odd page) on the left (when displaying two pages side by side)"
 msgstr ""
-"Visa den första sidan (udda) till vänster (vid visning av två sidor bredvid "
-"varandra)"
+"Visa den första sidan (udda) till vänster (vid visning av två sidor bredvid varandra)"
 
 #: data/org.gnome.Evince.metainfo.xml.in:24
 msgid "Document viewer for popular document formats"
@@ -419,19 +395,19 @@ msgstr "Dokumentvisare för populära dokumentformat"
 
 #: data/org.gnome.Evince.metainfo.xml.in:26
 msgid ""
-"A document viewer for the GNOME desktop. You can view, search or annotate "
-"documents in many different formats."
+"A document viewer for the GNOME desktop. You can view, search or annotate documents in "
+"many different formats."
 msgstr ""
-"En dokumentvisare för GNOME-skrivbordet. Du kan visa, söka eller kommentera "
-"dokument i många olika format."
+"En dokumentvisare för GNOME-skrivbordet. Du kan visa, söka eller kommentera dokument i "
+"många olika format."
 
 #: data/org.gnome.Evince.metainfo.xml.in:27
 msgid ""
-"Evince supports documents in: PDF, PS, EPS, XPS, DjVu, TIFF, DVI (with "
-"SyncTeX), and Comic Books archives (CBR, CBT, CBZ, CB7)."
+"Evince supports documents in: PDF, PS, EPS, XPS, DjVu, TIFF, DVI (with SyncTeX), and "
+"Comic Books archives (CBR, CBT, CBZ, CB7)."
 msgstr ""
-"Evince stöder dokument i: PDF, PS, EPS, XPS, DjVu, TIFF, DVI (med SyncTeX) "
-"och serietidningsarkiv (CBR, CBT, CBZ, CB7)."
+"Evince stöder dokument i: PDF, PS, EPS, XPS, DjVu, TIFF, DVI (med SyncTeX) och "
+"serietidningsarkiv (CBR, CBT, CBZ, CB7)."
 
 #: data/org.gnome.Evince.metainfo.xml.in:35
 msgid "A clear, simple UI"
@@ -441,30 +417,29 @@ msgstr "Ett rent, enkelt användargränssnitt"
 msgid "Advanced highlighting and annotation"
 msgstr "Avancerade färgmarkeringar och kommentarer"
 
-#. developer_name tag deprecated with Appstream 1.0
-#: data/org.gnome.Evince.metainfo.xml.in:49
+#: data/org.gnome.Evince.metainfo.xml.in:50
 msgid "The GNOME Project"
 msgstr "GNOME-projektet"
 
-#: data/org.gnome.Evince-previewer.desktop.in.in:3
+#: data/org.gnome.Evince-previewer.desktop.in.in:2
 msgid "Print Preview"
 msgstr "Förhandsvy av utskrift"
 
-#: data/org.gnome.Evince-previewer.desktop.in.in:4
+#: data/org.gnome.Evince-previewer.desktop.in.in:3
 msgid "Preview before printing"
 msgstr "Förhandsvy innan utskrivning"
 
-#: libdocument/ev-attachment.c:310 libdocument/ev-attachment.c:331
+#: libdocument/ev-attachment.c:324 libdocument/ev-attachment.c:345
 #, c-format
 msgid "Couldn’t save attachment “%s”: %s"
 msgstr "Kunde inte spara bilagan ”%s”: %s"
 
-#: libdocument/ev-attachment.c:378
+#: libdocument/ev-attachment.c:394
 #, c-format
 msgid "Couldn’t open attachment “%s”: %s"
 msgstr "Kunde inte öppna bilagan ”%s”: %s"
 
-#: libdocument/ev-attachment.c:417
+#: libdocument/ev-attachment.c:433
 #, c-format
 msgid "Couldn’t open attachment “%s”"
 msgstr "Kunde inte öppna bilagan ”%s”"
@@ -475,49 +450,49 @@ msgstr "Kunde inte öppna bilagan ”%s”"
 msgid "File type %s (%s) is not supported"
 msgstr "Filtypen %s (%s) stöds inte"
 
-#: libdocument/ev-document-factory.c:370 libdocument/ev-file-helpers.c:417
-#: libdocument/ev-file-helpers.c:463 libdocument/ev-file-helpers.c:482
-#: libdocument/ev-file-helpers.c:563 libdocument/ev-file-helpers.c:572
+#: libdocument/ev-document-factory.c:375 libdocument/ev-file-helpers.c:426
+#: libdocument/ev-file-helpers.c:472 libdocument/ev-file-helpers.c:491
+#: libdocument/ev-file-helpers.c:572 libdocument/ev-file-helpers.c:581
 msgid "Unknown MIME Type"
 msgstr "Okänd MIME-typ"
 
-#: libdocument/ev-document-factory.c:637
+#: libdocument/ev-document-factory.c:657
 msgid "All Documents"
 msgstr "Alla dokument"
 
-#: libdocument/ev-document-factory.c:664 shell/ev-utils.c:272
+#: libdocument/ev-document-factory.c:684 shell/ev-utils.c:272
 msgid "All Files"
 msgstr "Alla filer"
 
-#: libdocument/ev-file-helpers.c:157
+#: libdocument/ev-file-helpers.c:160
 #, c-format
 msgid "Failed to create a temporary file: %s"
 msgstr "Misslyckades med att skapa en temporärfil: %s"
 
-#: libdocument/ev-file-helpers.c:234
+#: libdocument/ev-file-helpers.c:237
 #, c-format
 msgid "Failed to create a temporary directory: %s"
 msgstr "Misslyckades med att skapa en temporär katalog: %s"
 
-#: libdocument/ev-xmp.c:350
+#: libdocument/ev-xmp.c:375
 msgid "This work is in the Public Domain"
 msgstr "Detta är ett publikt verk"
 
-#: libmisc/ev-page-action-widget.c:90 libmisc/ev-page-action-widget.c:129
+#: libmisc/ev-page-action-widget.c:91 libmisc/ev-page-action-widget.c:130
 #, c-format
 msgid "(%d of %d)"
 msgstr "(%d av %d)"
 
 # Borde buggrapporteras.
 #
-#: libmisc/ev-page-action-widget.c:92 libmisc/ev-page-action-widget.c:133
+#: libmisc/ev-page-action-widget.c:93 libmisc/ev-page-action-widget.c:134
 #, c-format
 msgid "of %d"
 msgstr "av %d"
 
-#: libmisc/ev-page-action-widget.c:201 shell/ev-history.c:454
-#: shell/ev-sidebar-bookmarks.c:343 shell/ev-window.c:954
-#: shell/ev-window.c:5159
+#: libmisc/ev-page-action-widget.c:261 shell/ev-history.c:454
+#: shell/ev-sidebar-annotations.c:395 shell/ev-sidebar-bookmarks.c:349
+#: shell/ev-window.c:962 shell/ev-window.c:5391
 #, c-format
 msgid "Page %s"
 msgstr "Sida %s"
@@ -546,22 +521,84 @@ msgstr "Sök föregående förekomst av söksträngen"
 msgid "Find next occurrence of the search string"
 msgstr "Sök nästa förekomst av söksträngen"
 
-#: libview/ev-jobs.c:625
+#: libview/ev-annotation-accessible.c:47 shell/ev-annotation-properties-dialog.c:100
+msgid "Note"
+msgstr "Notering"
+
+#: libview/ev-annotation-accessible.c:50
+msgid "Attachment"
+msgstr "Bilaga"
+
+#: libview/ev-annotation-accessible.c:55 shell/ev-annotation-properties-dialog.c:126
+msgid "Highlight"
+msgstr "Markering"
+
+#: libview/ev-annotation-accessible.c:57 shell/ev-annotation-properties-dialog.c:127
+msgid "Strike out"
+msgstr "Genomstrykning"
+
+#: libview/ev-annotation-accessible.c:59 shell/ev-annotation-properties-dialog.c:128
+msgid "Underline"
+msgstr "Understrykning"
+
+#: libview/ev-annotation-accessible.c:61 shell/ev-annotation-properties-dialog.c:129
+msgid "Squiggly"
+msgstr "Vågig"
+
+#: libview/ev-annotation-accessible.c:67
+msgid "Annotation"
+msgstr "Kommentar"
+
+#: libview/ev-annotation-accessible.c:186
+msgid "Opens the attachment"
+msgstr "Öppnar bilagan"
+
+#: libview/ev-annotation-accessible.c:188
+msgid "Shows the annotation window"
+msgstr "Visar kommentarsfönstret"
+
+#. Translators: %1$s is the annotation type (e.g. "Note"), %2$s its author
+#: libview/ev-annotation-accessible.c:219
+#, c-format
+msgid "%1$s by %2$s"
+msgstr "%1$s av %2$s"
+
+#: libview/ev-form-field-accessible.c:183
+msgid "Presses the button"
+msgstr "Trycker på knappen"
+
+#: libview/ev-form-field-accessible.c:185
+msgid "Toggles the check box"
+msgstr "Markerar/avmarkerar kryssrutan"
+
+#: libview/ev-form-field-accessible.c:187
+msgid "Selects the radio button"
+msgstr "Väljer radioknappen"
+
+#: libview/ev-form-field-accessible.c:194
+msgid "Edits the text field"
+msgstr "Redigerar textfältet"
+
+#: libview/ev-form-field-accessible.c:196
+msgid "Opens the choice field"
+msgstr "Öppnar valfältet"
+
+#: libview/ev-jobs.c:628
 #, c-format
 msgid "Failed to render page %d: %s"
 msgstr "Misslyckades med att rendera sida %d: %s"
 
-#: libview/ev-jobs.c:632
+#: libview/ev-jobs.c:635
 #, c-format
 msgid "Failed to render page %d"
 msgstr "Misslyckades med att rendera sida %d"
 
-#: libview/ev-jobs.c:878
+#: libview/ev-jobs.c:904
 #, c-format
 msgid "Failed to create thumbnail for page %d"
 msgstr "Misslyckades med att skapa en miniatyrbild för sida %d"
 
-#: libview/ev-jobs.c:2288
+#: libview/ev-jobs.c:2330
 #, c-format
 msgid "Failed to print page %d: %s"
 msgstr "Misslyckades med att skriva ut sida %d: %s"
@@ -590,99 +627,99 @@ msgstr "Förbereder utskrift…"
 msgid "Printing page %d of %d…"
 msgstr "Skriver ut sida %d av %d…"
 
-#: libview/ev-print-operation.c:1561 libview/ev-print-operation.c:2028
+#: libview/ev-print-operation.c:832
+msgid "The document could not be converted for printing"
+msgstr "Dokumentet kunde inte konverteras för utskrift"
+
+#: libview/ev-print-operation.c:1549 libview/ev-print-operation.c:2017
 msgid "Your print range selection does not include any pages"
 msgstr "Ditt val av utskriftsintervall inkluderar inte några sidor"
 
 #. translators: Title of the print dialog
-#: libview/ev-print-operation.c:1702 libview/ev-print-operation.c:1800
-#: libview/ev-print-operation.c:2079
+#: libview/ev-print-operation.c:1690 libview/ev-print-operation.c:1788
+#: libview/ev-print-operation.c:2068
 msgid "Print"
 msgstr "Skriv ut"
 
-#: libview/ev-print-operation.c:2002
+#: libview/ev-print-operation.c:1991
 msgid "Requested format is not supported by this printer."
 msgstr "Begärt format stöds inte på denna skrivare."
 
-#: libview/ev-print-operation.c:2025
+#: libview/ev-print-operation.c:2014
 msgid "Invalid page selection"
 msgstr "Ogiltigt sidval"
 
-#: libview/ev-print-operation.c:2026
+#: libview/ev-print-operation.c:2015
 msgid "Warning"
 msgstr "Varning"
 
-#: libview/ev-print-operation.c:2685
+#: libview/ev-print-operation.c:2678
 msgid "Page Scaling:"
 msgstr "Sidskalning:"
 
-#: libview/ev-print-operation.c:2692
+#: libview/ev-print-operation.c:2685
 msgid "Shrink to Printable Area"
 msgstr "Förminska till utskrivningsbart område"
 
-#: libview/ev-print-operation.c:2693
+#: libview/ev-print-operation.c:2686
 msgid "Fit to Printable Area"
 msgstr "Anpassa till utskrivningsbart område"
 
-#: libview/ev-print-operation.c:2696
+#: libview/ev-print-operation.c:2689
 msgid ""
-"Scale document pages to fit the selected printer page. Select from one of "
-"the following:\n"
+"Scale document pages to fit the selected printer page. Select from one of the "
+"following:\n"
 "\n"
 "• “None”: No page scaling is performed.\n"
 "\n"
-"• “Shrink to Printable Area”: Document pages larger than the printable area "
-"are reduced to fit the printable area of the printer page.\n"
+"• “Shrink to Printable Area”: Document pages larger than the printable area are reduced "
+"to fit the printable area of the printer page.\n"
 "\n"
-"• “Fit to Printable Area”: Document pages are enlarged or reduced as "
-"required to fit the printable area of the printer page.\n"
+"• “Fit to Printable Area”: Document pages are enlarged or reduced as required to fit the "
+"printable area of the printer page.\n"
 msgstr ""
-"Skala dokumentsidor för att passa den valda skrivarsidan. Välj från en av "
-"följande:\n"
+"Skala dokumentsidor för att passa den valda skrivarsidan. Välj från en av följande:\n"
 "\n"
 "• ”Ingen”: Ingen sidskalning genomförs.\n"
 "\n"
-"• ”Förminska till utskrivningsbart område”: Dokumentsidor större än det "
-"utskrivningsbara området minskas för att passa det utskrivningsbara området "
-"för skrivarsidan.\n"
+"• ”Förminska till utskrivningsbart område”: Dokumentsidor större än det utskrivningsbara "
+"området minskas för att passa det utskrivningsbara området för skrivarsidan.\n"
 "\n"
-"• ”Anpassa till utskrivningsbart område”: Dokumentsidor förstoras eller "
-"förminskas enligt vad som krävs för att passa det utskrivningsbara området "
-"för skrivarsidan.\n"
+"• ”Anpassa till utskrivningsbart område”: Dokumentsidor förstoras eller förminskas "
+"enligt vad som krävs för att passa det utskrivningsbara området för skrivarsidan.\n"
 
-#: libview/ev-print-operation.c:2708
+#: libview/ev-print-operation.c:2701
 msgid "Auto Rotate and Center"
 msgstr "Automatisk rotering och centrering"
 
-#: libview/ev-print-operation.c:2711
+#: libview/ev-print-operation.c:2704
 msgid ""
-"Rotate printer page orientation of each page to match orientation of each "
-"document page. Document pages will be centered within the printer page."
+"Rotate printer page orientation of each page to match orientation of each document page. "
+"Document pages will be centered within the printer page."
 msgstr ""
-"Rotera skrivarens sidorientering för varje sida för att matcha orienteringen "
-"för varje dokumentsida. Dokumentsidor kommer att centreras inom skrivarsidan."
+"Rotera skrivarens sidorientering för varje sida för att matcha orienteringen för varje "
+"dokumentsida. Dokumentsidor kommer att centreras inom skrivarsidan."
 
-#: libview/ev-print-operation.c:2716
+#: libview/ev-print-operation.c:2709
 msgid "Select page size using document page size"
 msgstr "Välj sidstorlek med sidstorlek för dokument"
 
-#: libview/ev-print-operation.c:2718
+#: libview/ev-print-operation.c:2711
 msgid ""
-"When enabled, each page will be printed on the same size paper as the "
-"document page."
+"When enabled, each page will be printed on the same size paper as the document page."
 msgstr ""
 "När aktiverad kommer varje sida att skrivas ut med samma pappersstorlek som "
 "dokumentsidan."
 
-#: libview/ev-print-operation.c:2723
+#: libview/ev-print-operation.c:2716
 msgid "Draw border around pages"
 msgstr "Rita ram runt sidor"
 
-#: libview/ev-print-operation.c:2725
+#: libview/ev-print-operation.c:2718
 msgid "When enabled, a border will be drawn around each page."
 msgstr "När aktiverat kommer en ram ritas runt varje sida."
 
-#: libview/ev-print-operation.c:2819
+#: libview/ev-print-operation.c:2814
 msgid "Page Handling"
 msgstr "Sidhantering"
 
@@ -702,63 +739,64 @@ msgstr "Rulla vy upp"
 msgid "Scroll View Down"
 msgstr "Rulla vy ned"
 
-#: libview/ev-view-accessible.c:131
+#: libview/ev-view-accessible.c:141
 msgid "Document View"
 msgstr "Dokumentvy"
 
-#: libview/ev-view.c:2138
+#: libview/ev-view.c:2202
 msgid "Go to first page"
 msgstr "Gå till första sidan"
 
-#: libview/ev-view.c:2140
+#: libview/ev-view.c:2204
 msgid "Go to previous page"
 msgstr "Gå till föregående sida"
 
-#: libview/ev-view.c:2142
+#: libview/ev-view.c:2206
 msgid "Go to next page"
 msgstr "Gå till nästa sida"
 
-#: libview/ev-view.c:2144
+#: libview/ev-view.c:2208
 msgid "Go to last page"
 msgstr "Gå till sista sidan"
 
-#: libview/ev-view.c:2146
+#: libview/ev-view.c:2210
 msgid "Go to page"
 msgstr "Gå till sidan"
 
-#: libview/ev-view.c:2148
+#: libview/ev-view.c:2212
 msgid "Find"
 msgstr "Sök"
 
-#: libview/ev-view.c:2176
+#: libview/ev-view.c:2240
 #, c-format
 msgid "Go to page %s"
 msgstr "Gå till sida %s"
 
-#: libview/ev-view.c:2182
+#: libview/ev-view.c:2246
 #, c-format
 msgid "Go to %s on file “%s”"
 msgstr "Gå till %s i filen ”%s”"
 
-#: libview/ev-view.c:2185
+#: libview/ev-view.c:2249
 #, c-format
 msgid "Go to file “%s”"
 msgstr "Gå till filen ”%s”"
 
-#: libview/ev-view.c:2193
+#: libview/ev-view.c:2257
 #, c-format
 msgid "Launch %s"
 msgstr "Starta %s"
 
-#: libview/ev-view.c:2200
+#: libview/ev-view.c:2264
+#, c-format
 msgid "Reset form"
 msgstr "Återställ formulär"
 
-#: libview/ev-view-presentation.c:726
+#: libview/ev-view-presentation.c:739
 msgid "Jump to page:"
 msgstr "Gå till sidan:"
 
-#: libview/ev-view-presentation.c:1010
+#: libview/ev-view-presentation.c:1028
 msgid "End of presentation. Press Esc or click to exit."
 msgstr "Slut på presentationen. Tryck Esc eller klicka för att avsluta."
 
@@ -794,7 +832,7 @@ msgstr "TYP"
 msgid "File descriptor of print settings file"
 msgstr "Filhandtag för utskriftsinställningsfil"
 
-#: previewer/ev-previewer.c:295 previewer/ev-previewer.c:315
+#: previewer/ev-previewer.c:293 previewer/ev-previewer.c:313
 msgid "GNOME Document Previewer"
 msgstr "Dokumentförhandsgranskare för GNOME"
 
@@ -806,7 +844,7 @@ msgstr "Välj sida eller sök i översikten"
 msgid "Select page"
 msgstr "Välj sida"
 
-#: previewer/ev-previewer-window.c:78 shell/ev-window.c:3636
+#: previewer/ev-previewer-window.c:78 shell/ev-window.c:3722
 msgid "Failed to print document"
 msgstr "Misslyckades med att skriva ut dokument"
 
@@ -819,7 +857,7 @@ msgstr "Evince dokumentvisare"
 msgid "The selected printer “%s” could not be found"
 msgstr "Den valda skrivaren ”%s” kunde inte hittas"
 
-#: previewer/ev-previewer-window.c:536 shell/ev-window.c:4227
+#: previewer/ev-previewer-window.c:536 shell/ev-window.c:4313
 msgid "Evince"
 msgstr "Evince"
 
@@ -867,8 +905,7 @@ msgstr "Plats:"
 msgid "Subject:"
 msgstr "Ämne:"
 
-#: properties/ev-properties-view.c:65
-#: shell/ev-annotation-properties-dialog.c:169
+#: properties/ev-properties-view.c:65 shell/ev-annotation-properties-dialog.c:169
 msgid "Author:"
 msgstr "Författare:"
 
@@ -954,18 +991,13 @@ msgstr "%s, Stående (%s)"
 msgid "%s, Landscape (%s)"
 msgstr "%s, Liggande (%s)"
 
-#: properties/ev-properties-view.c:433
-#: shell/ev-annotation-properties-dialog.c:109
+#: properties/ev-properties-view.c:433 shell/ev-annotation-properties-dialog.c:109
 msgid "Unknown"
 msgstr "Okänd"
 
 #: shell/ev-annotation-properties-dialog.c:94
 msgid "Icon:"
 msgstr "Ikon:"
-
-#: shell/ev-annotation-properties-dialog.c:100
-msgid "Note"
-msgstr "Notering"
 
 #: shell/ev-annotation-properties-dialog.c:101
 msgid "Comment"
@@ -1003,22 +1035,6 @@ msgstr "Cirkel"
 #: shell/ev-annotation-properties-dialog.c:120
 msgid "Markup type:"
 msgstr "Märkningstyp:"
-
-#: shell/ev-annotation-properties-dialog.c:126
-msgid "Highlight"
-msgstr "Markering"
-
-#: shell/ev-annotation-properties-dialog.c:127
-msgid "Strike out"
-msgstr "Genomstrykning"
-
-#: shell/ev-annotation-properties-dialog.c:128
-msgid "Underline"
-msgstr "Understrykning"
-
-#: shell/ev-annotation-properties-dialog.c:129
-msgid "Squiggly"
-msgstr "Vågig"
 
 #: shell/ev-annotation-properties-dialog.c:150 shell/evince-menus.ui:170
 msgid "Annotation Properties"
@@ -1093,7 +1109,7 @@ msgstr "_Föregående sida"
 msgid "_Next Page"
 msgstr "_Nästa sida"
 
-#: shell/evince-menus.ui:54 shell/ev-window.c:3935
+#: shell/evince-menus.ui:54 shell/ev-window.c:4021
 msgid "_Reload"
 msgstr "_Läs om"
 
@@ -1202,9 +1218,7 @@ msgid "Expand all under this element"
 msgstr "Expandera allt under detta element"
 
 #: shell/evince-password-view.ui:22
-msgid ""
-"This document is locked and can only be read by entering the correct "
-"password."
+msgid "This document is locked and can only be read by entering the correct password."
 msgstr "Detta dokument är låst och kan endast läsas om rätt lösenord anges."
 
 #: shell/evince-password-view.ui:37
@@ -1340,24 +1354,23 @@ msgstr "_Automatisk"
 msgid "Password for document %s"
 msgstr "Lösenord för dokumentet %s"
 
-#: shell/ev-loading-message.c:50 shell/ev-sidebar-annotations.c:140
+#: shell/ev-loading-message.c:50 shell/ev-sidebar-annotations.c:141
 #: shell/ev-sidebar-layers.c:119 shell/ev-sidebar-links.c:274
 msgid "Loading…"
 msgstr "Läser in…"
 
 #: shell/ev-password-view.c:224
 #, c-format
-msgid ""
-"The document “%s” is locked and requires a password before it can be opened."
+msgid "The document “%s” is locked and requires a password before it can be opened."
 msgstr "Dokumentet ”%s” är låst och kräver ett lösenord innan det kan öppnas."
 
 #: shell/ev-password-view.c:231
 msgid "Password required"
 msgstr "Lösenord krävs"
 
-#: shell/ev-password-view.c:238 shell/ev-sidebar-attachments.c:493
-#: shell/ev-window.c:2877 shell/ev-window.c:3174 shell/ev-window.c:4059
-#: shell/ev-window.c:6987 shell/ev-window.c:7213
+#: shell/ev-password-view.c:238 shell/ev-sidebar-attachments.c:494 shell/ev-window.c:2959
+#: shell/ev-window.c:3262 shell/ev-window.c:4145 shell/ev-window.c:7252
+#: shell/ev-window.c:7478
 msgid "_Cancel"
 msgstr "_Avbryt"
 
@@ -1397,7 +1410,7 @@ msgstr "Typsnitt"
 msgid "Document License"
 msgstr "Dokumentlicens"
 
-#: shell/ev-properties-fonts.c:136
+#: shell/ev-properties-fonts.c:141
 #, c-format
 msgid "Gathering font information… %3d%%"
 msgstr "Samlar in typsnittsinformation… %3d%%"
@@ -1414,58 +1427,52 @@ msgstr "Textlicens"
 msgid "Further Information"
 msgstr "Ytterligare information"
 
-#: shell/ev-sidebar-annotations.c:341
+#: shell/ev-sidebar-annotations.c:359
 msgid "Document contains no annotations"
 msgstr "Dokumentet innehåller inga kommentarer"
 
-#: shell/ev-sidebar-annotations.c:369
-#, c-format
-msgid "Page %d"
-msgstr "Sida %d"
-
-#: shell/ev-sidebar-annotations.c:403
+#: shell/ev-sidebar-annotations.c:429
 msgid "No Comment"
 msgstr "Ingen kommentar"
 
-#: shell/ev-sidebar-annotations.c:564 shell/ev-window.c:7596
+#: shell/ev-sidebar-annotations.c:601 shell/ev-window.c:7861
 msgid "Annotations"
 msgstr "Kommentarer"
 
-#: shell/ev-sidebar-attachments.c:485
+#: shell/ev-sidebar-attachments.c:486
 #, c-format
 msgid "A file named “%s” already exists. Do you want to replace it?"
 msgstr "En fil med namnet ”%s” finns redan. Vill du ersätta den?"
 
-#: shell/ev-sidebar-attachments.c:489
+#: shell/ev-sidebar-attachments.c:490
 #, c-format
 msgid "The file “%s” already exists. Replacing it will overwrite its contents."
-msgstr ""
-"Filen ”%s” finns redan. Att ersätta den kommer att skriva över dess innehåll."
+msgstr "Filen ”%s” finns redan. Att ersätta den kommer att skriva över dess innehåll."
 
-#: shell/ev-sidebar-attachments.c:494
+#: shell/ev-sidebar-attachments.c:495
 msgid "_Replace"
 msgstr "E_rsätt"
 
-#: shell/ev-sidebar-attachments.c:892 shell/ev-window.c:7620
+#: shell/ev-sidebar-attachments.c:913 shell/ev-window.c:7885
 msgid "Attachments"
 msgstr "Bilagor"
 
-#: shell/ev-sidebar-bookmarks.c:553 shell/ev-window.c:7604
+#: shell/ev-sidebar-bookmarks.c:559 shell/ev-window.c:7869
 msgid "Bookmarks"
 msgstr "Bokmärken"
 
-#: shell/ev-sidebar-layers.c:439 shell/ev-window.c:7632
+#: shell/ev-sidebar-layers.c:441 shell/ev-window.c:7897
 msgid "Layers"
 msgstr "Lager"
 
 #. Translators: This is the title for the sidebar pane that
 #. * shows the Outline or Table of Contents of the document.
 #.
-#: shell/ev-sidebar-links.c:1450 shell/ev-window.c:7584
+#: shell/ev-sidebar-links.c:1455 shell/ev-window.c:7849
 msgid "Outline"
 msgstr "Översikt"
 
-#: shell/ev-sidebar-thumbnails.c:1038 shell/ev-window.c:7567
+#: shell/ev-sidebar-thumbnails.c:1059 shell/ev-window.c:7832
 msgid "Thumbnails"
 msgstr "Miniatyrbilder"
 
@@ -1481,154 +1488,153 @@ msgstr "Sökning är inte tillgänglig för detta dokument"
 msgid "Supported Image Files"
 msgstr "Bildfiler som stöds"
 
-#: shell/ev-window.c:1753
+#: shell/ev-window.c:1768
 msgid "The document contains no pages"
 msgstr "Dokumentet innehåller inga sidor"
 
-#: shell/ev-window.c:1756
+#: shell/ev-window.c:1771
 msgid "The document contains only empty pages"
 msgstr "Dokumentet innehåller endast tomma sidor"
 
-#: shell/ev-window.c:1997 shell/ev-window.c:2171
+#: shell/ev-window.c:2012 shell/ev-window.c:2186
 #, c-format
 msgid "Unable to open document “%s”."
 msgstr "Kan inte öppna dokument ”%s”."
 
-#: shell/ev-window.c:2136
+#: shell/ev-window.c:2151
 #, c-format
 msgid "Loading document from “%s”"
 msgstr "Läser in dokument från ”%s”"
 
-#: shell/ev-window.c:2141 shell/ev-window.c:2599 shell/ev-window.c:2965
-#: shell/ev-window.c:3700 shell/ev-window.c:3948
+#: shell/ev-window.c:2156 shell/ev-window.c:2666 shell/ev-window.c:3047
+#: shell/ev-window.c:3786 shell/ev-window.c:4034
 msgid "C_ancel"
 msgstr "_Avbryt"
 
-#: shell/ev-window.c:2293 shell/ev-window.c:2650
+#: shell/ev-window.c:2324 shell/ev-window.c:2725
 #, c-format
 msgid "Downloading document (%d%%)"
 msgstr "Hämtar dokument (%d %%)"
 
-#: shell/ev-window.c:2326
+#: shell/ev-window.c:2357
 msgid "Failed to load remote file."
 msgstr "Misslyckades med att läsa in fjärrfil."
 
-#: shell/ev-window.c:2595
+#: shell/ev-window.c:2662
 #, c-format
 msgid "Reloading document from %s"
 msgstr "Läser om dokumentet från %s"
 
-#: shell/ev-window.c:2625
+#: shell/ev-window.c:2700
 msgid "Failed to reload document."
 msgstr "Misslyckades med att läsa om dokumentet."
 
-#: shell/ev-window.c:2873
+#: shell/ev-window.c:2955
 msgid "Open Document"
 msgstr "Öppna dokument"
 
-#: shell/ev-window.c:2876
+#: shell/ev-window.c:2958
 msgid "_Open"
 msgstr "Ö_ppna"
 
-#: shell/ev-window.c:2951
+#: shell/ev-window.c:3033
 #, c-format
 msgid "Saving document to %s"
 msgstr "Sparar dokument till %s"
 
-#: shell/ev-window.c:2954
+#: shell/ev-window.c:3036
 #, c-format
 msgid "Saving attachment to %s"
 msgstr "Sparar bilaga till %s"
 
-#: shell/ev-window.c:2957
+#: shell/ev-window.c:3039
 #, c-format
 msgid "Saving image to %s"
 msgstr "Sparar bild till %s"
 
-#: shell/ev-window.c:2999 shell/ev-window.c:3113
+#: shell/ev-window.c:3085 shell/ev-window.c:3201
 #, c-format
 msgid "The file could not be saved as “%s”."
 msgstr "Filen kunde inte sparas som ”%s”."
 
-#: shell/ev-window.c:3031
+#: shell/ev-window.c:3117
 #, c-format
 msgid "Uploading document (%d%%)"
 msgstr "Skickar upp dokument (%d %%)"
 
-#: shell/ev-window.c:3035
+#: shell/ev-window.c:3121
 #, c-format
 msgid "Uploading attachment (%d%%)"
 msgstr "Skickar upp bilaga (%d %%)"
 
-#: shell/ev-window.c:3039
+#: shell/ev-window.c:3125
 #, c-format
 msgid "Uploading image (%d%%)"
 msgstr "Skickar upp bild (%d %%)"
 
-#: shell/ev-window.c:3171
+#: shell/ev-window.c:3259
 msgid "Save As…"
 msgstr "Spara som…"
 
-#: shell/ev-window.c:3173 shell/ev-window.c:6986 shell/ev-window.c:7212
+#: shell/ev-window.c:3261 shell/ev-window.c:7251 shell/ev-window.c:7477
 msgid "_Save"
 msgstr "_Spara"
 
-#: shell/ev-window.c:3260
+#: shell/ev-window.c:3345
 msgid "Could not send current document"
 msgstr "Kunde inte skicka det aktuella dokumentet"
 
-#: shell/ev-window.c:3587
+#: shell/ev-window.c:3673
 #, c-format
 msgid "%d pending job in queue"
 msgid_plural "%d pending jobs in queue"
 msgstr[0] "%d väntande jobb i kö"
 msgstr[1] "%d väntande jobb i kö"
 
-#: shell/ev-window.c:3696
+#: shell/ev-window.c:3782
 #, c-format
 msgid "Printing job “%s”"
 msgstr "Skriver ut jobbet ”%s”"
 
-#: shell/ev-window.c:3914
+#: shell/ev-window.c:4000
 msgid "Document contains form fields that have been filled out."
 msgstr "Dokumentet innehåller formulärfält som har fyllts i."
 
-#: shell/ev-window.c:3917
+#: shell/ev-window.c:4003
 msgid "Document contains new or modified annotations."
 msgstr "Dokumentet innehåller nya eller ändrade kommentarer."
 
-#: shell/ev-window.c:3929
+#: shell/ev-window.c:4015
 #, c-format
 msgid "Reload document “%s”?"
 msgstr "Läs om dokumentet ”%s”?"
 
-#: shell/ev-window.c:3931
+#: shell/ev-window.c:4017
 msgid "If you reload the document, changes will be permanently lost."
 msgstr "Om du läser om dokumentet kommer ändringarna att förloras permanent."
 
-#: shell/ev-window.c:3933
+#: shell/ev-window.c:4019
 msgid "_No"
 msgstr "_Nej"
 
-#: shell/ev-window.c:3942
+#: shell/ev-window.c:4028
 #, c-format
 msgid "Save a copy of document “%s” before closing?"
 msgstr "Spara en kopia av dokumentet ”%s” före stängning?"
 
-#: shell/ev-window.c:3944
+#: shell/ev-window.c:4030
 msgid "If you don’t save a copy, changes will be permanently lost."
-msgstr ""
-"Om du inte sparar en kopia så kommer ändringarna att förloras permanent."
+msgstr "Om du inte sparar en kopia så kommer ändringarna att förloras permanent."
 
-#: shell/ev-window.c:3946
+#: shell/ev-window.c:4032
 msgid "Close _without Saving"
 msgstr "Stäng _utan att spara"
 
-#: shell/ev-window.c:3950
+#: shell/ev-window.c:4036
 msgid "Save a _Copy"
 msgstr "Spara en k_opia"
 
-#: shell/ev-window.c:4032
+#: shell/ev-window.c:4118
 #, c-format
 msgid "Wait until print job “%s” finishes before closing?"
 msgstr "Vänta med att stänga tills utskriftsjobbet ”%s” är färdigt?"
@@ -1636,40 +1642,36 @@ msgstr "Vänta med att stänga tills utskriftsjobbet ”%s” är färdigt?"
 #. TRANS: the singular form is not really used as n_print_jobs > 1
 #. but some languages distinguish between different plurals forms,
 #. so the ngettext is needed.
-#: shell/ev-window.c:4038
+#: shell/ev-window.c:4124
 #, c-format
 msgid "There is %d print job active. Wait until print finishes before closing?"
-msgid_plural ""
-"There are %d print jobs active. Wait until print finishes before closing?"
+msgid_plural "There are %d print jobs active. Wait until print finishes before closing?"
 msgstr[0] ""
-"Det finns %d aktivt utskriftsjobb. Vänta med att stänga tills utskriften är "
-"färdig?"
+"Det finns %d aktivt utskriftsjobb. Vänta med att stänga tills utskriften är färdig?"
 msgstr[1] ""
-"Det finns %d aktiva utskriftsjobb. Vänta med att stänga tills utskriften är "
-"färdig?"
+"Det finns %d aktiva utskriftsjobb. Vänta med att stänga tills utskriften är färdig?"
 
-#: shell/ev-window.c:4053
+#: shell/ev-window.c:4139
 msgid "If you close the window, pending print jobs will not be printed."
-msgstr ""
-"Om du stänger fönstret så kommer väntande utskriftsjobb inte att skrivas ut."
+msgstr "Om du stänger fönstret så kommer väntande utskriftsjobb inte att skrivas ut."
 
-#: shell/ev-window.c:4057
+#: shell/ev-window.c:4143
 msgid "Cancel _print and Close"
 msgstr "Avbryt _utskrift och stäng"
 
-#: shell/ev-window.c:4061
+#: shell/ev-window.c:4147
 msgid "Close _after Printing"
 msgstr "Stäng _efter utskrift"
 
-#: shell/ev-window.c:4229
+#: shell/ev-window.c:4315
 msgid "© 1996–2023 The Evince document viewer authors"
 msgstr "© 1996–2023 Upphovsmännen bakom Evince"
 
-#: shell/ev-window.c:4232
+#: shell/ev-window.c:4318
 msgid "Evince is a simple document viewer for GNOME"
 msgstr "Evince är en enkel dokumentvisare för GNOME"
 
-#: shell/ev-window.c:4235
+#: shell/ev-window.c:4321
 msgid "translator-credits"
 msgstr ""
 "Daniel Nylander <po@danielnylander.se>\n"
@@ -1681,64 +1683,62 @@ msgstr ""
 "Skicka synpunkter på översättningen till\n"
 "<tp-sv@listor.tp-sv.se>."
 
-#: shell/ev-window.c:4717
+#: shell/ev-window.c:4941
 msgid "Running in presentation mode"
 msgstr "Kör i presentationsläge"
 
-#: shell/ev-window.c:5704
+#: shell/ev-window.c:5938
 msgid "The attachment could not be saved."
 msgstr "Bilagan kunde inte sparas."
 
-#: shell/ev-window.c:6026
+#: shell/ev-window.c:6260
 msgid "Enable caret navigation?"
 msgstr "Aktivera markörnavigering?"
 
-#: shell/ev-window.c:6027
+#: shell/ev-window.c:6261
 msgid "_Enable"
 msgstr "_Aktivera"
 
-#: shell/ev-window.c:6030
+#: shell/ev-window.c:6264
 msgid ""
-"Pressing F7 turns the caret navigation on or off. This feature places a "
-"moveable cursor in text pages, allowing you to move around and select text "
-"with your keyboard. Do you want to enable the caret navigation?"
+"Pressing F7 turns the caret navigation on or off. This feature places a moveable cursor "
+"in text pages, allowing you to move around and select text with your keyboard. Do you "
+"want to enable the caret navigation?"
 msgstr ""
-"Att trycka F7 aktiverar / inaktiverar markörnavigering. Denna funktion "
-"placerar en pekare på textsidor som låter dig flytta runt i dokument och "
-"markera text med ditt tangentbord. Vill du aktivera markörnavigeringen?"
+"Att trycka F7 aktiverar / inaktiverar markörnavigering. Denna funktion placerar en "
+"pekare på textsidor som låter dig flytta runt i dokument och markera text med ditt "
+"tangentbord. Vill du aktivera markörnavigeringen?"
 
-#: shell/ev-window.c:6035
+#: shell/ev-window.c:6269
 msgid "Don’t show this message again"
 msgstr "Visa inte detta meddelande igen"
 
-#: shell/ev-window.c:6624
+#: shell/ev-window.c:6889
 #, c-format
-msgid ""
-"Security alert: this document has been prevented from opening the file “%s”"
-msgstr ""
-"Säkerhetsvarning: detta dokument har hindrats från att öppna filen ”%s”"
+msgid "Security alert: this document has been prevented from opening the file “%s”"
+msgstr "Säkerhetsvarning: detta dokument har hindrats från att öppna filen ”%s”"
 
-#: shell/ev-window.c:6689
+#: shell/ev-window.c:6954
 msgid "Unable to open external link"
 msgstr "Kunde inte öppna extern länk"
 
-#: shell/ev-window.c:6915
+#: shell/ev-window.c:7180
 msgid "Couldn’t find appropriate format to save image"
 msgstr "Kunde inte hitta lämpligt format att spara bilden i"
 
-#: shell/ev-window.c:6947
+#: shell/ev-window.c:7212
 msgid "The image could not be saved."
 msgstr "Bilden kunde inte sparas."
 
-#: shell/ev-window.c:6983
+#: shell/ev-window.c:7248
 msgid "Save Image"
 msgstr "Spara bild"
 
-#: shell/ev-window.c:7141
+#: shell/ev-window.c:7406
 msgid "Unable to open attachment"
 msgstr "Kunde inte öppna bilagan"
 
-#: shell/ev-window.c:7209
+#: shell/ev-window.c:7474
 msgid "Save Attachment"
 msgstr "Spara bilaga"
 
@@ -1746,8 +1746,7 @@ msgstr "Spara bilaga"
 msgid "Recent Documents"
 msgstr "Senaste dokument"
 
-#: shell/ev-window-title.c:151 shell/ev-window-title.c:153
-#: shell/ev-window-title.c:158
+#: shell/ev-window-title.c:151 shell/ev-window-title.c:153 shell/ev-window-title.c:158
 msgid "Password Required"
 msgstr "Lösenord krävs"
 
@@ -2112,61 +2111,65 @@ msgctxt "shortcut window"
 msgid "Touchpad gestures"
 msgstr "Gester för styrplatta"
 
-#: shell/main.c:64 shell/main.c:271
+#: shell/main.c:65 shell/main.c:340
 msgid "GNOME Document Viewer"
 msgstr "Dokumentvisare för GNOME"
 
-#: shell/main.c:72
+#: shell/main.c:73
 msgid "Open a new window."
 msgstr "Öppna ett nytt fönster."
 
-#: shell/main.c:73
+#: shell/main.c:74
 msgid "The page label of the document to display."
 msgstr "Sidetiketten i dokumentet att visa."
 
-#: shell/main.c:73
+#: shell/main.c:74
 msgid "PAGE"
 msgstr "SIDA"
 
-#: shell/main.c:74
+#: shell/main.c:75
 msgid "The page number of the document to display."
 msgstr "Sidnumret i dokumentet att visa."
 
-#: shell/main.c:74
+#: shell/main.c:75
 msgid "NUMBER"
 msgstr "NUMMER"
 
-#: shell/main.c:75
+#: shell/main.c:76
 msgid "Named destination to display."
 msgstr "Namngivet mål att visa."
 
-#: shell/main.c:75
+#: shell/main.c:76
 msgid "DEST"
 msgstr "MÅL"
 
-#: shell/main.c:76
+#: shell/main.c:77
 msgid "Run evince in fullscreen mode"
 msgstr "Kör evince i helskärmsläge"
 
-#: shell/main.c:77
+#: shell/main.c:78
 msgid "Run evince in presentation mode"
 msgstr "Kör evince i presentationsläge"
 
-#: shell/main.c:78
+#: shell/main.c:79
 msgid "Run evince as a previewer"
 msgstr "Kör evince som en förhandsgranskare"
 
-#: shell/main.c:79
+#: shell/main.c:80
 msgid "The word or phrase to find in the document"
 msgstr "Ordet eller frasen att leta efter i dokumentet"
 
-#: shell/main.c:79
+#: shell/main.c:80
 msgid "STRING"
 msgstr "STRÄNG"
 
-#: shell/main.c:83
+#: shell/main.c:84
 msgid "[FILE…]"
 msgstr "[FIL…]"
+
+#, c-format
+#~ msgid "Page %d"
+#~ msgstr "Sida %d"
 
 #~ msgid "Save Current Settings as Defa_ult"
 #~ msgstr "Spara akt_uella inställningar som standard"
@@ -2281,35 +2284,31 @@ msgstr "[FIL…]"
 #~ msgstr "_Lägg till bokmärke"
 
 #~ msgid ""
-#~ "Evince is free software; you can redistribute it and/or modify it under "
-#~ "the terms of the GNU General Public License as published by the Free "
-#~ "Software Foundation; either version 2 of the License, or (at your option) "
-#~ "any later version.\n"
+#~ "Evince is free software; you can redistribute it and/or modify it under the terms of "
+#~ "the GNU General Public License as published by the Free Software Foundation; either "
+#~ "version 2 of the License, or (at your option) any later version.\n"
 #~ msgstr ""
-#~ "Evince är fri programvara. Du kan distribuera det och/eller modifiera det "
-#~ "under villkoren i GNU General Public License, publicerad av Free Software "
-#~ "Foundation, antingen version 2 eller (om du så vill) någon senare "
-#~ "version.\n"
+#~ "Evince är fri programvara. Du kan distribuera det och/eller modifiera det under "
+#~ "villkoren i GNU General Public License, publicerad av Free Software Foundation, "
+#~ "antingen version 2 eller (om du så vill) någon senare version.\n"
 
 #~ msgid ""
-#~ "Evince is distributed in the hope that it will be useful, but WITHOUT ANY "
-#~ "WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS "
-#~ "FOR A PARTICULAR PURPOSE.  See the GNU General Public License for more "
-#~ "details.\n"
+#~ "Evince is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; "
+#~ "without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR "
+#~ "PURPOSE.  See the GNU General Public License for more details.\n"
 #~ msgstr ""
-#~ "Evince distribueras i hopp om att det ska vara användbart, men UTAN NÅGON "
-#~ "SOM HELST GARANTI, även utan underförstådd garanti om SÄLJBARHET eller "
-#~ "LÄMPLIGHET FÖR NÅGOT SPECIELLT ÄNDAMÅL. Se GNU General Public License för "
-#~ "ytterligare information.\n"
+#~ "Evince distribueras i hopp om att det ska vara användbart, men UTAN NÅGON SOM HELST "
+#~ "GARANTI, även utan underförstådd garanti om SÄLJBARHET eller LÄMPLIGHET FÖR NÅGOT "
+#~ "SPECIELLT ÄNDAMÅL. Se GNU General Public License för ytterligare information.\n"
 
 #~ msgid ""
-#~ "You should have received a copy of the GNU General Public License along "
-#~ "with Evince; if not, write to the Free Software Foundation, Inc., 51 "
-#~ "Franklin Street, Fifth Floor, Boston, MA 02110-1301  USA\n"
+#~ "You should have received a copy of the GNU General Public License along with Evince; "
+#~ "if not, write to the Free Software Foundation, Inc., 51 Franklin Street, Fifth Floor, "
+#~ "Boston, MA 02110-1301  USA\n"
 #~ msgstr ""
-#~ "Du bör ha fått en kopia av GNU General Public License tillsammans med "
-#~ "Evince. Om inte, skriv till Free Software Foundation, Inc., 51 Franklin "
-#~ "Street, Fifth Floor, Boston, MA 02110-1301  USA\n"
+#~ "Du bör ha fått en kopia av GNU General Public License tillsammans med Evince. Om "
+#~ "inte, skriv till Free Software Foundation, Inc., 51 Franklin Street, Fifth Floor, "
+#~ "Boston, MA 02110-1301  USA\n"
 
 #~ msgid "Add"
 #~ msgstr "Lägg till"
@@ -2323,11 +2322,8 @@ msgstr "[FIL…]"
 #~ msgid "_Save a Copy…"
 #~ msgstr "S_para en kopia…"
 
-#~ msgid ""
-#~ "Error launching the command “%s” in order to decompress the comic book: %s"
-#~ msgstr ""
-#~ "Fel vid start av kommandot ”%s” för att kunna dekomprimera "
-#~ "serietidningen: %s"
+#~ msgid "Error launching the command “%s” in order to decompress the comic book: %s"
+#~ msgstr "Fel vid start av kommandot ”%s” för att kunna dekomprimera serietidningen: %s"
 
 #~ msgid "The command “%s” failed at decompressing the comic book."
 #~ msgstr "Kommandot ”%s” misslyckades med att dekomprimera serietidningen."
@@ -2335,11 +2331,9 @@ msgstr "[FIL…]"
 #~ msgid "The command “%s” did not end normally."
 #~ msgstr "Kommandot ”%s” avslutades inte normalt."
 
-#~ msgid ""
-#~ "Can’t find an appropriate command to decompress this type of comic book"
+#~ msgid "Can’t find an appropriate command to decompress this type of comic book"
 #~ msgstr ""
-#~ "Kan inte hitta ett lämpligt kommando för att dekomprimera denna typ av "
-#~ "serietidning"
+#~ "Kan inte hitta ett lämpligt kommando för att dekomprimera denna typ av serietidning"
 
 #~ msgid "No images found in archive %s"
 #~ msgstr "Inga bilder hittades i arkivet %s"
