@@ -368,6 +368,7 @@ ev_document_misc_get_pointer_position_impl (GtkWidget *widget,
 	GtkNative  *native;
 	GdkDevice  *device_pointer;
 	GdkSurface *surface;
+	graphene_point_t origin;
 
 	if (x)
 		*x = -1;
@@ -389,21 +390,18 @@ ev_document_misc_get_pointer_position_impl (GtkWidget *widget,
 	if (!surface)
 		return FALSE;
 
+	if (!gtk_widget_compute_point (widget, GTK_WIDGET (native),
+				       &GRAPHENE_POINT_INIT (0, 0), &origin))
+		return FALSE;
+
 	gdk_surface_get_device_position (surface,
 					 device_pointer,
 					 &dx, &dy, NULL);
 
 	if (x)
-		*x = dx;
+		*x = dx - origin.x;
 	if (y)
-		*y = dy;
-
-	gtk_widget_translate_coordinates (widget, GTK_WIDGET (native), 0, 0, &dx, &dy);
-
-	if (x)
-		*x -= dx;
-	if (y)
-		*y -= dy;
+		*y = dy - origin.y;
 
 	return TRUE;
 }
