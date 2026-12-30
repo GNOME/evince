@@ -30,3 +30,7 @@ leak:gdk_window_ensure_native
 
 # GStreamer GL: caps features built while negotiating caps
 leak:gst_gl_upload_transform_caps
+
+# kpathsea: its configuration and search paths, kept until exit (DVI
+# backend)
+leak:libkpathsea.so

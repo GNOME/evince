@@ -293,6 +293,63 @@ def make_dvi_figure():
         shutil.rmtree(tmp)
 
 
+def tex_font_def(name):
+    # fnt_def1: number, checksum, scale and design size (10pt), and name
+    return struct.pack('>BBIIIBB', 243, 0, 0, 10 << 16, 10 << 16, 0,
+                       len(name)) + name
+
+
+def tex_pk_font():
+    # A font of 10pt at 600 dpi, whose only character, "A", is a black
+    # square of 8x8 pixels
+    data = struct.pack('>BBBIIII', 247, 89, 0, 10 << 20, 0, 544093, 544093)
+    data += struct.pack('>BBB', 14 << 4, 8 + 8, ord('A'))
+    data += (1 << 19).to_bytes(3, 'big')
+    data += struct.pack('>BBBBB', 8, 8, 8, 0, 7) + b'\xff' * 8
+    data += b'\xf5'
+    return data + b'\xf6' * (-len(data) % 4)
+
+
+def tex_virtual_font(name):
+    # A virtual font whose "A" is the "A" of another font
+    data = struct.pack('>BBBII', 247, 202, 0, 0, 10 << 20)
+    data += struct.pack('>BBIIIBB', 243, 0, 0, 1 << 20, 10 << 20, 0,
+                        len(name)) + name
+    data += struct.pack('>BB', 1, ord('A')) + (1 << 19).to_bytes(3, 'big')
+    data += b'A\xf8'
+    return data + b'\xf8' * (-len(data) % 4)
+
+
+def tex_dvi(font):
+    # One page with an "A" of the given font
+    units = struct.pack('>III', 25400000, 473628672, 1000)
+    data = struct.pack('>BB', 247, 2) + units + b'\0'
+    bop = len(data)
+    data += struct.pack('>B10Ii', 139, 1, *[0] * 9, -1)
+    data += tex_font_def(font) + b'\xabA\x8c'
+    post = len(data)
+    data += struct.pack('>BI', 248, bop) + units
+    data += struct.pack('>IIHH', 10 << 16, 10 << 16, 1, 1)
+    data += tex_font_def(font)
+    data += struct.pack('>BIB', 249, post, 2) + b'\xdf' * 4
+    return data + b'\xdf' * (-len(data) % 4)
+
+
+def make_dvi_fonts():
+    os.makedirs(out('texfonts'), exist_ok=True)
+    files = {
+        'texfonts/evfont.600pk': tex_pk_font(),
+        'texfonts/cmr10.600pk': tex_pk_font(),
+        'texfonts/evvirtual.vf': tex_virtual_font(b'evmissing'),
+        'test-font.dvi': tex_dvi(b'evfont'),
+        'test-missing-font.dvi': tex_dvi(b'evmissing'),
+        'test-missing-subfont.dvi': tex_dvi(b'evvirtual'),
+    }
+    for name, data in files.items():
+        with open(out(name), 'wb') as f:
+            f.write(data)
+
+
 def make_not_an_archive_cbr():
     # Sniffed as a RAR archive, but libarchive cannot open it
     with open(out('not-an-archive.cbr'), 'wb') as f:
@@ -981,6 +1038,7 @@ def main():
     make_dvi()
     make_dvi_color_specials()
     make_dvi_figure()
+    make_dvi_fonts()
     make_not_an_archive_cbr()
     make_xps()
     make_links_djvu()

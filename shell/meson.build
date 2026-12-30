@@ -136,6 +136,18 @@ test_ev_window_fullscreen = executable(
 
 test('test-ev-window-fullscreen', test_ev_window_fullscreen, env: test_env)
 
+if backends.has_key('dvi')
+  test_ev_missing_fonts = executable(
+    'test-ev-missing-fonts',
+    sources: evince_sources + files('test-ev-missing-fonts.c'),
+    include_directories: top_inc,
+    dependencies: evince_deps,
+    c_args: evince_cflags + ['-DEV_TEST_DATA_DIR="@0@"'.format(meson.project_source_root() / 'test' / 'data')],
+  )
+
+  test('test-ev-missing-fonts', test_ev_missing_fonts, env: test_env)
+endif
+
 if enable_dbus
   evinced_sources = files('ev-daemon.c')
 
