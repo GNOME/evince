@@ -910,17 +910,13 @@ ev_view_presentation_snapshot_end_page (EvViewPresentation *pview, GtkSnapshot *
 	GtkWidget *widget = GTK_WIDGET (pview);
 	PangoLayout *layout;
 	PangoFontDescription *font_desc;
-	gchar *markup;
 	int text_width, text_height, x_center;
 	const gchar *text = _("End of presentation. Press Esc or click to exit.");
 
 	if (pview->state != EV_PRESENTATION_END)
 		return;
 
-	layout = gtk_widget_create_pango_layout (widget, NULL);
-	markup = g_strdup_printf ("<span foreground=\"white\">%s</span>", text);
-	pango_layout_set_markup (layout, markup, -1);
-	g_free (markup);
+	layout = gtk_widget_create_pango_layout (widget, text);
 
 	font_desc = pango_font_description_new ();
 	pango_font_description_set_size (font_desc, 16 * PANGO_SCALE);
@@ -928,8 +924,10 @@ ev_view_presentation_snapshot_end_page (EvViewPresentation *pview, GtkSnapshot *
 	pango_layout_get_pixel_size (layout, &text_width, &text_height);
 	x_center = gtk_widget_get_width (widget) / 2 - text_width / 2;
 
-	gtk_snapshot_render_layout (snapshot, gtk_widget_get_style_context (widget),
-				x_center, 15, layout);
+	gtk_snapshot_save (snapshot);
+	gtk_snapshot_translate (snapshot, &GRAPHENE_POINT_INIT (x_center, 15));
+	gtk_snapshot_append_layout (snapshot, layout, &(const GdkRGBA) { 1., 1., 1., 1. });
+	gtk_snapshot_restore (snapshot);
 
 	pango_font_description_free (font_desc);
 	g_object_unref (layout);
@@ -968,13 +966,8 @@ ev_view_presentation_animation_snapshot (EvViewPresentation *pview,
 static void ev_view_presentation_snapshot(GtkWidget *widget, GtkSnapshot *snapshot)
 {
 	EvViewPresentation *pview = EV_VIEW_PRESENTATION (widget);
-	GtkStyleContext    *context = gtk_widget_get_style_context (widget);
 	GdkRectangle        page_area;
 	graphene_rect_t     area;
-
-	gtk_snapshot_render_background (snapshot, context, 0, 0,
-                               gtk_widget_get_width (widget),
-                               gtk_widget_get_height (widget));
 
 	switch (pview->state) {
 	case EV_PRESENTATION_END:

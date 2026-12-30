@@ -2904,7 +2904,6 @@ ev_view_form_field_text_create_widget (EvView      *view,
 	EvFormFieldText *field_text = EV_FORM_FIELD_TEXT (field);
 	GtkWidget       *text = NULL;
 	gchar           *txt;
-	GtkStyleContext *context;
 	GtkEventController *controller;
 
 	txt = ev_document_forms_form_field_text_get_text (EV_DOCUMENT_FORMS (priv->document),
@@ -2919,8 +2918,7 @@ ev_view_form_field_text_create_widget (EvView      *view,
 			gtk_entry_set_has_frame (GTK_ENTRY (text), FALSE);
 			/* Remove '.flat' style added by previous call
 			 * gtk_entry_set_has_frame(FALSE) which caused bug #687 */
-			context = gtk_widget_get_style_context (text);
-			gtk_style_context_remove_class (context, "flat");
+			gtk_widget_remove_css_class (text, "flat");
 			gtk_entry_set_max_length (GTK_ENTRY (text), field_text->max_len);
 			gtk_entry_set_visibility (GTK_ENTRY (text), !field_text->is_password);
 
@@ -4271,8 +4269,7 @@ get_caret_cursor_area (EvView       *view,
 	area->x -= priv->scroll_x;
 	area->y -= priv->scroll_y;
 
-	g_object_get (gtk_settings_get_for_display (
-		gtk_style_context_get_display (gtk_widget_get_style_context (GTK_WIDGET (view)))),
+	g_object_get (gtk_widget_get_settings (GTK_WIDGET (view)),
                 "gtk-cursor-aspect-ratio", &cursor_aspect_ratio,
                 NULL);
 
@@ -5117,9 +5114,6 @@ static void ev_view_snapshot(GtkWidget *widget, GtkSnapshot *snapshot)
 
 	width = gtk_widget_get_width(widget);
 	height = gtk_widget_get_height(widget);
-
-	gtk_snapshot_render_background (snapshot, gtk_widget_get_style_context (widget),
-			       0, 0, width, height);
 
 	clip_rect.x = 0;
 	clip_rect.y = 0;
