@@ -111,6 +111,10 @@ test-bad-samples.tiff
 	image) and in CMYK with alpha (eight bytes), and three grey pixels
 	whose only sample is also the alpha.
 
+test-huge-strip.tiff
+	A grey page of 2147483647x1000000 pixels in one strip, which does not
+	fit in memory.
+
 test-order.cbz, test-order.cbt
 	The same entries as a ZIP and a tar archive, in this order:
 	img/p10.png (blue), img/p2.png (green), img/._p4.png (an AppleDouble

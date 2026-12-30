@@ -615,14 +615,14 @@ def make_aniso_tiff():
               dpi=(72, 36))
 
 
-def write_tiff(name, pages):
+def write_tiff(name, pages, compression=1):
     # Each page is (width, height, bits per sample, samples per pixel,
-    # photometric, extra samples, data), uncompressed and in one strip
+    # photometric, extra samples, data), in one strip
     data = b''
     ifds = []
     for (width, height, bits, samples, photometric, extra, strip) in pages:
         tags = [(256, 'I', [width]), (257, 'I', [height]),
-                (258, 'H', [bits] * samples), (259, 'H', [1]),
+                (258, 'H', [bits] * samples), (259, 'H', [compression]),
                 (262, 'H', [photometric]), (273, 'I', [8 + len(data)]),
                 (277, 'H', [samples]), (278, 'I', [height]),
                 (279, 'I', [len(strip)]), (284, 'H', [1])]
@@ -661,6 +661,12 @@ def make_bad_samples_tiff():
         (3, 1, 4, 5, cmyk, alpha, b'\x10\x20\x30\x40\xff\x50\x60\x70'),
         (3, 1, 8, 1, grey, alpha, b'\x10\xff\x20'),
     ])
+
+
+def make_huge_strip_tiff():
+    # PackBits, as libtiff splits large strips that are not compressed
+    write_tiff('test-huge-strip.tiff',
+               [(0x7fffffff, 1000000, 8, 1, 1, [], b'\0')], 32773)
 
 
 def solid_png(colour, size=(20, 30)):
@@ -1068,6 +1074,7 @@ def main():
     make_no_page_info_djvu()
     make_aniso_tiff()
     make_bad_samples_tiff()
+    make_huge_strip_tiff()
     make_comics()
     make_huge_size_cbz()
     make_links_xps()
