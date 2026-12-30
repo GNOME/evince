@@ -176,13 +176,12 @@ find_view (GtkWidget *widget)
 	return view;
 }
 
+/* Opens @uri as a link of the document, or the help if it is NULL */
 static void
 check_external_link (const gchar *uri,
 		     const gchar *expected)
 {
 	EvWindow         *window;
-	EvLinkAction     *action;
-	EvLink           *link;
 	g_autofree gchar *opened = NULL;
 
 	if (!ev_test_init_gtk ()) {
@@ -193,11 +192,16 @@ check_external_link (const gchar *uri,
 	window = ev_window_new ();
 	g_object_add_weak_pointer (G_OBJECT (window), (gpointer *) &window);
 
-	action = ev_link_action_new_external_uri (uri);
-	link = ev_link_new (NULL, action);
-	ev_view_handle_link (EV_VIEW (find_view (GTK_WIDGET (window))), link);
-	g_object_unref (link);
-	g_object_unref (action);
+	if (uri != NULL) {
+		EvLinkAction *action = ev_link_action_new_external_uri (uri);
+		EvLink       *link = ev_link_new (NULL, action);
+
+		ev_view_handle_link (EV_VIEW (find_view (GTK_WIDGET (window))), link);
+		g_object_unref (link);
+		g_object_unref (action);
+	} else {
+		g_action_group_activate_action (G_ACTION_GROUP (window), "help", NULL);
+	}
 
 	ev_test_wait_until (g_atomic_pointer_get (&portal.opened) != NULL);
 	opened = g_atomic_pointer_exchange (&portal.opened, NULL);
@@ -243,6 +247,12 @@ test_file (void)
 	g_autofree gchar *uri = ev_test_get_uri ("shapes.pdf");
 
 	check_external_link (uri, "fd:shapes.pdf");
+}
+
+static void
+test_help (void)
+{
+	check_external_link (NULL, "help:evince");
 }
 
 int
@@ -299,6 +309,7 @@ main (int argc, char *argv[])
 
 	g_test_add_func ("/shell/external-links/mailto", test_mailto);
 	g_test_add_func ("/shell/external-links/file", test_file);
+	g_test_add_func ("/shell/external-links/help", test_help);
 
 	result = g_test_run ();
 

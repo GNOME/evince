@@ -342,6 +342,9 @@ static void     view_external_link_cb                   (EvWindow         *windo
 							 EvLinkAction     *action);
 static void     ev_window_load_file_remote              (EvWindow         *ev_window,
 							 GFile            *source_file);
+static void     launch_external_uri_cb                  (GObject          *launcher,
+							 GAsyncResult     *result,
+							 EvWindow         *window);
 #ifdef ENABLE_DBUS
 static void	ev_window_emit_closed			(EvWindow         *window);
 static void 	ev_window_emit_doc_loaded		(EvWindow	  *window);
@@ -4119,6 +4122,7 @@ static void
 ev_window_show_help (EvWindow   *window,
                      const char *topic)
 {
+        GtkUriLauncher *launcher;
         char *escaped_topic, *uri;
 
         if (topic != NULL) {
@@ -4129,7 +4133,11 @@ ev_window_show_help (EvWindow   *window,
                 uri = g_strdup ("help:evince");
         }
 
-        gtk_show_uri (GTK_WINDOW (window), uri, GDK_CURRENT_TIME);
+        launcher = gtk_uri_launcher_new (uri);
+        gtk_uri_launcher_launch (launcher, GTK_WINDOW (window), NULL,
+                                 (GAsyncReadyCallback) launch_external_uri_cb,
+                                 g_object_ref (window));
+        g_object_unref (launcher);
         g_free (uri);
 }
 
