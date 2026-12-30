@@ -260,6 +260,18 @@ checkImage(TIFF2PSContext *ctx, TIFF* tif)
 		    ctx->bitspersample);
 		return (0);
 	}
+	if (ctx->planarconfiguration == PLANARCONFIG_CONTIG &&
+	    (ctx->photometric == PHOTOMETRIC_RGB ||
+	     ctx->photometric == PHOTOMETRIC_SEPARATED)) {
+		int nc = ctx->photometric == PHOTOMETRIC_RGB ? 3 : 4;
+
+		if (ctx->samplesperpixel < nc + ctx->alpha) {
+			TIFFError(ctx->filename,
+			    "Can not handle %d-color image with %d samples/pixel",
+			    nc, ctx->samplesperpixel);
+			return (0);
+		}
+	}
 	if (ctx->planarconfiguration == PLANARCONFIG_SEPARATE &&
 	    ctx->extrasamples > 0)
 		TIFFWarning(ctx->filename, "Ignoring extra samples");
@@ -1388,7 +1400,7 @@ PSDataColorContig(TIFF2PSContext* ctx, TIFF* tif, uint32_t w, uint32_t h, int nc
 		if (ctx->alpha) {
 			int adjust;
 			cc = 0;
-			for (; cc < ctx->tf_bytesperrow; cc += ctx->samplesperpixel) {
+			for (; cc + ctx->samplesperpixel <= ctx->tf_bytesperrow; cc += ctx->samplesperpixel) {
 				DOBREAK(breaklen, nc, ctx->fd);
 				/*
 				 * For images with ctx->alpha, matte against
@@ -1409,7 +1421,11 @@ PSDataColorContig(TIFF2PSContext* ctx, TIFF* tif, uint32_t w, uint32_t h, int nc
 			cc = 0;
 			for (; cc < ctx->tf_bytesperrow; cc += ctx->samplesperpixel) {
 				DOBREAK(breaklen, nc, ctx->fd);
-				switch (nc) {
+				/*
+				 * With less than 8 bits/sample, a row may
+				 * end before nc bytes
+				 */
+				switch (MIN(nc, ctx->tf_bytesperrow - cc)) {
 				case 4: c = *cp++; PUTHEX(c,ctx->fd);
 				case 3: c = *cp++; PUTHEX(c,ctx->fd);
 				case 2: c = *cp++; PUTHEX(c,ctx->fd);
@@ -1612,7 +1628,7 @@ PSDataBW(TIFF2PSContext* ctx, TIFF* tif, uint32_t w, uint32_t h)
 
 			if (ctx->alpha) {
 				int adjust;
-				while (cc-- > 0) {
+				while (cc-- > 1) {
 					DOBREAK(breaklen, 1, ctx->fd);
 					/*
 					 * For images with ctx->alpha, matte against

@@ -91,6 +91,13 @@ shapes-aniso.tiff
 	Page one of shapes.tiff scaled to 200x150 pixels and stored at 72x36
 	dpi, so it is shown as a 200x300 page.
 
+test-bad-samples.tiff
+	Six pages whose rows hold less data than their colours need: CMYK
+	and RGB with one sample per pixel, RGB with alpha in three samples,
+	three pixels of 4 bits per sample in RGB (rows of five bytes, a valid
+	image) and in CMYK with alpha (eight bytes), and three grey pixels
+	whose only sample is also the alpha.
+
 test-order.cbz, test-order.cbt
 	The same entries as a ZIP and a tar archive, in this order:
 	img/p10.png (blue), img/p2.png (green), img/._p4.png (an AppleDouble
