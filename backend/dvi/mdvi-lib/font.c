@@ -203,9 +203,12 @@ font_reference(
 	ref->ref = font;
 
 	font->links++;
+	font->missing = mdvi_font_is_substitute(font);
 	for(subfont_ref = font->subfonts; subfont_ref; subfont_ref = subfont_ref->next) {
 		/* just adjust the reference counts */
 		subfont_ref->ref->links++;
+		if(subfont_ref->ref->missing)
+			font->missing = 1;
 	}
 
 	ref->fontid = id;

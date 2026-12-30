@@ -53,6 +53,7 @@
 #include "ev-document-links.h"
 #include "ev-document-annotations.h"
 #include "ev-document-misc.h"
+#include "ev-document-private.h"
 #include "ev-file-exporter.h"
 #include "ev-file-helpers.h"
 #include "ev-file-monitor.h"
@@ -179,6 +180,7 @@ typedef struct {
 	EvFileMonitor *monitor;
 	guint setup_document_idle;
 	guint find_idle;
+	gboolean missing_fonts_warned;
 
 	EvDocument *document;
 	EvHistory *history;
@@ -1649,6 +1651,12 @@ ev_window_set_document (EvWindow *ev_window, EvDocument *document)
 	} else if (!ev_document_check_dimensions (document)) {
 		ev_window_warning_message (ev_window, "%s",
 					   _("The document contains only empty pages"));
+	} else if (!priv->missing_fonts_warned &&
+		   g_object_get_data (G_OBJECT (document), EV_DOCUMENT_MISSING_FONTS_KEY) != NULL) {
+		/* Only once: LaTeX documents are reloaded often */
+		priv->missing_fonts_warned = TRUE;
+		ev_window_warning_message (ev_window, "%s",
+					   _("Some fonts are missing; the text may look different"));
 	}
 
 	ev_window_destroy_recent_view (ev_window);
@@ -2362,6 +2370,7 @@ ev_window_open_uri (EvWindow       *ev_window,
 	if (priv->recent_view)
 		ev_recent_view_cancel_pending (priv->recent_view);
 
+	priv->missing_fonts_warned = FALSE;
 	priv->window_mode = mode;
 
 	source_file = g_file_new_for_uri (uri);
@@ -2429,6 +2438,8 @@ ev_window_open_document (EvWindow       *ev_window,
 	ev_window_clear_local_uri (ev_window);
 
 	g_clear_object (&priv->monitor);
+
+	priv->missing_fonts_warned = FALSE;
 
 	if (priv->uri)
 		g_free (priv->uri);
