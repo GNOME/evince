@@ -24,6 +24,14 @@
 
 #include "ev-test-utils.h"
 
+#if defined (__SANITIZE_ADDRESS__)
+#define EV_TEST_ASAN 1
+#elif defined (__has_feature)
+#if __has_feature (address_sanitizer)
+#define EV_TEST_ASAN 1
+#endif
+#endif
+
 #define RED   0xff0000
 #define GREEN 0x00ff00
 #define BLUE  0x0000ff
@@ -346,6 +354,23 @@ test_tiff_export_bad_samples (void)
 	g_assert_nonnull (strstr (contents, "\nfalse 3 colorimage\nf00f00ffa0f00f00ffa0\nend\n"));
 	g_assert_nonnull (strstr (contents, "\nfalse 4 colorimage\n10203040\nend\n"));
 	g_assert_nonnull (strstr (contents, "\nimage\n10\nend\n"));
+}
+
+static void
+test_tiff_export_huge_strip (void)
+{
+	g_autofree gchar *contents = NULL;
+
+	if (!skip_unless (EV_TEST_HAVE_TIFF, "TIFF"))
+		return;
+
+#ifdef EV_TEST_ASAN
+	g_test_skip ("AddressSanitizer aborts when an allocation fails");
+	return;
+#endif
+
+	contents = export_tiff_to_string ("test-huge-strip.tiff");
+	g_assert_nonnull (strstr (contents, "%%Page: 1 1\n"));
 }
 
 /* DjVu */
@@ -767,6 +792,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/backends/tiff/thumbnail", test_tiff_thumbnail);
 	g_test_add_func ("/backends/tiff/export", test_tiff_export);
 	g_test_add_func ("/backends/tiff/export-bad-samples", test_tiff_export_bad_samples);
+	g_test_add_func ("/backends/tiff/export-huge-strip", test_tiff_export_huge_strip);
 	g_test_add_func ("/backends/djvu/find", test_djvu_find);
 	g_test_add_func ("/backends/djvu/text", test_djvu_text);
 	g_test_add_func ("/backends/djvu/outline", test_djvu_outline);
