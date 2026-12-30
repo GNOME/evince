@@ -1668,6 +1668,41 @@ find_print_dialogs (PrintDialogs *dialogs)
 	g_list_free (toplevels);
 }
 
+/* Opens the print dialog of @op, to print to @output_uri. Returns FALSE, and
+ * skips the test, when GTK cannot print to a file */
+static gboolean
+open_print_dialog (EvPrintOperation *op,
+		   GtkPrintSettings *settings,
+		   const gchar      *output_uri,
+		   PrintDialogs     *dialogs)
+{
+	gboolean timed_out = FALSE;
+	guint    timeout_id;
+
+	/* Keep the tests away from the real printers */
+	g_object_set (gtk_settings_get_default (), "gtk-print-backends", "file", NULL);
+	gtk_print_settings_set_printer (settings, "Print to File");
+	gtk_print_settings_set (settings, GTK_PRINT_SETTINGS_OUTPUT_URI, output_uri);
+	ev_print_operation_set_print_settings (op, settings);
+	ev_print_operation_run (op, NULL);
+
+	find_print_dialogs (dialogs);
+	g_assert_nonnull (dialogs->print_dialog);
+
+	/* The printers are listed asynchronously */
+	timeout_id = g_timeout_add_seconds (10, timeout_cb, &timed_out);
+	while (!timed_out &&
+	       gtk_print_unix_dialog_get_selected_printer (GTK_PRINT_UNIX_DIALOG (dialogs->print_dialog)) == NULL)
+		g_main_context_iteration (NULL, TRUE);
+	if (timed_out) {
+		g_test_skip ("No \"Print to File\" printer");
+		return FALSE;
+	}
+	g_source_remove (timeout_id);
+
+	return TRUE;
+}
+
 static void
 count_status_cb (EvPrintOperation *op,
 		 gint             *n_status)
@@ -1716,30 +1751,13 @@ test_print_export_range_past_end (gconstpointer data)
 	range.start = ev_document_get_n_pages (document) + 2;
 	range.end = range.start;
 	settings = gtk_print_settings_new ();
-	gtk_print_settings_set_printer (settings, "Print to File");
-	gtk_print_settings_set (settings, GTK_PRINT_SETTINGS_OUTPUT_URI, uri);
 	gtk_print_settings_set (settings, GTK_PRINT_SETTINGS_OUTPUT_FILE_FORMAT, "ps");
 	gtk_print_settings_set_print_pages (settings, GTK_PRINT_PAGES_RANGES);
 	gtk_print_settings_set_page_ranges (settings, &range, 1);
-	ev_print_operation_set_print_settings (op, settings);
-	g_object_unref (settings);
 
 	g_signal_connect (op, "status-changed", G_CALLBACK (count_status_cb), &n_status);
-	ev_print_operation_run (op, NULL);
-
-	find_print_dialogs (&dialogs);
-	g_assert_nonnull (dialogs.print_dialog);
-
-	/* The printers are listed asynchronously */
-	timeout_id = g_timeout_add_seconds (10, timeout_cb, &timed_out);
-	while (!timed_out &&
-	       gtk_print_unix_dialog_get_selected_printer (GTK_PRINT_UNIX_DIALOG (dialogs.print_dialog)) == NULL)
-		g_main_context_iteration (NULL, TRUE);
-	if (timed_out) {
-		g_test_skip ("No \"Print to File\" printer");
+	if (!open_print_dialog (op, settings, uri, &dialogs))
 		goto out;
-	}
-	g_source_remove (timeout_id);
 
 	gtk_dialog_response (GTK_DIALOG (dialogs.print_dialog), GTK_RESPONSE_OK);
 
@@ -1757,11 +1775,85 @@ test_print_export_range_past_end (gconstpointer data)
 
 out:
 	gtk_dialog_response (GTK_DIALOG (dialogs.print_dialog), GTK_RESPONSE_CANCEL);
+	g_object_unref (settings);
 	g_object_unref (op);
 	g_object_unref (document);
 	g_unlink (output);
 	g_free (output);
 	g_free (uri);
+}
+
+static void
+print_done_cb (EvPrintOperation       *op,
+	       GtkPrintOperationResult result,
+	       gint                   *done)
+{
+	*done = result;
+}
+
+/* A DVI document cannot be printed without dvipdfm: it must be reported,
+ * instead of printing an empty file */
+static void
+test_print_export_failed (void)
+{
+	g_autofree gchar *path = g_strdup (g_getenv ("PATH"));
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *output = NULL;
+	g_autofree gchar *uri = NULL;
+	g_autoptr(GError) error = NULL;
+	EvDocument       *document;
+	EvPrintOperation *op;
+	GtkPrintSettings *settings;
+	PrintDialogs      dialogs = { NULL, NULL };
+	gboolean          timed_out = FALSE;
+	gint              done = -1;
+	guint             timeout_id;
+
+	if (!gtk_init_check (NULL, NULL)) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	document = ev_test_load_document ("shapes.dvi", NULL);
+	if (document == NULL) {
+		g_test_skip ("Backend not available");
+		return;
+	}
+
+	dir = g_dir_make_tmp ("test-ev-view-print-XXXXXX", &error);
+	g_assert_no_error (error);
+	output = g_build_filename (dir, "output.pdf", NULL);
+	uri = g_filename_to_uri (output, NULL, NULL);
+
+	op = ev_print_operation_new (document);
+	g_signal_connect (op, "done", G_CALLBACK (print_done_cb), &done);
+	settings = gtk_print_settings_new ();
+	if (!open_print_dialog (op, settings, uri, &dialogs)) {
+		gtk_dialog_response (GTK_DIALOG (dialogs.print_dialog), GTK_RESPONSE_CANCEL);
+		goto out;
+	}
+
+	g_setenv ("PATH", dir, TRUE);
+	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, "Error: *dvipdfm*");
+	gtk_dialog_response (GTK_DIALOG (dialogs.print_dialog), GTK_RESPONSE_OK);
+	timeout_id = g_timeout_add_seconds (10, timeout_cb, &timed_out);
+	while (!timed_out && done == -1)
+		g_main_context_iteration (NULL, TRUE);
+	if (!timed_out)
+		g_source_remove (timeout_id);
+	g_setenv ("PATH", path, TRUE);
+	g_test_assert_expected_messages ();
+
+	g_assert_cmpint (done, ==, GTK_PRINT_OPERATION_RESULT_ERROR);
+	ev_print_operation_get_error (op, &error);
+	g_assert_error (error, GTK_PRINT_ERROR, GTK_PRINT_ERROR_GENERAL);
+	g_assert_false (g_file_test (output, G_FILE_TEST_EXISTS));
+
+out:
+	g_object_unref (settings);
+	g_object_unref (op);
+	g_object_unref (document);
+	g_rmdir (dir);
 }
 #endif /* GTKUNIXPRINT_ENABLED */
 
@@ -3391,6 +3483,7 @@ main (int argc, char *argv[])
 			 test_view_rotation_before_document);
 	g_test_add_func ("/libview/print-operation/properties", test_print_operation);
 #if GTKUNIXPRINT_ENABLED
+	g_test_add_func ("/libview/print-operation/export-failed", test_print_export_failed);
 	g_test_add_data_func ("/libview/print-operation/export-range-past-end/ps",
 			      "shapes.ps", test_print_export_range_past_end);
 	g_test_add_data_func ("/libview/print-operation/export-range-past-end/tiff",
