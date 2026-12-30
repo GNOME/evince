@@ -325,6 +325,44 @@ test_tiff_export (void)
 	assert_exports_to_ps ("shapes.tiff", 2);
 }
 
+static gchar *
+export_tiff_to_string (const gchar *filename)
+{
+	EvDocument *document = ev_test_load_document_or_fail (filename);
+	g_autofree gchar *output = tmp_filename ("test-ev-formats-XXXXXX.ps");
+	g_autoptr(GError) error = NULL;
+	gchar *contents = NULL;
+
+	export_pages (document, EV_FILE_FORMAT_PS, output);
+	g_object_unref (document);
+
+	g_file_get_contents (output, &contents, NULL, &error);
+	g_assert_no_error (error);
+	g_unlink (output);
+
+	return contents;
+}
+
+/* Only the bytes of the image are exported, not what follows them in memory */
+static void
+test_tiff_export_bad_samples (void)
+{
+	g_autofree gchar *contents = NULL;
+
+	if (!skip_unless (EV_TEST_HAVE_TIFF, "TIFF"))
+		return;
+
+	contents = export_tiff_to_string ("test-bad-samples.tiff");
+
+	/* The three pages without enough samples for their colours are left out */
+	g_assert_nonnull (strstr (contents, "%%Page: 3 3\n"));
+	g_assert_null (strstr (contents, "%%Page: 4 4\n"));
+
+	g_assert_nonnull (strstr (contents, "\nfalse 3 colorimage\nf00f00ffa0f00f00ffa0\nend\n"));
+	g_assert_nonnull (strstr (contents, "\nfalse 4 colorimage\n10203040\nend\n"));
+	g_assert_nonnull (strstr (contents, "\nimage\n10\nend\n"));
+}
+
 static void
 test_tiff_load_fd (void)
 {
@@ -879,6 +917,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/backends/tiff/resolution", test_tiff_resolution);
 	g_test_add_func ("/backends/tiff/thumbnail", test_tiff_thumbnail);
 	g_test_add_func ("/backends/tiff/export", test_tiff_export);
+	g_test_add_func ("/backends/tiff/export-bad-samples", test_tiff_export_bad_samples);
 	g_test_add_func ("/backends/tiff/load-fd", test_tiff_load_fd);
 	g_test_add_func ("/backends/tiff/load-fd-invalid", test_tiff_load_fd_invalid);
 	g_test_add_func ("/backends/tiff/save-fd", test_tiff_save_fd);

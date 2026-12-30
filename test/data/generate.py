@@ -615,6 +615,54 @@ def make_aniso_tiff():
               dpi=(72, 36))
 
 
+def write_tiff(name, pages):
+    # Each page is (width, height, bits per sample, samples per pixel,
+    # photometric, extra samples, data), uncompressed and in one strip
+    data = b''
+    ifds = []
+    for (width, height, bits, samples, photometric, extra, strip) in pages:
+        tags = [(256, 'I', [width]), (257, 'I', [height]),
+                (258, 'H', [bits] * samples), (259, 'H', [1]),
+                (262, 'H', [photometric]), (273, 'I', [8 + len(data)]),
+                (277, 'H', [samples]), (278, 'I', [height]),
+                (279, 'I', [len(strip)]), (284, 'H', [1])]
+        if extra:
+            tags.append((338, 'H', extra))
+        data += strip + b'\0' * (len(strip) % 2)
+
+        entries = b''
+        for tag, fmt, values in tags:
+            value = struct.pack('<%d%s' % (len(values), fmt), *values)
+            if len(value) > 4:
+                offset = 8 + len(data)
+                data += value + b'\0' * (len(value) % 4)
+                value = struct.pack('<I', offset)
+            entries += struct.pack('<HHI', tag, {'H': 3, 'I': 4}[fmt],
+                                   len(values)) + value.ljust(4, b'\0')
+        ifds.append(struct.pack('<H', len(tags)) + entries)
+
+    offset = 8 + len(data)
+    with open(out(name), 'wb') as f:
+        f.write(struct.pack('<2sHI', b'II', 42, offset) + data)
+        for i, ifd in enumerate(ifds):
+            offset += len(ifd) + 4
+            last = i == len(ifds) - 1
+            f.write(ifd + struct.pack('<I', 0 if last else offset))
+
+
+def make_bad_samples_tiff():
+    grey, rgb, cmyk = 1, 2, 5
+    alpha = [1]
+    write_tiff('test-bad-samples.tiff', [
+        (12, 2, 8, 1, cmyk, [], b'\x11' * 24),
+        (12, 2, 8, 1, rgb, [], b'\x22' * 24),
+        (4, 2, 8, 3, rgb, alpha, b'\x33' * 24),
+        (3, 2, 4, 3, rgb, [], b'\xf0\x0f\x00\xff\xa0' * 2),
+        (3, 1, 4, 5, cmyk, alpha, b'\x10\x20\x30\x40\xff\x50\x60\x70'),
+        (3, 1, 8, 1, grey, alpha, b'\x10\xff\x20'),
+    ])
+
+
 def solid_png(colour, size=(20, 30)):
     buf = io.BytesIO()
     Image.new('RGB', size, colour).convert('P', palette=Image.ADAPTIVE,
@@ -1019,6 +1067,7 @@ def main():
     make_links_djvu()
     make_no_page_info_djvu()
     make_aniso_tiff()
+    make_bad_samples_tiff()
     make_comics()
     make_huge_size_cbz()
     make_links_xps()
