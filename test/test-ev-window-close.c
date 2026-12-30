@@ -840,6 +840,60 @@ test_window_search_outline (void)
 	g_assert_null (window);
 }
 
+/* The results of the search were as narrow as an ellipsis */
+static void
+test_search_outline_width (void)
+{
+	EvDocument         *document;
+	EvDocumentModel    *model;
+	EvPageActionWidget *action_widget;
+	GtkTreeModel       *links_model;
+	GtkCssProvider     *provider;
+	GtkWidget          *window, *entry, *results;
+	gint                width;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	/* The application loads it, but there is none in the tests */
+	provider = gtk_css_provider_new ();
+	gtk_css_provider_load_from_resource (provider, "/org/gnome/evince/style.css");
+	gtk_style_context_add_provider_for_display (gdk_display_get_default (),
+						    GTK_STYLE_PROVIDER (provider),
+						    GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+
+	document = ev_test_load_document_or_fail ("test-labels-outline.pdf");
+	model = ev_document_model_new_with_document (document);
+	action_widget = g_object_new (EV_TYPE_PAGE_ACTION_WIDGET, NULL);
+	ev_page_action_widget_set_model (action_widget, model);
+	links_model = ev_document_links_get_links_model (EV_DOCUMENT_LINKS (document));
+	ev_page_action_widget_update_links_model (action_widget, links_model);
+	g_object_unref (links_model);
+
+	window = gtk_window_new ();
+	gtk_window_set_child (GTK_WINDOW (window), GTK_WIDGET (action_widget));
+	entry = find_widget_of_type (GTK_WIDGET (action_widget), GTK_TYPE_ENTRY);
+	gtk_window_present (GTK_WINDOW (window));
+	ev_test_wait_until (gtk_widget_get_mapped (window));
+
+	/* A search shows the results only if the entry has the focus */
+	ev_page_action_widget_enable_completion_search (action_widget, TRUE);
+	results = find_widget_of_type (entry, GTK_TYPE_POPOVER);
+	gtk_popover_popup (GTK_POPOVER (results));
+	gtk_widget_measure (results, GTK_ORIENTATION_HORIZONTAL, -1, &width, NULL, NULL, NULL);
+	g_assert_cmpint (width, >, 200);
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	g_object_unref (model);
+	g_object_unref (document);
+
+	gtk_style_context_remove_provider_for_display (gdk_display_get_default (),
+						       GTK_STYLE_PROVIDER (provider));
+	g_object_unref (provider);
+}
+
 /* Issue #1660: a document may outlive the window, or be replaced in it.
  * Modifying it then updated the title of a freed window */
 static void
@@ -1111,6 +1165,8 @@ main (int argc, char *argv[])
 			 test_window_modified_title);
 	g_test_add_func ("/shell/window/search-outline",
 			 test_window_search_outline);
+	g_test_add_func ("/shell/window/search-outline-width",
+			 test_search_outline_width);
 	g_test_add_func ("/shell/window/modified-after-close",
 			 test_window_modified_after_close);
 	g_test_add_func ("/shell/window/close-compressed",

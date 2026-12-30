@@ -28,8 +28,6 @@
 #include <evince-document.h>
 #include "ev-page-action-widget.h"
 
-#define COMPLETION_RESULTS_WIDTH 50
-
 /* Widget we pass back */
 static gboolean ev_page_action_widget_completion_search_is_enabled (EvPageActionWidget *proxy);
 
@@ -629,7 +627,6 @@ create_completion (EvPageActionWidget *proxy)
 	renderer = (GtkCellRenderer *)
 		g_object_new (GTK_TYPE_CELL_RENDERER_TEXT,
 			      "ellipsize", PANGO_ELLIPSIZE_END,
-			      "width_chars", COMPLETION_RESULTS_WIDTH,
 			      NULL);
 	gtk_cell_layout_pack_start (GTK_CELL_LAYOUT (completion), renderer, TRUE);
 	gtk_cell_layout_set_cell_data_func (GTK_CELL_LAYOUT (completion),
