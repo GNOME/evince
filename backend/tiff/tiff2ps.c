@@ -1383,7 +1383,8 @@ void
 PSDataColorContig(TIFF2PSContext* ctx, TIFF* tif, uint32_t w, uint32_t h, int nc)
 {
 	uint32_t row;
-	int breaklen = MAXLINE, cc, es = ctx->samplesperpixel - nc;
+	int breaklen = MAXLINE, es = ctx->samplesperpixel - nc;
+	tsize_t cc;
 	unsigned char *tf_buf;
 	unsigned char *cp, c;
 
@@ -1442,7 +1443,8 @@ void
 PSDataColorSeparate(TIFF2PSContext* ctx, TIFF* tif, uint32_t w, uint32_t h, int nc)
 {
 	uint32_t row;
-	int breaklen = MAXLINE, cc;
+	int breaklen = MAXLINE;
+	tsize_t cc;
 	tsample_t s, maxs;
 	unsigned char *tf_buf;
 	unsigned char *cp, c;
@@ -1476,7 +1478,8 @@ PSDataPalette(TIFF2PSContext* ctx, TIFF* tif, uint32_t w, uint32_t h)
 {
 	uint16_t *rmap, *gmap, *bmap;
 	uint32_t row;
-	int breaklen = MAXLINE, cc, nc;
+	int breaklen = MAXLINE, nc;
+	tsize_t cc;
 	unsigned char *tf_buf;
 	unsigned char *cp, c;
 
