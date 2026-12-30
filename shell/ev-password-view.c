@@ -25,7 +25,7 @@
 #endif
 
 #include <glib/gi18n.h>
-#include <gtk/gtk.h>
+#include <adwaita.h>
 #include <gio/gio.h>
 
 #include "ev-keyring.h"
@@ -141,27 +141,23 @@ ev_password_view_set_filename (EvPasswordView *password_view,
 }
 
 static void
-ev_password_dialog_got_response (GtkDialog      *dialog,
-				 gint            response_id,
+ev_password_dialog_got_response (AdwAlertDialog *dialog,
+				 const gchar    *response,
 				 EvPasswordView *password_view)
 {
 	EvPasswordViewPrivate *priv = GET_PRIVATE (password_view);
 
 	gtk_widget_set_sensitive (GTK_WIDGET (password_view), TRUE);
 
-	if (response_id == GTK_RESPONSE_OK) {
+	if (g_str_equal (response, "unlock")) {
 		g_free (priv->password);
 		priv->password =
 			g_strdup (gtk_editable_get_text (GTK_EDITABLE (priv->password_entry)));
 
 		g_signal_emit (password_view, password_view_signals[UNLOCK], 0);
-	} else if (response_id == GTK_RESPONSE_CANCEL ||
-		   response_id == GTK_RESPONSE_CLOSE ||
-		   response_id == GTK_RESPONSE_DELETE_EVENT) {
+	} else {
 		g_signal_emit (password_view, password_view_signals[CANCELLED], 0);
 	}
-
-	gtk_window_destroy (GTK_WINDOW (dialog));
 }
 
 static void
@@ -179,74 +175,52 @@ ev_password_dialog_remember_button_toggled (GtkCheckButton *button,
 }
 
 static void
-ev_password_dialog_entry_changed_cb (GtkEditable *editable,
-				     GtkDialog   *dialog)
+ev_password_dialog_entry_changed_cb (GtkEditable    *editable,
+				     AdwAlertDialog *dialog)
 {
-	const char *text;
-
-	text = gtk_editable_get_text (GTK_EDITABLE (editable));
-
-	gtk_dialog_set_response_sensitive (GTK_DIALOG (dialog), GTK_RESPONSE_OK,
-					   (text != NULL && *text != '\0'));
-}
-
-static void
-ev_password_dialog_entry_activated_cb (GtkEntry  *entry,
-				       GtkDialog *dialog)
-{
-	gtk_dialog_response (GTK_DIALOG (dialog), GTK_RESPONSE_OK);
+	adw_alert_dialog_set_response_enabled (dialog, "unlock",
+					       *gtk_editable_get_text (editable) != '\0');
 }
 
 void
 ev_password_view_ask_password (EvPasswordView *password_view)
 {
-	GtkMessageDialog *dialog;
-	GtkWidget *message_area;
+	AdwDialog *dialog;
+	AdwAlertDialog *alert;
+	GtkWidget *box;
 	GtkWidget *grid, *label;
 	GtkWidget *password_entry;
-	gchar     *text;
 	EvPasswordViewPrivate *priv = GET_PRIVATE (password_view);
-	GtkWindow *parent_window;
 
-        text = g_markup_printf_escaped (_("The document “%s” is locked and requires a password before it can be opened."),
-                                        priv->filename);
+	dialog = adw_alert_dialog_new (_("Password required"), NULL);
+	alert = ADW_ALERT_DIALOG (dialog);
+	adw_alert_dialog_format_body (alert,
+				      _("The document “%s” is locked and requires a password before it can be opened."),
+				      priv->filename);
+	adw_alert_dialog_add_responses (alert,
+					"cancel", _("_Cancel"),
+					"unlock", _("_Unlock"),
+					NULL);
+	adw_alert_dialog_set_response_appearance (alert, "unlock", ADW_RESPONSE_SUGGESTED);
+	adw_alert_dialog_set_response_enabled (alert, "unlock", FALSE);
+	adw_alert_dialog_set_default_response (alert, "unlock");
+	adw_alert_dialog_set_close_response (alert, "cancel");
 
-	parent_window = GTK_WINDOW (gtk_widget_get_root (GTK_WIDGET (password_view)));
-
-	dialog = GTK_MESSAGE_DIALOG (gtk_message_dialog_new (parent_window,
-		                         GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
-		                         GTK_MESSAGE_QUESTION,
-		                         GTK_BUTTONS_NONE,
-					 _("Password required")));
-	gtk_message_dialog_format_secondary_markup (dialog, "%s", text);
-	g_free (text);
-
-	message_area = gtk_message_dialog_get_message_area (dialog);
-
-	gtk_dialog_add_buttons (GTK_DIALOG (dialog),
-				_("_Cancel"), GTK_RESPONSE_CANCEL,
-				_("_Unlock"), GTK_RESPONSE_OK,
-				NULL);
-	gtk_dialog_set_response_sensitive (GTK_DIALOG (dialog),
-					   GTK_RESPONSE_OK, FALSE);
+	box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 12);
+	adw_alert_dialog_set_extra_child (alert, box);
 
 	grid = gtk_grid_new ();
 	gtk_grid_set_column_spacing (GTK_GRID (grid), 12);
-	gtk_box_prepend (GTK_BOX (message_area), grid);
-
-	gtk_widget_set_halign (grid, GTK_ALIGN_CENTER);
+	gtk_box_append (GTK_BOX (box), grid);
 
 	label = gtk_label_new_with_mnemonic (_("_Password:"));
 	g_object_set (G_OBJECT (label), "xalign", 0., "yalign", 0.5, NULL);
 
 	password_entry = gtk_password_entry_new ();
 	gtk_password_entry_set_show_peek_icon (GTK_PASSWORD_ENTRY (password_entry), TRUE);
-	g_object_set (G_OBJECT (password_entry), "width-chars", 32, NULL);
+	g_object_set (G_OBJECT (password_entry), "activates-default", TRUE, NULL);
 	g_signal_connect (password_entry, "changed",
 			  G_CALLBACK (ev_password_dialog_entry_changed_cb),
-			  dialog);
-	g_signal_connect (password_entry, "activate",
-			  G_CALLBACK (ev_password_dialog_entry_activated_cb),
 			  dialog);
 	gtk_grid_attach (GTK_GRID (grid), label, 0, 0, 1, 1);
 
@@ -264,7 +238,7 @@ ev_password_view_ask_password (EvPasswordView *password_view)
 		GtkWidget  *group;
 
 		remember_box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 6);
-		gtk_box_prepend (GTK_BOX (message_area), remember_box);
+		gtk_box_append (GTK_BOX (box), remember_box);
 		gtk_widget_set_halign (remember_box, GTK_ALIGN_CENTER);
 
 		choice = gtk_check_button_new_with_mnemonic (_("Forget password _immediately"));
@@ -306,7 +280,8 @@ ev_password_view_ask_password (EvPasswordView *password_view)
 			  G_CALLBACK (ev_password_dialog_got_response),
 			  password_view);
 
-	gtk_window_present (GTK_WINDOW (dialog));
+	adw_dialog_set_focus (dialog, password_entry);
+	adw_dialog_present (dialog, GTK_WIDGET (password_view));
 }
 
 const gchar *

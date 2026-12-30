@@ -3818,34 +3818,53 @@ ev_window_cmd_file_properties (GSimpleAction *action,
 }
 
 static void
-document_modified_reload_dialog_response (GtkDialog *dialog,
-					  gint	     response,
-					  EvWindow  *ev_window)
+dialog_closed_cb (AdwDialog *dialog,
+		  GtkText   *focus)
 {
-	gtk_window_destroy (GTK_WINDOW (dialog));
+	if (gtk_widget_get_mapped (GTK_WIDGET (focus)))
+		gtk_text_grab_focus_without_selecting (focus);
+}
 
-	if (response == GTK_RESPONSE_YES)
+static void
+ev_window_present_dialog (EvWindow  *ev_window,
+			  AdwDialog *dialog)
+{
+	GtkWidget *focus = gtk_window_get_focus (GTK_WINDOW (ev_window));
+
+	/* When the dialog is closed, libadwaita gives the focus back to an
+	 * entry with all its text selected, and typing would replace it */
+	if (GTK_IS_TEXT (focus)) {
+		gtk_window_set_focus (GTK_WINDOW (ev_window), NULL);
+		g_signal_connect_object (dialog, "closed",
+					 G_CALLBACK (dialog_closed_cb),
+					 focus, 0);
+	}
+
+	adw_dialog_present (dialog, GTK_WIDGET (ev_window));
+}
+
+static void
+document_modified_reload_dialog_response (AdwAlertDialog *dialog,
+					  const gchar    *response,
+					  EvWindow       *ev_window)
+{
+	if (g_str_equal (response, "reload"))
 	        ev_window_reload_document (ev_window, NULL);
 }
 
 static void
-document_modified_confirmation_dialog_response (GtkDialog *dialog,
-						gint       response,
-						EvWindow  *ev_window)
+document_modified_confirmation_dialog_response (AdwAlertDialog *dialog,
+						const gchar    *response,
+						EvWindow       *ev_window)
 {
 	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
-	gtk_window_destroy (GTK_WINDOW (dialog));
 
-	switch (response) {
-	case GTK_RESPONSE_YES:
+	if (g_str_equal (response, "save")) {
 		priv->close_after_save = TRUE;
 		ev_window_save_as (ev_window);
-		break;
-	case GTK_RESPONSE_NO:
+	} else if (g_str_equal (response, "discard")) {
 		gtk_window_destroy (GTK_WINDOW (ev_window));
-		break;
-	case GTK_RESPONSE_CANCEL:
-	default:
+	} else {
 		priv->close_after_save = FALSE;
 	}
 }
@@ -3856,8 +3875,9 @@ ev_window_check_document_modified (EvWindow      *ev_window,
 {
 	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
 	EvDocument  *document = priv->document;
-	GtkWidget   *dialog;
-	gchar       *text, *markup;
+	AdwDialog   *dialog;
+	AdwAlertDialog *alert;
+	const gchar *title = gtk_window_get_title (GTK_WINDOW (ev_window));
 	const gchar *secondary_text, *secondary_text_command;
 
 	if (!document)
@@ -3875,75 +3895,58 @@ ev_window_check_document_modified (EvWindow      *ev_window,
 		return FALSE;
 	}
 
-	dialog = gtk_message_dialog_new (GTK_WINDOW (ev_window),
-					 GTK_DIALOG_MODAL,
-					 GTK_MESSAGE_QUESTION,
-					 GTK_BUTTONS_NONE,
-					 NULL);
+	dialog = adw_alert_dialog_new (NULL, NULL);
+	alert = ADW_ALERT_DIALOG (dialog);
 
 	if (command == EV_WINDOW_ACTION_RELOAD) {
-		text = g_markup_printf_escaped (_("Reload document “%s”?"),
-						gtk_window_get_title (GTK_WINDOW (ev_window)));
+		adw_alert_dialog_format_heading (alert, _("Reload document “%s”?"), title);
 		secondary_text_command = _("If you reload the document, changes will be permanently lost.");
-		gtk_dialog_add_buttons (GTK_DIALOG (dialog),
-					_("_No"),
-					GTK_RESPONSE_NO,
-					_("_Reload"),
-					GTK_RESPONSE_YES,
-					NULL);
+		adw_alert_dialog_add_responses (alert,
+						"cancel", _("_No"),
+						"reload", _("_Reload"),
+						NULL);
+		adw_alert_dialog_set_response_appearance (alert, "reload", ADW_RESPONSE_DESTRUCTIVE);
+		adw_alert_dialog_set_default_response (alert, "reload");
 		g_signal_connect (dialog, "response",
 				  G_CALLBACK (document_modified_reload_dialog_response),
 				  ev_window);
 	} else {
-		text = g_markup_printf_escaped (_("Save a copy of document “%s” before closing?"),
-                                                gtk_window_get_title (GTK_WINDOW (ev_window)));
+		adw_alert_dialog_format_heading (alert, _("Save a copy of document “%s” before closing?"), title);
 		secondary_text_command = _("If you don’t save a copy, changes will be permanently lost.");
-		gtk_dialog_add_buttons (GTK_DIALOG (dialog),
-				_("Close _without Saving"),
-				GTK_RESPONSE_NO,
-				_("C_ancel"),
-				GTK_RESPONSE_CANCEL,
-				_("Save a _Copy"),
-				GTK_RESPONSE_YES,
-				NULL);
+		adw_alert_dialog_add_responses (alert,
+						"discard", _("Close _without Saving"),
+						"cancel", _("C_ancel"),
+						"save", _("Save a _Copy"),
+						NULL);
+		adw_alert_dialog_set_response_appearance (alert, "discard", ADW_RESPONSE_DESTRUCTIVE);
+		adw_alert_dialog_set_response_appearance (alert, "save", ADW_RESPONSE_SUGGESTED);
+		adw_alert_dialog_set_default_response (alert, "save");
 		g_signal_connect (dialog, "response",
-			  G_CALLBACK (document_modified_confirmation_dialog_response),
-			  ev_window);
-
+				  G_CALLBACK (document_modified_confirmation_dialog_response),
+				  ev_window);
 	}
-	markup = g_strdup_printf ("<b>%s</b>", text);
-	g_free (text);
 
-	gtk_message_dialog_set_markup (GTK_MESSAGE_DIALOG (dialog), markup);
-	g_free (markup);
-
-	gtk_message_dialog_format_secondary_text (GTK_MESSAGE_DIALOG (dialog),
-						  "%s %s", secondary_text, secondary_text_command);
-	gtk_dialog_set_default_response (GTK_DIALOG (dialog), GTK_RESPONSE_YES);
-
-	gtk_widget_set_visible (dialog, TRUE);
+	adw_alert_dialog_format_body (alert, "%s %s", secondary_text, secondary_text_command);
+	adw_alert_dialog_set_close_response (alert, "cancel");
+	ev_window_present_dialog (ev_window, dialog);
 
 	return TRUE;
 }
 
 static void
-print_jobs_confirmation_dialog_response (GtkDialog *dialog,
-					 gint       response,
-					 EvWindow  *ev_window)
+print_jobs_confirmation_dialog_response (AdwAlertDialog *dialog,
+					 const gchar    *response,
+					 EvWindow       *ev_window)
 {
 	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
 
-	gtk_window_destroy (GTK_WINDOW (dialog));
-
-	switch (response) {
-	case GTK_RESPONSE_YES:
+	if (g_str_equal (response, "wait")) {
 		if (!priv->print_queue ||
 		    g_queue_is_empty (priv->print_queue))
 			gtk_window_destroy (GTK_WINDOW (ev_window));
 		else
 			priv->close_after_print = TRUE;
-		break;
-	case GTK_RESPONSE_NO:
+	} else if (g_str_equal (response, "discard")) {
 		priv->close_after_print = TRUE;
 		if (priv->print_queue &&
 		    !g_queue_is_empty (priv->print_queue)) {
@@ -3952,9 +3955,7 @@ print_jobs_confirmation_dialog_response (GtkDialog *dialog,
 		} else {
 			gtk_window_destroy (GTK_WINDOW (ev_window));
 		}
-		break;
-	case GTK_RESPONSE_CANCEL:
-	default:
+	} else {
 		priv->close_after_print = FALSE;
 	}
 }
@@ -3963,8 +3964,9 @@ static gboolean
 ev_window_check_print_queue (EvWindow *ev_window)
 {
 	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
-	GtkWidget *dialog;
-	gchar     *text, *markup;
+	AdwDialog *dialog;
+	AdwAlertDialog *alert;
+	gchar     *text;
 	gint       n_print_jobs;
 
 	n_print_jobs = priv->print_queue ?
@@ -3973,11 +3975,6 @@ ev_window_check_print_queue (EvWindow *ev_window)
 	if (n_print_jobs == 0)
 		return FALSE;
 
-	dialog = gtk_message_dialog_new (GTK_WINDOW (ev_window),
-					 GTK_DIALOG_MODAL,
-					 GTK_MESSAGE_QUESTION,
-					 GTK_BUTTONS_NONE,
-					 NULL);
 	if (n_print_jobs == 1) {
 		EvPrintOperation *op;
 		const gchar      *job_name;
@@ -3999,30 +3996,26 @@ ev_window_check_print_queue (EvWindow *ev_window)
 					n_print_jobs);
 	}
 
-	markup = g_strdup_printf ("<b>%s</b>", text);
+	dialog = adw_alert_dialog_new (text,
+				       _("If you close the window, pending print "
+					 "jobs will not be printed."));
 	g_free (text);
 
-	gtk_message_dialog_set_markup (GTK_MESSAGE_DIALOG (dialog), markup);
-	g_free (markup);
-
-	gtk_message_dialog_format_secondary_text (GTK_MESSAGE_DIALOG (dialog), "%s",
-						  _("If you close the window, pending print "
-						    "jobs will not be printed."));
-
-	gtk_dialog_add_buttons (GTK_DIALOG (dialog),
-				_("Cancel _print and Close"),
-				GTK_RESPONSE_NO,
-				_("_Cancel"),
-				GTK_RESPONSE_CANCEL,
-				_("Close _after Printing"),
-				GTK_RESPONSE_YES,
-				NULL);
-	gtk_dialog_set_default_response (GTK_DIALOG (dialog), GTK_RESPONSE_YES);
+	alert = ADW_ALERT_DIALOG (dialog);
+	adw_alert_dialog_add_responses (alert,
+					"discard", _("Cancel _print and Close"),
+					"cancel", _("_Cancel"),
+					"wait", _("Close _after Printing"),
+					NULL);
+	adw_alert_dialog_set_response_appearance (alert, "discard", ADW_RESPONSE_DESTRUCTIVE);
+	adw_alert_dialog_set_response_appearance (alert, "wait", ADW_RESPONSE_SUGGESTED);
+	adw_alert_dialog_set_default_response (alert, "wait");
+	adw_alert_dialog_set_close_response (alert, "cancel");
 
 	g_signal_connect (dialog, "response",
 			  G_CALLBACK (print_jobs_confirmation_dialog_response),
 			  ev_window);
-	gtk_widget_set_visible (dialog, TRUE);
+	ev_window_present_dialog (ev_window, dialog);
 
 	return TRUE;
 }
@@ -4173,6 +4166,7 @@ ev_window_cmd_about (GSimpleAction *action,
         };
 
         const char **p;
+        AdwDialog *dialog;
 
         for (p = developers; *p; ++p)
                 *p = _(*p);
@@ -4180,7 +4174,7 @@ ev_window_cmd_about (GSimpleAction *action,
         for (p = documenters; *p; ++p)
                 *p = _(*p);
 
-        adw_show_about_window (GTK_WINDOW (ev_window),
+        dialog = g_object_new (ADW_TYPE_ABOUT_DIALOG,
                                "application-name", _("Evince"),
                                "version", VERSION,
                                "copyright", _("© 1996–2023 The Evince document viewer authors"),
@@ -4192,6 +4186,7 @@ ev_window_cmd_about (GSimpleAction *action,
                                "translator-credits", _("translator-credits"),
                                "application-icon", APPLICATION_ID,
                                NULL);
+        ev_window_present_dialog (ev_window, dialog);
 }
 
 static void

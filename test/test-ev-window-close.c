@@ -243,6 +243,49 @@ find_dialog (EvWindow *window)
 	return NULL;
 }
 
+static AdwAlertDialog *
+find_alert_dialog (EvWindow *window)
+{
+	AdwDialog *dialog = adw_application_window_get_visible_dialog (ADW_APPLICATION_WINDOW (window));
+
+	return ADW_IS_ALERT_DIALOG (dialog) ? ADW_ALERT_DIALOG (dialog) : NULL;
+}
+
+static GtkWidget *
+find_button (GtkWidget   *widget,
+	     const gchar *label)
+{
+	GtkWidget *child;
+	GtkWidget *button = NULL;
+
+	if (GTK_IS_BUTTON (widget) &&
+	    g_strcmp0 (gtk_button_get_label (GTK_BUTTON (widget)), label) == 0)
+		return widget;
+
+	for (child = gtk_widget_get_first_child (widget);
+	     child != NULL && button == NULL;
+	     child = gtk_widget_get_next_sibling (child))
+		button = find_button (child, label);
+
+	return button;
+}
+
+/* Clicks the button of a response, as the user does */
+static void
+respond (EvWindow    *window,
+	 const gchar *response)
+{
+	AdwAlertDialog *dialog = find_alert_dialog (window);
+	GtkWidget      *button;
+
+	g_assert_nonnull (dialog);
+	button = find_button (GTK_WIDGET (dialog),
+			      adw_alert_dialog_get_response_label (dialog, response));
+	g_assert_nonnull (button);
+	g_assert_true (gtk_widget_is_sensitive (button));
+	g_signal_emit_by_name (button, "clicked");
+}
+
 /* The view gets the focus once the document is loaded */
 static GtkWidget *
 wait_for_view (EvWindow *window)
@@ -284,7 +327,6 @@ test_window_close_editing_form_field (gconstpointer data)
 	GtkWidget        *view;
 	GtkWidget        *field;
 	GtkWidget        *focus;
-	GtkWindow        *dialog;
 	GtkTextBuffer    *buffer = NULL;
 	GtkTextIter       caret;
 	g_autofree gchar *uri = NULL;
@@ -322,11 +364,10 @@ test_window_close_editing_form_field (gconstpointer data)
 	g_action_group_activate_action (G_ACTION_GROUP (window), "close", NULL);
 
 	g_assert_nonnull (window);
-	dialog = find_dialog (window);
-	g_assert_nonnull (dialog);
 
 	/* After cancelling, the user can go on editing */
-	gtk_dialog_response (GTK_DIALOG (dialog), GTK_RESPONSE_CANCEL);
+	respond (window, "cancel");
+	ev_test_wait_until (find_alert_dialog (window) == NULL);
 	run_main_loop (200);
 	g_assert_nonnull (window);
 	g_assert_true (gtk_window_get_focus (GTK_WINDOW (window)) == focus);
@@ -352,7 +393,6 @@ test_window_close_button_editing_form_field (void)
 {
 	EvWindow         *window;
 	GtkWidget        *entry;
-	GtkWindow        *dialog;
 	g_autofree gchar *uri = NULL;
 
 	if (!ev_test_init_gtk ()) {
@@ -372,11 +412,135 @@ test_window_close_button_editing_form_field (void)
 	/* As the button does */
 	gtk_window_close (GTK_WINDOW (window));
 	g_assert_nonnull (window);
-	dialog = find_dialog (window);
-	g_assert_nonnull (dialog);
 
-	/* Close without saving */
-	gtk_dialog_response (GTK_DIALOG (dialog), GTK_RESPONSE_NO);
+	respond (window, "discard");
+	ev_test_wait_until (window == NULL);
+	g_assert_null (window);
+}
+
+static void
+test_window_reload_editing_form_field (void)
+{
+	EvWindow         *window;
+	GtkWidget        *entry;
+	g_autofree gchar *uri = NULL;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	uri = ev_test_get_uri ("test-more.pdf");
+	window = ev_window_new ();
+	g_object_add_weak_pointer (G_OBJECT (window), (gpointer *) &window);
+	ev_window_open_uri (window, uri, NULL, EV_WINDOW_MODE_NORMAL, NULL);
+	gtk_window_present (GTK_WINDOW (window));
+
+	entry = focus_form_field (wait_for_view (window), GTK_TYPE_ENTRY);
+	g_object_add_weak_pointer (G_OBJECT (entry), (gpointer *) &entry);
+	gtk_editable_set_text (GTK_EDITABLE (entry), "Edited");
+
+	g_action_group_activate_action (G_ACTION_GROUP (window), "reload", NULL);
+	respond (window, "cancel");
+	ev_test_wait_until (find_alert_dialog (window) == NULL);
+	run_main_loop (200);
+	g_assert_nonnull (entry);
+
+	/* The fields of the old document are removed */
+	g_action_group_activate_action (G_ACTION_GROUP (window), "reload", NULL);
+	respond (window, "reload");
+	ev_test_wait_until (entry == NULL);
+	g_assert_null (entry);
+	g_assert_nonnull (window);
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	ev_test_wait_until (window == NULL);
+	g_assert_null (window);
+}
+
+static GtkWidget *
+open_password_dialog (EvWindow *window)
+{
+	g_autofree gchar *uri = ev_test_get_uri ("test-password.pdf");
+	GtkWidget        *entry;
+
+	ev_window_open_uri (window, uri, NULL, EV_WINDOW_MODE_NORMAL, NULL);
+	ev_test_wait_until (find_alert_dialog (window) != NULL);
+	g_assert_nonnull (find_alert_dialog (window));
+	g_assert_false (adw_alert_dialog_get_response_enabled (find_alert_dialog (window), "unlock"));
+	entry = find_widget_of_type (GTK_WIDGET (find_alert_dialog (window)), GTK_TYPE_PASSWORD_ENTRY);
+	g_assert_nonnull (entry);
+
+	return entry;
+}
+
+static void
+test_window_password (void)
+{
+	EvWindow  *window;
+	GtkWidget *entry;
+	GtkWidget *focus;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	window = ev_window_new ();
+	g_object_add_weak_pointer (G_OBJECT (window), (gpointer *) &window);
+	gtk_window_present (GTK_WINDOW (window));
+
+	entry = open_password_dialog (window);
+	ev_test_wait_until ((focus = gtk_window_get_focus (GTK_WINDOW (window))) != NULL &&
+			    gtk_widget_is_ancestor (focus, entry));
+	g_assert_true (gtk_widget_is_ancestor (focus, entry));
+
+	/* A wrong password asks again */
+	gtk_editable_set_text (GTK_EDITABLE (entry), "wrong");
+	respond (window, "unlock");
+	ev_test_wait_until (find_alert_dialog (window) != NULL &&
+			    find_widget_of_type (GTK_WIDGET (find_alert_dialog (window)),
+						 GTK_TYPE_PASSWORD_ENTRY) != entry);
+	entry = find_widget_of_type (GTK_WIDGET (find_alert_dialog (window)), GTK_TYPE_PASSWORD_ENTRY);
+
+	ev_test_wait_until (gtk_widget_get_mapped (entry));
+
+	/* The Enter key unlocks the document */
+	gtk_editable_set_text (GTK_EDITABLE (entry), "evince");
+	g_signal_emit_by_name (gtk_editable_get_delegate (GTK_EDITABLE (entry)), "activate");
+	ev_test_wait_until ((focus = gtk_window_get_focus (GTK_WINDOW (window))) != NULL &&
+			    EV_IS_VIEW (focus));
+	g_assert_true (EV_IS_VIEW (focus));
+	g_assert_null (find_alert_dialog (window));
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	ev_test_wait_until (window == NULL);
+	g_assert_null (window);
+}
+
+static void
+test_window_password_cancel (void)
+{
+	EvWindow *window;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	window = ev_window_new ();
+	g_object_add_weak_pointer (G_OBJECT (window), (gpointer *) &window);
+	gtk_window_present (GTK_WINDOW (window));
+
+	open_password_dialog (window);
+	respond (window, "cancel");
+	ev_test_wait_until (find_alert_dialog (window) == NULL);
+	g_assert_null (find_alert_dialog (window));
+
+	/* Closing the window with the question open */
+	g_signal_emit_by_name (find_button (GTK_WIDGET (window), "_Unlock Document"), "clicked");
+	g_assert_nonnull (find_alert_dialog (window));
+	gtk_window_destroy (GTK_WINDOW (window));
 	ev_test_wait_until (window == NULL);
 	g_assert_null (window);
 }
@@ -413,7 +577,7 @@ test_window_save_as_editing_form_field (void)
 
 	/* The edit is already in the document, or this would not ask */
 	g_action_group_activate_action (G_ACTION_GROUP (window), "close", NULL);
-	g_assert_nonnull (find_dialog (window));
+	g_assert_nonnull (find_alert_dialog (window));
 
 	gtk_window_destroy (GTK_WINDOW (window));
 	ev_test_wait_until (window == NULL);
@@ -715,7 +879,6 @@ test_window_modified_title (void)
 	EvJob            *job;
 	AdwWindowTitle   *title;
 	GtkWidget        *toolbar;
-	GtkWindow        *dialog;
 	GFile            *copy;
 	GFileIOStream    *stream;
 	GError           *error = NULL;
@@ -749,9 +912,7 @@ test_window_modified_title (void)
 	annot = add_note (document, 0);
 	assert_title (title, modified);
 	g_action_group_activate_action (G_ACTION_GROUP (window), "close", NULL);
-	dialog = find_dialog (window);
-	g_assert_nonnull (dialog);
-	gtk_dialog_response (GTK_DIALOG (dialog), GTK_RESPONSE_CANCEL);
+	respond (window, "cancel");
 	remove_note (document, annot);
 	assert_title (title, unmodified);
 
@@ -781,9 +942,7 @@ test_window_modified_title (void)
 	g_object_unref (job);
 	assert_title (title, modified);
 	g_action_group_activate_action (G_ACTION_GROUP (window), "close", NULL);
-	dialog = find_dialog (window);
-	g_assert_nonnull (dialog);
-	gtk_dialog_response (GTK_DIALOG (dialog), GTK_RESPONSE_CANCEL);
+	respond (window, "cancel");
 
 	gtk_window_destroy (GTK_WINDOW (window));
 	ev_test_wait_until (window == NULL);
@@ -1264,6 +1423,10 @@ main (int argc, char *argv[])
 			      test_window_close_editing_form_field);
 	g_test_add_func ("/shell/window/close-button-editing-field",
 			 test_window_close_button_editing_form_field);
+	g_test_add_func ("/shell/window/reload-editing-field",
+			 test_window_reload_editing_form_field);
+	g_test_add_func ("/shell/window/password", test_window_password);
+	g_test_add_func ("/shell/window/password-cancel", test_window_password_cancel);
 	g_test_add_func ("/shell/window/save-as-editing-field",
 			 test_window_save_as_editing_form_field);
 	g_test_add_func ("/shell/window/save-as-folder",
