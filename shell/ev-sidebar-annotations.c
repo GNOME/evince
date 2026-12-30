@@ -218,7 +218,7 @@ sidebar_annots_button_press_cb (GtkGestureClick *self,
 	GtkWidget *sidebar_annots = gtk_widget_get_ancestor (row, EV_TYPE_SIDEBAR_ANNOTATIONS);
 	EvSidebarAnnotationsPrivate *priv = GET_PRIVATE (EV_SIDEBAR_ANNOTATIONS (sidebar_annots));
 	GtkWindow *window;
-	double sidebar_annots_x, sidebar_annots_y;
+	graphene_point_t point;
 
 	if (!mapping)
 		return;
@@ -235,12 +235,13 @@ sidebar_annots_button_press_cb (GtkGestureClick *self,
 
 			ev_window_handle_annot_popup (EV_WINDOW (window), EV_ANNOTATION (mapping->data));
 
-			gtk_widget_translate_coordinates (row,
-				gtk_widget_get_parent (priv->popup),
-				x, y, &sidebar_annots_x, &sidebar_annots_y);
+			if (!gtk_widget_compute_point (row,
+						       gtk_widget_get_parent (priv->popup),
+						       &GRAPHENE_POINT_INIT (x, y), &point))
+				return;
 
 			gtk_popover_set_pointing_to (GTK_POPOVER (priv->popup),
-				&(const GdkRectangle) { sidebar_annots_x, sidebar_annots_y, 1, 1 });
+				&(const GdkRectangle) { point.x, point.y, 1, 1 });
 			gtk_popover_popup (GTK_POPOVER (priv->popup));
 			break;
 		default:
@@ -336,7 +337,8 @@ job_finished_callback (EvJobAnnots          *job,
                         }
 
 			row = adw_action_row_new ();
-			adw_action_row_set_icon_name (ADW_ACTION_ROW (row), icon_name);
+			adw_action_row_add_prefix (ADW_ACTION_ROW (row),
+						   gtk_image_new_from_icon_name (icon_name));
 			adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), markup);
 			gtk_widget_set_tooltip_markup (row, tooltip);
 			adw_expander_row_add_row (ADW_EXPANDER_ROW (expander), row);
