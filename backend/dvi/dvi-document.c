@@ -31,6 +31,7 @@
 #include "cairo-device.h"
 
 #include <glib/gi18n-lib.h>
+#include <glib/gstdio.h>
 #include <ctype.h>
 #ifdef G_OS_WIN32
 # define WIFEXITED(x) ((x) != 3)
@@ -334,6 +335,8 @@ dvi_document_file_exporter_end (EvFileExporter *exporter)
 		g_warning ("Error: %s", err->message);
 	} else if (!WIFEXITED(exit_stat) || WEXITSTATUS(exit_stat) != EXIT_SUCCESS){
 		g_warning ("Error: dvipdfm does not end normally or exit with a failure status.");
+		/* Do not leave a truncated document to be printed */
+		g_unlink (dvi_document->exporter_filename);
 	}
 
 	if (err)

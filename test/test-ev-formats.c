@@ -960,6 +960,45 @@ test_dvi_export_figure (void)
 	g_unlink (output);
 }
 
+/* What dvipdfm wrote before failing must not be printed */
+static void
+test_dvi_export_failed (void)
+{
+	const gchar *script = "#!/bin/sh\n"
+			      "while [ \"$1\" != -o ]; do shift; done\n"
+			      "echo truncated > \"$2\"\n"
+			      "exit 1\n";
+	g_autofree gchar *path = g_strdup (g_getenv ("PATH"));
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *dvipdfm = NULL;
+	g_autofree gchar *output = NULL;
+	g_autoptr(GError) error = NULL;
+	EvDocument *document;
+
+	if (!skip_unless (EV_TEST_HAVE_DVI, "DVI"))
+		return;
+
+	dir = g_dir_make_tmp ("test-ev-formats-XXXXXX", &error);
+	g_assert_no_error (error);
+	dvipdfm = g_build_filename (dir, "dvipdfm", NULL);
+	g_file_set_contents_full (dvipdfm, script, -1, G_FILE_SET_CONTENTS_NONE, 0700, &error);
+	g_assert_no_error (error);
+	output = tmp_filename ("test-ev-formats-XXXXXX.pdf");
+
+	document = ev_test_load_document_or_fail ("shapes.dvi");
+	g_setenv ("PATH", dir, TRUE);
+	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, "Error: dvipdfm *");
+	export_pages (document, EV_FILE_FORMAT_PDF, output);
+	g_test_assert_expected_messages ();
+	g_setenv ("PATH", path, TRUE);
+	g_object_unref (document);
+
+	g_assert_false (g_file_test (output, G_FILE_TEST_EXISTS));
+
+	g_unlink (dvipdfm);
+	g_rmdir (dir);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -997,6 +1036,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/backends/xps/print", test_xps_print);
 	g_test_add_func ("/backends/dvi/info", test_dvi_info);
 	g_test_add_func ("/backends/dvi/export-figure", test_dvi_export_figure);
+	g_test_add_func ("/backends/dvi/export-failed", test_dvi_export_failed);
 
 	result = g_test_run ();
 

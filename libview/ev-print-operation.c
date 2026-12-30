@@ -766,6 +766,7 @@ export_print_done (EvPrintOperationExport *export)
 	GtkPrintSettings *settings;
 	EvFileExporterCapabilities capabilities;
 	GError *error = NULL;
+	GStatBuf statbuf;
 
 	g_assert (export->temp_file != NULL);
 
@@ -795,7 +796,13 @@ export_print_done (EvPrintOperationExport *export)
 		gtk_print_settings_set_int (settings, "cups-"GTK_PRINT_SETTINGS_NUMBER_UP, 1);
 	}
 
-	if (op->print_preview)
+	/* EvFileExporter cannot report errors: it leaves no file, or an empty one */
+	if (g_stat (export->temp_file, &statbuf) == -1 || statbuf.st_size == 0)
+		g_set_error_literal (&error,
+				     GTK_PRINT_ERROR,
+				     GTK_PRINT_ERROR_GENERAL,
+				     _("The document could not be converted for printing"));
+	else if (op->print_preview)
                 ev_print_operation_export_run_previewer (export, settings, &error);
         else
                 ev_print_operation_export_send_job (export, settings, &error);

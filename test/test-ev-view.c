@@ -1996,6 +1996,67 @@ test_print_export_sheets (void)
 #endif
 }
 
+/* A DVI document cannot be printed without dvipdfm: it must be reported,
+ * instead of printing an empty file */
+static void
+test_print_export_failed (void)
+{
+	g_autoptr(GError)            error = NULL;
+	g_autoptr(GtkPrintSettings)  settings = NULL;
+	g_autofree gchar            *path = g_strdup (g_getenv ("PATH"));
+	g_autofree gchar            *dir = NULL;
+	g_autofree gchar            *output = NULL;
+	g_autofree gchar            *uri = NULL;
+	EvDocument                  *document;
+	EvPrintOperation            *op;
+	PrintDialogs                 dialogs = { NULL, NULL };
+	gint                         done = -1;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	document = ev_test_load_document ("shapes.dvi", NULL);
+	if (document == NULL) {
+		g_test_skip ("Backend not available");
+		return;
+	}
+
+	dir = g_dir_make_tmp ("test-ev-view-XXXXXX", &error);
+	g_assert_no_error (error);
+	output = g_build_filename (dir, "output.pdf", NULL);
+	uri = g_filename_to_uri (output, NULL, NULL);
+
+	op = ev_print_operation_new (document);
+	settings = gtk_print_settings_new ();
+	gtk_print_settings_set_printer (settings, "Print to File");
+	gtk_print_settings_set (settings, GTK_PRINT_SETTINGS_OUTPUT_URI, uri);
+	ev_print_operation_set_print_settings (op, settings);
+	g_signal_connect (op, "done", G_CALLBACK (done_cb), &done);
+	ev_print_operation_run (op, NULL);
+
+	find_print_dialogs (&dialogs);
+	g_assert_nonnull (dialogs.print_dialog);
+	ev_test_wait_until (gtk_print_unix_dialog_get_selected_printer (GTK_PRINT_UNIX_DIALOG (dialogs.print_dialog)) != NULL);
+
+	g_setenv ("PATH", dir, TRUE);
+	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, "Error: *dvipdfm*");
+	gtk_dialog_response (GTK_DIALOG (dialogs.print_dialog), GTK_RESPONSE_OK);
+	ev_test_wait_until (done != -1);
+	g_setenv ("PATH", path, TRUE);
+	g_test_assert_expected_messages ();
+
+	g_assert_cmpint (done, ==, GTK_PRINT_OPERATION_RESULT_ERROR);
+	ev_print_operation_get_error (op, &error);
+	g_assert_error (error, GTK_PRINT_ERROR, GTK_PRINT_ERROR_GENERAL);
+	g_assert_false (g_file_test (output, G_FILE_TEST_EXISTS));
+
+	g_object_unref (op);
+	g_object_unref (document);
+	g_rmdir (dir);
+}
+
 static gboolean
 job_is_running (void)
 {
@@ -5982,6 +6043,7 @@ main (int argc, char *argv[])
 	g_test_add_data_func ("/libview/print-operation/export-range-past-end/pdf",
 			      "shapes.pdf", test_print_export_range_past_end);
 	g_test_add_func ("/libview/print-operation/export-sheets", test_print_export_sheets);
+	g_test_add_func ("/libview/print-operation/export-failed", test_print_export_failed);
 	g_test_add_func ("/libview/print-operation/cancel-running-job-then-finalize",
 			 test_print_cancel_running_job_then_finalize);
 	g_test_add_data_func ("/libview/print-operation/page-handling-not-applied/default",
