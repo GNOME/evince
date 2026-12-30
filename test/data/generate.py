@@ -800,6 +800,8 @@ def make_synctex_refs():
         # In every sheet, the first child is a reference to a form: one that
         # exists, and one that does not, with and without a sibling
         f.write('<1\n' + box(5, 0, 0) + '>\n')
+        # The last node of the last form is a reference to another form
+        f.write('<2\n' + box(6, 0, 0) + 'f1:0,0\n>\n')
         f.write('{1\nf1:%d,%d\n' % (sp(20), sp(50)) + box(2, 20, 200) + '}1\n')
         f.write('{2\nf9:0,0\n' + box(3, 20, 200) + '}2\n')
         f.write('{3\nf9:0,0\n}3\n')
