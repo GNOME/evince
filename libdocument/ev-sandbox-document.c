@@ -39,6 +39,7 @@
 
 #include <gio/gunixfdlist.h>
 #include <gio/gunixoutputstream.h>
+#include <glib/gstdio.h>
 
 #include "ev-document-attachments.h"
 #include "ev-document-find.h"
@@ -51,6 +52,7 @@
 #include "ev-document-security.h"
 #include "ev-document-text.h"
 #include "ev-document-transition.h"
+#include "ev-file-exporter.h"
 #include "ev-render-context.h"
 #include "ev-selection.h"
 #include "ev-sandbox-document.h"
@@ -59,6 +61,10 @@
 #define HANDSHAKE_TIMEOUT_MS (30 * 1000)
 #define LOAD_TIMEOUT_MS      (120 * 1000)
 #define RENDER_TIMEOUT_MS    (60 * 1000)
+/* ExportEnd(), in render timeouts: DVI and DjVu convert all the pages
+ * there, and a timeout loses the open document.  Ten minutes, as the
+ * main thread waits for it */
+#define EXPORT_END_TIMEOUTS  10
 /* Calls made from the main thread, e.g. to follow a link */
 #define QUERY_TIMEOUT_MS     (10 * 1000)
 /* For the helper to exit after the connection is closed */
@@ -129,6 +135,7 @@ struct _EvSandboxDocument {
 	gboolean         has_attachments;
 	gboolean         has_layers;
 	EvFindOptions    find_options;
+	EvFileExporterCapabilities export_caps;
 	/* Length of the text of each page given to callers, -1 if
 	 * unknown: the text layout must have one rectangle per character,
 	 * the text attributes must be within its bytes */
@@ -141,6 +148,9 @@ struct _EvSandboxDocument {
 
 	/* The helper exited or was stopped: every call fails at once */
 	gboolean         helper_lost;
+
+	/* Not moved: where the export in progress goes, %NULL if it failed */
+	gchar           *export_filename;
 
 	/* Not moved: per instance; protects the tables below, text_lengths
 	 * and the page sizes and labels fetched after a load without cache */
@@ -180,6 +190,7 @@ clear_document_data (EvSandboxDocument *self)
 	self->has_attachments = FALSE;
 	self->has_layers = FALSE;
 	self->find_options = 0;
+	self->export_caps = 0;
 
 	g_mutex_lock (&self->cache_lock);
 	if (self->named_pages != NULL)
@@ -230,6 +241,7 @@ ev_sandbox_document_finalize (GObject *object)
 	g_free (self->document_dir);
 	g_free (self->password);
 	g_free (self->mime_type);
+	g_free (self->export_filename);
 	g_free (self->backend);
 	g_free (self->module);
 	g_clear_pointer (&self->named_pages, g_hash_table_unref);
@@ -570,6 +582,10 @@ parse_document_info (EvSandboxDocument *self,
 	if ((self->caps & EV_SANDBOX_CAP_FIND_SUPPORTED_OPTIONS) &&
 	    g_variant_lookup (info, "find-options", "u", &self->find_options))
 		self->find_options &= EV_FIND_CASE_SENSITIVE | EV_FIND_WHOLE_WORDS_ONLY;
+
+	if ((self->caps & EV_SANDBOX_CAP_FILE_EXPORTER) &&
+	    g_variant_lookup (info, "export-capabilities", "u", &self->export_caps))
+		self->export_caps &= (EV_FILE_EXPORTER_CAN_NUMBER_UP << 1) - 1;
 
 	self->info = g_variant_lookup_value (info, "info", G_VARIANT_TYPE_VARDICT);
 	self->backend_name = dup_valid_string (info, "backend-name");
@@ -2510,6 +2526,183 @@ ev_sandbox_document_security_iface_init (gpointer g_iface,
 	iface->set_password = ev_sandbox_document_set_password;
 }
 
+/*
+ * EvFileExporter has no errors: after a failure the rest of the export
+ * is skipped and the file is left empty, which the print operation
+ * reports.
+ */
+static void
+export_failed (EvSandboxDocument *self,
+	       const GError      *error)
+{
+	report_failure (self, "Sandboxed export failed: %s", error->message);
+	g_clear_pointer (&self->export_filename, g_free);
+}
+
+static void
+export_call (EvSandboxDocument *self,
+	     const gchar       *method,
+	     GVariant          *parameters)
+{
+	g_autoptr(GVariant) args = parameters != NULL ? g_variant_ref_sink (parameters) : NULL;
+	g_autoptr(GVariant) reply = NULL;
+	g_autoptr(GError) error = NULL;
+
+	if (self->export_filename == NULL)
+		return;
+
+	reply = call_helper (self, method, args, "()", render_timeout_ms, &error);
+	if (reply == NULL)
+		export_failed (self, error);
+}
+
+static void
+ev_sandbox_document_file_exporter_begin (EvFileExporter        *exporter,
+					 EvFileExporterContext *fc)
+{
+	EvSandboxDocument *self = EV_SANDBOX_DOCUMENT (exporter);
+
+	g_free (self->export_filename);
+	self->export_filename = g_strdup (fc->filename);
+	export_call (self, "ExportBegin",
+		     g_variant_new ("(uiiddbi)", fc->format, fc->first_page, fc->last_page,
+				    fc->paper_width, fc->paper_height, fc->duplex,
+				    fc->pages_per_sheet));
+}
+
+static void
+ev_sandbox_document_file_exporter_begin_page (EvFileExporter *exporter)
+{
+	export_call (EV_SANDBOX_DOCUMENT (exporter), "ExportBeginPage", NULL);
+}
+
+static void
+ev_sandbox_document_file_exporter_do_page (EvFileExporter  *exporter,
+					   EvRenderContext *rc)
+{
+	export_call (EV_SANDBOX_DOCUMENT (exporter), "ExportPage",
+		     g_variant_new ("(@(iidii))", render_context_to_variant (rc)));
+}
+
+static void
+ev_sandbox_document_file_exporter_end_page (EvFileExporter *exporter)
+{
+	export_call (EV_SANDBOX_DOCUMENT (exporter), "ExportEndPage", NULL);
+}
+
+/*
+ * Copies the exported file, up to the size it has now: the helper can
+ * still change its own.  On error, @filename is left empty.
+ */
+static gboolean
+copy_export (gint          fd,
+	     const gchar  *filename,
+	     GError      **error)
+{
+	guchar buffer[16 * 1024];
+	struct stat statbuf;
+	goffset offset = 0;
+	gint out, errsv;
+
+	if (fstat (fd, &statbuf) == -1 || !S_ISREG (statbuf.st_mode) ||
+	    statbuf.st_size <= 0 || statbuf.st_size > EV_SANDBOX_MAX_EXPORT_SIZE) {
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+				     "Invalid exported file");
+		return FALSE;
+	}
+
+	out = g_open (filename, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+	if (out == -1)
+		goto fail;
+
+	while (offset < statbuf.st_size) {
+		gssize n, written = 0;
+
+		n = pread (fd, buffer, MIN ((goffset) sizeof (buffer), statbuf.st_size - offset), offset);
+		if (n == -1 && errno == EINTR)
+			continue;
+		if (n == 0)
+			errno = EIO;
+		if (n <= 0)
+			goto fail;
+
+		while (written < n) {
+			gssize w = write (out, buffer + written, n - written);
+
+			if (w == -1 && errno == EINTR)
+				continue;
+			if (w == -1)
+				goto fail;
+			written += w;
+		}
+		offset += n;
+	}
+
+	if (close (out) == 0)
+		return TRUE;
+	out = -1;
+ fail:
+	errsv = errno;
+	if (out != -1)
+		close (out);
+	if (truncate (filename, 0) == -1)
+		g_unlink (filename);
+	g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errsv),
+		     "Cannot copy the exported file: %s", g_strerror (errsv));
+	return FALSE;
+}
+
+static void
+ev_sandbox_document_file_exporter_end (EvFileExporter *exporter)
+{
+	EvSandboxDocument *self = EV_SANDBOX_DOCUMENT (exporter);
+	g_autoptr(GUnixFDList) fd_list = NULL;
+	g_autoptr(GVariant) reply = NULL;
+	g_autoptr(GError) error = NULL;
+	gboolean copied = FALSE;
+	gint32 handle;
+	gint fd;
+
+	if (self->export_filename == NULL)
+		return;
+
+	reply = call_helper_full (self, "ExportEnd", NULL, "(h)",
+				  EXPORT_END_TIMEOUTS * render_timeout_ms, &fd_list, &error);
+	if (reply != NULL) {
+		g_variant_get (reply, "(h)", &handle);
+		fd = get_reply_fd (fd_list, handle, &error);
+		if (fd != -1) {
+			copied = copy_export (fd, self->export_filename, &error);
+			close (fd);
+		}
+	}
+
+	if (copied)
+		g_clear_pointer (&self->export_filename, g_free);
+	else
+		export_failed (self, error);
+}
+
+static EvFileExporterCapabilities
+ev_sandbox_document_file_exporter_get_capabilities (EvFileExporter *exporter)
+{
+	return EV_SANDBOX_DOCUMENT (exporter)->export_caps;
+}
+
+static void
+ev_sandbox_document_file_exporter_iface_init (gpointer g_iface,
+					      gpointer data)
+{
+	EvFileExporterInterface *iface = g_iface;
+
+	iface->begin = ev_sandbox_document_file_exporter_begin;
+	iface->begin_page = ev_sandbox_document_file_exporter_begin_page;
+	iface->do_page = ev_sandbox_document_file_exporter_do_page;
+	iface->end_page = ev_sandbox_document_file_exporter_end_page;
+	iface->end = ev_sandbox_document_file_exporter_end;
+	iface->get_capabilities = ev_sandbox_document_file_exporter_get_capabilities;
+}
+
 static const struct {
 	EvSandboxCaps      cap;
 	GType            (*get_type) (void);
@@ -2525,6 +2718,7 @@ static const struct {
 	{ EV_SANDBOX_CAP_LAYERS, ev_document_layers_get_type, ev_sandbox_document_layers_iface_init },
 	{ EV_SANDBOX_CAP_FONTS, ev_document_fonts_get_type, ev_sandbox_document_fonts_iface_init },
 	{ EV_SANDBOX_CAP_TRANSITION, ev_document_transition_get_type, ev_sandbox_document_transition_iface_init },
+	{ EV_SANDBOX_CAP_FILE_EXPORTER, ev_file_exporter_get_type, ev_sandbox_document_file_exporter_iface_init },
 };
 
 /*
@@ -2609,6 +2803,7 @@ transfer_state (EvSandboxDocument *from,
 	to->has_attachments = from->has_attachments;
 	to->has_layers = from->has_layers;
 	to->find_options = from->find_options;
+	to->export_caps = from->export_caps;
 	g_mutex_lock (&from->cache_lock);
 	to->text_lengths = g_steal_pointer (&from->text_lengths);
 	g_mutex_unlock (&from->cache_lock);

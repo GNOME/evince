@@ -2108,6 +2108,140 @@ test_print_export_failed (void)
 	g_rmdir (dir);
 }
 
+#if EV_TEST_HAVE_PDF
+typedef enum {
+	EXPORT_EMPTY,
+	EXPORT_MISSING,
+	EXPORT_VALID
+} ExportResult;
+
+static EvFileExporterInterface exporter_iface;
+static gchar                  *export_path;
+static const gchar            *export_output;
+static ExportResult            export_result;
+
+static void
+export_begin (EvFileExporter        *exporter,
+	      EvFileExporterContext *fc)
+{
+	g_autoptr(GError) error = NULL;
+
+	/* Not before: the print dialog asks whether to replace it */
+	g_file_set_contents (export_output, "Old", -1, &error);
+	g_assert_no_error (error);
+
+	g_free (export_path);
+	export_path = g_strdup (fc->filename);
+	exporter_iface.begin (exporter, fc);
+}
+
+static void
+export_end (EvFileExporter *exporter)
+{
+	exporter_iface.end (exporter);
+	if (export_result == EXPORT_EMPTY)
+		g_assert_cmpint (truncate (export_path, 0), ==, 0);
+	else if (export_result == EXPORT_MISSING)
+		g_assert_cmpint (g_unlink (export_path), ==, 0);
+}
+#endif
+
+/* The exporters cannot return errors: one that failed leaves an empty file,
+ * or none.  It was printed anyway, over the file chosen by the user */
+static void
+test_print_export_no_output (void)
+{
+#if EV_TEST_HAVE_PDF
+	static const struct {
+		ExportResult result;
+		gint         response;
+	} tests[] = {
+		{ EXPORT_EMPTY, GTK_RESPONSE_OK },
+		{ EXPORT_MISSING, GTK_RESPONSE_OK },
+		{ EXPORT_EMPTY, GTK_RESPONSE_APPLY /* Preview */ },
+		/* The failed ones do not block the next */
+		{ EXPORT_VALID, GTK_RESPONSE_OK },
+	};
+	g_autoptr(GError)           error = NULL;
+	g_autoptr(GtkPrintSettings) settings = gtk_print_settings_new ();
+	g_autofree gchar           *dir = g_dir_make_tmp ("test-ev-view-XXXXXX", &error);
+	g_autofree gchar           *output = g_build_filename (dir, "output.pdf", NULL);
+	g_autofree gchar           *uri = g_filename_to_uri (output, NULL, NULL);
+	EvFileExporterInterface    *iface;
+	EvDocument                 *document;
+	GtkWidget                  *window;
+	guint                       i;
+
+	g_assert_no_error (error);
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		g_rmdir (dir);
+		return;
+	}
+
+	document = ev_test_load_document_or_fail ("shapes.pdf");
+	iface = g_type_interface_peek (G_OBJECT_GET_CLASS (document), EV_TYPE_FILE_EXPORTER);
+	exporter_iface = *iface;
+	iface->begin = export_begin;
+	iface->end = export_end;
+
+	gtk_print_settings_set_printer (settings, "Print to File");
+	gtk_print_settings_set (settings, GTK_PRINT_SETTINGS_OUTPUT_URI, uri);
+	gtk_print_settings_set (settings, GTK_PRINT_SETTINGS_OUTPUT_FILE_FORMAT, "pdf");
+	window = gtk_window_new ();
+	export_output = output;
+
+	for (i = 0; i < G_N_ELEMENTS (tests); i++) {
+		g_autofree gchar *contents = NULL;
+		EvPrintOperation *op;
+		PrintDialogs      dialogs = { NULL, NULL };
+		gint              done = -1;
+
+		export_result = tests[i].result;
+
+		g_setenv ("EV_PRINT", "export", TRUE);
+		op = ev_print_operation_new (document);
+		g_unsetenv ("EV_PRINT");
+		ev_print_operation_set_print_settings (op, settings);
+		g_signal_connect (op, "done", G_CALLBACK (done_cb), &done);
+		ev_print_operation_run (op, GTK_WINDOW (window));
+
+		find_print_dialogs (&dialogs);
+		g_assert_nonnull (dialogs.print_dialog);
+		ev_test_wait_until (gtk_print_unix_dialog_get_selected_printer (GTK_PRINT_UNIX_DIALOG (dialogs.print_dialog)) != NULL);
+
+		ev_test_ignore_leaks (TRUE);
+		gtk_dialog_response (GTK_DIALOG (dialogs.print_dialog), tests[i].response);
+		ev_test_wait_until (done != -1);
+		ev_test_ignore_leaks (FALSE);
+
+		g_file_get_contents (output, &contents, NULL, NULL);
+		if (tests[i].result == EXPORT_VALID) {
+			g_assert_cmpint (done, ==, GTK_PRINT_OPERATION_RESULT_APPLY);
+			g_assert_true (g_str_has_prefix (contents, "%PDF"));
+		} else {
+			g_assert_cmpint (done, ==, GTK_PRINT_OPERATION_RESULT_ERROR);
+			ev_print_operation_get_error (op, &error);
+			g_assert_error (error, GTK_PRINT_ERROR, GTK_PRINT_ERROR_GENERAL);
+			g_assert_cmpstr (contents, ==, "Old");
+			g_clear_error (&error);
+		}
+		g_object_unref (op);
+		g_assert_false (g_file_test (export_path, G_FILE_TEST_EXISTS));
+		g_assert_false (has_open_file ("evince_print."));
+		g_unlink (output);
+	}
+
+	*iface = exporter_iface;
+	g_clear_pointer (&export_path, g_free);
+	gtk_window_destroy (GTK_WINDOW (window));
+	g_object_unref (document);
+	g_rmdir (dir);
+#else
+	g_test_skip ("PDF backend not built");
+#endif
+}
+
 static gboolean
 job_is_running (void)
 {
@@ -7097,6 +7231,7 @@ main (int argc, char *argv[])
 			      "shapes.pdf", test_print_export_range_past_end);
 	g_test_add_func ("/libview/print-operation/export-sheets", test_print_export_sheets);
 	g_test_add_func ("/libview/print-operation/export-failed", test_print_export_failed);
+	g_test_add_func ("/libview/print-operation/export-no-output", test_print_export_no_output);
 	g_test_add_func ("/libview/print-operation/cancel-running-job-then-finalize",
 			 test_print_cancel_running_job_then_finalize);
 	g_test_add_data_func ("/libview/print-operation/page-handling-not-applied/default",

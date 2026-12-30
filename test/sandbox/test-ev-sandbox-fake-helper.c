@@ -154,6 +154,7 @@ bad_document_info (void)
 		"EvDocumentText.get_text_attrs", "EvDocumentLinks", "EvDocumentFind",
 		"EvDocumentFind.find_text_with_options", "EvDocumentFind.find_text_extended",
 		"EvSelection", "EvSelection.render_selection", "EvSelection.get_selection_region",
+		"EvFileExporter",
 		NULL
 	};
 	GVariantBuilder builder;
@@ -170,6 +171,8 @@ bad_document_info (void)
 	g_variant_builder_add (&builder, "{sv}", "has-synctex", g_variant_new_boolean (TRUE));
 	/* Unknown options, dates that do not parse, out of range enums */
 	g_variant_builder_add (&builder, "{sv}", "find-options", g_variant_new_uint32 (0xff));
+	g_variant_builder_add (&builder, "{sv}", "export-capabilities",
+			       g_variant_new_uint32 (G_MAXUINT32));
 	g_variant_builder_add (&builder, "{sv}", "info",
 			       g_variant_new_parsed ("{'fields-mask': <uint32 0xffffffff>, "
 						     "'title': <'Fake'>, 'author': <42>, "
@@ -199,6 +202,43 @@ return_unsealed_surface (GDBusMethodInvocation *invocation,
 
 static guint n_text_calls;
 static guint n_layout_calls;
+static guint n_exports;
+
+/* What the viewer must not copy, a different one each time, and then a
+ * valid file that takes longer than the timeout of a render */
+static void
+return_export (GDBusMethodInvocation *invocation)
+{
+	g_autoptr(GUnixFDList) fd_list = NULL;
+	gint fd;
+
+	switch (n_exports++) {
+	case 0:
+		fd = open ("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+		break;
+	case 1:
+		fd = memfd_create ("fake", MFD_CLOEXEC);
+		break;
+	case 2:
+		/* Sparse */
+		fd = memfd_create ("fake", MFD_CLOEXEC);
+		g_assert_cmpint (ftruncate (fd, EV_SANDBOX_MAX_EXPORT_SIZE + 1), ==, 0);
+		break;
+	case 4:
+		g_usleep (G_USEC_PER_SEC);
+		fd = memfd_create ("fake", MFD_CLOEXEC);
+		g_assert_cmpint (write (fd, "%PDF", 4), ==, 4);
+		break;
+	default:
+		g_dbus_method_invocation_return_value (invocation, g_variant_new ("(h)", 5));
+		return;
+	}
+
+	fd_list = g_unix_fd_list_new_from_array (&fd, 1);
+	g_dbus_method_invocation_return_value_with_unix_fd_list (invocation,
+								 g_variant_new ("(h)", 0),
+								 fd_list);
+}
 
 static void
 bad_reply (const gchar           *method_name,
@@ -284,6 +324,10 @@ bad_reply (const gchar           *method_name,
 		/* A page past the end */
 		g_dbus_method_invocation_return_value (invocation,
 						       g_variant_new_parsed ("([(99, (0.0, 0.0, 1.0, 1.0))],)"));
+	} else if (g_str_equal (method_name, "ExportEnd")) {
+		return_export (invocation);
+	} else if (g_str_has_prefix (method_name, "Export")) {
+		g_dbus_method_invocation_return_value (invocation, NULL);
 	} else if (g_str_equal (method_name, "RenderSelection")) {
 		return_unsealed_surface (invocation, 100, 100);
 	} else if (g_str_equal (method_name, "RenderPage") && page == 0) {

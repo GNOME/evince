@@ -91,6 +91,12 @@ G_BEGIN_DECLS
  * EvSandboxCaps).  It also works after Load() failed with
  * EV_DOCUMENT_ERROR_ENCRYPTED, when the document is returned to ask for
  * the password.
+ *
+ * ExportBegin(), ExportBeginPage(), ExportPage(), ExportEndPage() and
+ * ExportEnd() are the methods of EvFileExporter, used to print.  The
+ * helper writes the PDF or PostScript file in its own temporary
+ * directory, and ExportEnd() returns it as a read-only file descriptor
+ * that the viewer copies: the helper never gets one it can write to.
  */
 
 /*
@@ -120,7 +126,8 @@ typedef enum {
 	EV_SANDBOX_CAP_IMAGES                  = 1 << 15,
 	EV_SANDBOX_CAP_LAYERS                  = 1 << 16,
 	EV_SANDBOX_CAP_FONTS                   = 1 << 17,
-	EV_SANDBOX_CAP_TRANSITION              = 1 << 18
+	EV_SANDBOX_CAP_TRANSITION              = 1 << 18,
+	EV_SANDBOX_CAP_FILE_EXPORTER           = 1 << 19
 } EvSandboxCaps;
 
 /* FindText() calls one of these; only EV_SANDBOX_FIND_TEXT_EXTENDED
@@ -148,6 +155,7 @@ typedef enum {
  * EV_SANDBOX_MAX_SURFACE_SIZE a side; GdkPixbuf keeps sizes in gints.
  * 1 GiB, as for attachments, holds a page scanned at 1200 dpi. */
 #define EV_SANDBOX_MAX_IMAGE_SIZE       ((guint64) 1 << 30)
+#define EV_SANDBOX_MAX_EXPORT_SIZE      (G_GINT64_CONSTANT (4) * 1024 * 1024 * 1024)
 
 #define EV_SANDBOX_INTROSPECTION_XML \
 	"<node>" \
@@ -303,6 +311,23 @@ typedef enum {
 	"      <arg type='i' name='line' direction='in'/>" \
 	"      <arg type='i' name='column' direction='in'/>" \
 	"      <arg type='a" EV_SANDBOX_SYNCTEX_MAPPING_TYPE "' name='mapping' direction='out'/>" \
+	"    </method>" \
+	"    <method name='ExportBegin'>" \
+	"      <arg type='u' name='format' direction='in'/>" \
+	"      <arg type='i' name='first_page' direction='in'/>" \
+	"      <arg type='i' name='last_page' direction='in'/>" \
+	"      <arg type='d' name='paper_width' direction='in'/>" \
+	"      <arg type='d' name='paper_height' direction='in'/>" \
+	"      <arg type='b' name='duplex' direction='in'/>" \
+	"      <arg type='i' name='pages_per_sheet' direction='in'/>" \
+	"    </method>" \
+	"    <method name='ExportBeginPage'/>" \
+	"    <method name='ExportPage'>" \
+	"      <arg type='(iidii)' name='render_context' direction='in'/>" \
+	"    </method>" \
+	"    <method name='ExportEndPage'/>" \
+	"    <method name='ExportEnd'>" \
+	"      <arg type='h' name='file' direction='out'/>" \
 	"    </method>" \
 	"  </interface>" \
 	"</node>"

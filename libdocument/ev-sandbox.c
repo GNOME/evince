@@ -545,6 +545,9 @@ add_bwrap_args (GPtrArray           *argv,
 		"/var/lib/texmf",
 		"/var/cache/fonts",
 		"/usr/local/share/texmf",
+		/* libpaper, for dvipdfm */
+		"/etc/papersize",
+		"/etc/paperspecs",
 		NULL
 	};
 	g_autoptr(GPtrArray) ro_paths = g_ptr_array_new_with_free_func (g_free);

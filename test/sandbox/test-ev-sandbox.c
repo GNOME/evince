@@ -604,6 +604,7 @@ static GType (* const proxied_interfaces[]) (void) = {
 	ev_document_layers_get_type,
 	ev_document_fonts_get_type,
 	ev_document_transition_get_type,
+	ev_file_exporter_get_type,
 };
 
 /* Not yet: the proxy must not claim them */
@@ -612,7 +613,6 @@ static GType (* const unproxied_interfaces[]) (void) = {
 	ev_document_forms_get_type,
 	ev_document_media_get_type,
 	ev_document_print_get_type,
-	ev_file_exporter_get_type,
 };
 
 /* Optional methods that callers test for NULL; those not proxied yet
@@ -708,6 +708,176 @@ test_interfaces (gconstpointer data)
 		n_tested++;
 	}
 
+	g_assert_cmpuint (n_tested, >, 0);
+}
+
+/* As EvPrintOperationExport does, with one page per sheet */
+static void
+export_document (EvDocument          *document,
+		 EvFileExporterFormat format,
+		 const gchar         *filename)
+{
+	EvFileExporter *exporter = EV_FILE_EXPORTER (document);
+	EvFileExporterContext fc = { 0, };
+	gint i, n_pages = ev_document_get_n_pages (document);
+
+	fc.format = format;
+	fc.filename = filename;
+	fc.last_page = n_pages - 1;
+	ev_document_get_page_size (document, 0, &fc.paper_width, &fc.paper_height);
+	fc.pages_per_sheet = 1;
+
+	ev_file_exporter_begin (exporter, &fc);
+	for (i = 0; i < n_pages; i++) {
+		EvPage *page = ev_document_get_page (document, i);
+		EvRenderContext *rc = ev_render_context_new (page, 0, 1.0);
+
+		ev_file_exporter_begin_page (exporter);
+		ev_file_exporter_do_page (exporter, rc);
+		ev_file_exporter_end_page (exporter);
+		g_object_unref (rc);
+		g_object_unref (page);
+	}
+	ev_file_exporter_end (exporter);
+}
+
+static goffset
+get_file_size (const gchar *path)
+{
+	GStatBuf statbuf;
+
+	return g_stat (path, &statbuf) == 0 ? statbuf.st_size : -1;
+}
+
+/* The backends that can print, except DVI without dvipdfm */
+static gboolean
+can_export (EvDocument  *document,
+	    const gchar *filename)
+{
+	g_autofree gchar *dvipdfm = g_find_program_in_path ("dvipdfm");
+
+	return EV_IS_FILE_EXPORTER (document) &&
+		(dvipdfm != NULL || !g_str_has_suffix (filename, ".dvi"));
+}
+
+/* An export that was cancelled has no end: the next one starts again */
+static void
+test_export_cancelled (gconstpointer data)
+{
+	EvSandboxMethod method = GPOINTER_TO_INT (data);
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *uri = NULL;
+	EvFileExporterContext fc = { EV_FILE_FORMAT_PDF, NULL, 0, 1, 200, 300, FALSE, 1 };
+	EvDocument *document, *exported;
+	EvPage *page;
+	EvRenderContext *rc;
+	gint fd;
+
+	if (!require_method (method) || !require_backend ("shapes.pdf"))
+		return;
+
+	fd = g_file_open_tmp ("ev-sandbox-export-XXXXXX", &path, &error);
+	g_assert_no_error (error);
+	close (fd);
+	uri = g_filename_to_uri (path, NULL, NULL);
+
+	document = load_sandboxed_or_fail (method, "shapes.pdf");
+	page = ev_document_get_page (document, 0);
+	rc = ev_render_context_new (page, 0, 1.0);
+	fc.filename = path;
+	ev_file_exporter_begin (EV_FILE_EXPORTER (document), &fc);
+	ev_file_exporter_begin_page (EV_FILE_EXPORTER (document));
+	ev_file_exporter_do_page (EV_FILE_EXPORTER (document), rc);
+	g_object_unref (rc);
+	g_object_unref (page);
+	g_assert_cmpint (get_file_size (path), ==, 0);
+
+	export_document (document, EV_FILE_FORMAT_PDF, path);
+	g_object_unref (document);
+
+	exported = ev_document_factory_get_document (uri, &error);
+	g_assert_no_error (error);
+	g_assert_cmpint (ev_document_get_n_pages (exported), ==, 2);
+	g_object_unref (exported);
+	g_unlink (path);
+}
+
+/* The helper exports the same document as the backend in process */
+static void
+test_export (gconstpointer data)
+{
+	EvSandboxMethod method = GPOINTER_TO_INT (data);
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *tmp_dir = NULL;
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *uri = NULL;
+	g_autofree gchar *reference_path = NULL;
+	g_autofree gchar *reference_uri = NULL;
+	guint i, n_tested = 0;
+
+	if (!require_method (method))
+		return;
+
+	tmp_dir = g_dir_make_tmp ("ev-sandbox-export-XXXXXX", &error);
+	g_assert_no_error (error);
+	path = g_build_filename (tmp_dir, "sandboxed", NULL);
+	uri = g_filename_to_uri (path, NULL, NULL);
+	reference_path = g_build_filename (tmp_dir, "in-process", NULL);
+	reference_uri = g_filename_to_uri (reference_path, NULL, NULL);
+
+	for (i = 0; i < G_N_ELEMENTS (backend_documents); i++) {
+		const gchar *filename = backend_documents[i].filename;
+		EvDocument *document, *reference;
+		EvDocument *exported, *exported_reference;
+		EvFileExporterCapabilities caps;
+		EvFileExporterFormat format;
+		gint page;
+
+		reference = load_in_process (filename, NULL);
+		if (reference == NULL || !can_export (reference, filename)) {
+			g_clear_object (&reference);
+			continue;
+		}
+		document = load_sandboxed_or_fail (method, filename);
+
+		caps = ev_file_exporter_get_capabilities (EV_FILE_EXPORTER (reference));
+		g_assert_cmpint (ev_file_exporter_get_capabilities (EV_FILE_EXPORTER (document)), ==, caps);
+		format = caps & EV_FILE_EXPORTER_CAN_GENERATE_PDF ? EV_FILE_FORMAT_PDF : EV_FILE_FORMAT_PS;
+
+		export_document (reference, format, reference_path);
+		export_document (document, format, path);
+		g_test_message ("%s: %" G_GOFFSET_FORMAT " bytes, in process %" G_GOFFSET_FORMAT, filename,
+				get_file_size (path), get_file_size (reference_path));
+		g_assert_cmpint (get_file_size (path), >, 0);
+		g_object_unref (reference);
+		g_object_unref (document);
+
+		/* If the backend for the format was built */
+		exported_reference = ev_document_factory_get_document (reference_uri, NULL);
+		if (exported_reference != NULL) {
+			exported = ev_document_factory_get_document (uri, &error);
+			g_assert_no_error (error);
+			g_assert_cmpint (ev_document_get_n_pages (exported), ==, 2);
+			for (page = 0; page < 2; page++) {
+				cairo_surface_t *expected = render_page (exported_reference, page, 0, 1.0);
+				cairo_surface_t *actual = render_page (exported, page, 0, 1.0);
+
+				assert_surfaces_match (expected, actual);
+				cairo_surface_destroy (expected);
+				cairo_surface_destroy (actual);
+			}
+			g_object_unref (exported);
+			g_object_unref (exported_reference);
+		}
+
+		g_unlink (path);
+		g_unlink (reference_path);
+		n_tested++;
+	}
+
+	g_rmdir (tmp_dir);
+	g_test_message ("%u backends tested", n_tested);
 	g_assert_cmpuint (n_tested, >, 0);
 }
 
@@ -3414,8 +3584,10 @@ test_bad_replies (void)
 	EvRenderContext *rc;
 	EvDocument *document;
 	EvPage *page0, *page1;
+	g_autofree gchar *export_path = NULL;
 	gchar *text;
-	guint n_areas = 0;
+	guint n_areas = 0, i;
+	gint fd;
 
 	document = _ev_sandbox_document_new (EV_SANDBOX_METHOD_NONE, EV_SANDBOX_FLAGS_NONE,
 					     NULL, &error);
@@ -3427,7 +3599,7 @@ test_bad_replies (void)
 	g_assert_true (EV_IS_SELECTION (document));
 	g_assert_cmpint (ev_document_get_n_pages (document), ==, 2);
 
-	/* Only the valid fields of the info, only known find options */
+	/* Only the valid fields of the info, only known options */
 	info = ev_document_get_info (document);
 	g_assert_cmpstr (info->title, ==, "Fake");
 	g_assert_null (info->author);
@@ -3435,6 +3607,8 @@ test_bad_replies (void)
 					     EV_DOCUMENT_INFO_LAYOUT | EV_DOCUMENT_INFO_PERMISSIONS));
 	g_assert_null (ev_document_info_get_created_datetime (info));
 	g_assert_cmpint (ev_document_find_get_supported_options (EV_DOCUMENT_FIND (document)), ==, 0);
+	g_assert_cmphex (ev_file_exporter_get_capabilities (EV_FILE_EXPORTER (document)), ==,
+			 (EV_FILE_EXPORTER_CAN_NUMBER_UP << 1) - 1);
 
 	page0 = ev_document_get_page (document, 0);
 	page1 = ev_document_get_page (document, 1);
@@ -3532,6 +3706,23 @@ test_bad_replies (void)
 	g_assert_nonnull (surface);
 	cairo_surface_destroy (surface);
 	g_object_unref (rc);
+
+	/* Exported files: a directory, empty, too large, and none at all */
+	fd = g_file_open_tmp ("ev-sandbox-export-XXXXXX", &export_path, &error);
+	g_assert_no_error (error);
+	close (fd);
+	for (i = 0; i < 4; i++) {
+		expect_refused (i < 3 ? "Sandboxed export failed: Invalid exported file" :
+				"Sandboxed export failed: No file descriptor in the reply");
+		export_document (document, EV_FILE_FORMAT_PDF, export_path);
+		g_test_assert_expected_messages ();
+		g_assert_cmpint (get_file_size (export_path), ==, 0);
+	}
+	/* ExportEnd() may convert the whole document: it can take longer than
+	 * the render of a page */
+	export_document (document, EV_FILE_FORMAT_PDF, export_path);
+	g_assert_cmpint (get_file_size (export_path), >, 0);
+	g_unlink (export_path);
 
 	/* A render that never answers: the helper is stopped, once */
 	g_test_expect_message ("EvinceDocument", G_LOG_LEVEL_WARNING,
@@ -6053,6 +6244,8 @@ add_tests (const gchar    *prefix,
 		{ "render", test_render },
 		{ "backends", test_backends },
 		{ "interfaces", test_interfaces },
+		{ "export", test_export },
+		{ "export-cancelled", test_export_cancelled },
 		{ "links", test_links },
 		{ "backend-links", test_backend_links },
 		{ "find", test_find },

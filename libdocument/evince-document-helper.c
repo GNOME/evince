@@ -68,6 +68,8 @@ typedef struct {
 	GPtrArray  *directory_links;
 	/* The EvLayers sent to the viewer, by handle */
 	GPtrArray  *layers;
+	/* The file of the export in progress */
+	gchar      *export_path;
 } Helper;
 
 static EvPage *
@@ -251,6 +253,10 @@ build_document_info (EvDocument          *document,
 		g_variant_builder_add (&builder, "{sv}", "find-options",
 				       g_variant_new_uint32 (ev_document_find_get_supported_options (EV_DOCUMENT_FIND (document))));
 
+	if (EV_IS_FILE_EXPORTER (document))
+		g_variant_builder_add (&builder, "{sv}", "export-capabilities",
+				       g_variant_new_uint32 (ev_file_exporter_get_capabilities (EV_FILE_EXPORTER (document))));
+
 	if (EV_IS_DOCUMENT_LINKS (document))
 		g_variant_builder_add (&builder, "{sv}", "has-links",
 				       g_variant_new_boolean (ev_document_links_has_document_links (EV_DOCUMENT_LINKS (document))));
@@ -304,9 +310,10 @@ get_tmp_dir (Helper *helper)
 }
 
 /*
- * The document is opened through /proc/self/fd, so it is the file that
+ * The document is opened through /proc/PID/fd, so it is the file that
  * the viewer opened, even if its directory is exposed, and with the
- * same steps as EvJobLoad, including the password retry.  The viewer
+ * same steps as EvJobLoad, including the password retry.  Not through
+ * /proc/self: programs that a backend runs (dvipdfm) open it too.  The viewer
  * sends the file name too: type detection looks at the name first
  * (e.g. .cbz is a ZIP file by its contents), so the helper points a
  * symbolic link with that name to the fd.
@@ -316,7 +323,7 @@ get_document_uri (Helper      *helper,
 		  const gchar *filename,
 		  gint         fd)
 {
-	g_autofree gchar *fd_path = g_strdup_printf ("/proc/self/fd/%d", fd);
+	g_autofree gchar *fd_path = g_strdup_printf ("/proc/%d/fd/%d", (gint) getpid (), fd);
 
 	if (helper->link != NULL) {
 		g_unlink (helper->link);
@@ -439,6 +446,16 @@ dup_document_fd (Helper  *helper,
 	return fd;
 }
 
+static void
+discard_export (Helper *helper)
+{
+	if (helper->export_path == NULL)
+		return;
+
+	g_unlink (helper->export_path);
+	g_clear_pointer (&helper->export_path, g_free);
+}
+
 /* With a MIME type, as ev_document_factory_get_document_for_fd() */
 static gboolean
 helper_load (Helper       *helper,
@@ -531,6 +548,7 @@ handle_load (Helper                *helper,
 		close (helper->fd);
 	helper->fd = fd;
 	helper->loaded = FALSE;
+	discard_export (helper);
 	g_clear_object (&helper->page);
 	g_ptr_array_set_size (helper->layers, 0);
 	g_clear_object (&helper->document);
@@ -1501,6 +1519,136 @@ handle_get_page_transition (Helper                *helper,
 }
 
 static void
+handle_export_begin (Helper                *helper,
+		     GVariant              *parameters,
+		     GDBusMethodInvocation *invocation)
+{
+	EvFileExporterContext fc = { 0, };
+	GError *error = NULL;
+	guint32 format;
+	gint fd;
+
+	g_variant_get (parameters, "(uiiddbi)", &format, &fc.first_page, &fc.last_page,
+		       &fc.paper_width, &fc.paper_height, &fc.duplex, &fc.pages_per_sheet);
+
+	if (!require_interface (helper, EV_TYPE_FILE_EXPORTER, invocation) ||
+	    !get_page_arg (helper, fc.first_page, invocation) ||
+	    !get_page_arg (helper, fc.last_page, invocation))
+		return;
+
+	if ((format != EV_FILE_FORMAT_PS && format != EV_FILE_FORMAT_PDF) ||
+	    !isfinite (fc.paper_width) || fc.paper_width <= 0 ||
+	    !isfinite (fc.paper_height) || fc.paper_height <= 0 ||
+	    fc.pages_per_sheet < 1) {
+		g_dbus_method_invocation_return_error_literal (invocation, G_IO_ERROR,
+							       G_IO_ERROR_INVALID_ARGUMENT,
+							       "Invalid export parameters");
+		return;
+	}
+
+	/* One that was cancelled has no end */
+	discard_export (helper);
+	fd = g_file_open_tmp ("ev-export-XXXXXX", &helper->export_path, &error);
+	if (fd == -1) {
+		return_error (invocation, error);
+		return;
+	}
+	close (fd);
+
+	fc.format = format;
+	fc.filename = helper->export_path;
+	ev_file_exporter_begin (EV_FILE_EXPORTER (helper->document), &fc);
+	g_dbus_method_invocation_return_value (invocation, NULL);
+}
+
+static gboolean
+require_export (Helper                *helper,
+		GDBusMethodInvocation *invocation)
+{
+	if (helper->export_path == NULL) {
+		g_dbus_method_invocation_return_error_literal (invocation, G_IO_ERROR,
+							       G_IO_ERROR_NOT_INITIALIZED,
+							       "No export in progress");
+		return FALSE;
+	}
+
+	return TRUE;
+}
+
+static void
+handle_export_begin_page (Helper                *helper,
+			  GVariant              *parameters,
+			  GDBusMethodInvocation *invocation)
+{
+	if (!require_export (helper, invocation))
+		return;
+
+	ev_file_exporter_begin_page (EV_FILE_EXPORTER (helper->document));
+	g_dbus_method_invocation_return_value (invocation, NULL);
+}
+
+static void
+handle_export_page (Helper                *helper,
+		    GVariant              *parameters,
+		    GDBusMethodInvocation *invocation)
+{
+	g_autoptr(GVariant) rc_args = g_variant_get_child_value (parameters, 0);
+	EvRenderContext *rc;
+
+	if (!require_export (helper, invocation))
+		return;
+
+	rc = get_render_context_arg (helper, rc_args, invocation);
+	if (rc == NULL)
+		return;
+
+	ev_file_exporter_do_page (EV_FILE_EXPORTER (helper->document), rc);
+	g_object_unref (rc);
+	g_dbus_method_invocation_return_value (invocation, NULL);
+}
+
+static void
+handle_export_end_page (Helper                *helper,
+			GVariant              *parameters,
+			GDBusMethodInvocation *invocation)
+{
+	if (!require_export (helper, invocation))
+		return;
+
+	ev_file_exporter_end_page (EV_FILE_EXPORTER (helper->document));
+	g_dbus_method_invocation_return_value (invocation, NULL);
+}
+
+static void
+handle_export_end (Helper                *helper,
+		   GVariant              *parameters,
+		   GDBusMethodInvocation *invocation)
+{
+	g_autoptr(GUnixFDList) fd_list = NULL;
+	gint fd, errsv;
+
+	if (!require_export (helper, invocation))
+		return;
+
+	ev_file_exporter_end (EV_FILE_EXPORTER (helper->document));
+
+	fd = open (helper->export_path, O_RDONLY | O_CLOEXEC);
+	errsv = errno;
+	discard_export (helper);
+	if (fd == -1) {
+		g_dbus_method_invocation_return_error (invocation, G_IO_ERROR, G_IO_ERROR_FAILED,
+						       "Cannot open the exported file: %s",
+						       g_strerror (errsv));
+		return;
+	}
+
+	fd_list = g_unix_fd_list_new_from_array (&fd, 1);
+	g_dbus_method_invocation_return_value_with_unix_fd_list (invocation,
+								 g_variant_new ("(h)", 0),
+								 fd_list);
+}
+
+static void
 method_call (GDBusConnection       *connection,
 	     const gchar           *sender,
 	     const gchar           *object_path,
@@ -1572,6 +1720,16 @@ method_call (GDBusConnection       *connection,
 		handle_get_fonts_summary (helper, parameters, invocation);
 	else if (g_str_equal (method_name, "GetPageTransition"))
 		handle_get_page_transition (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "ExportBegin"))
+		handle_export_begin (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "ExportBeginPage"))
+		handle_export_begin_page (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "ExportPage"))
+		handle_export_page (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "ExportEndPage"))
+		handle_export_end_page (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "ExportEnd"))
+		handle_export_end (helper, parameters, invocation);
 	else
 		g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
 						       G_DBUS_ERROR_UNKNOWN_METHOD,
@@ -1685,6 +1843,7 @@ main (int argc, char **argv)
 	g_free (helper.uri);
 	g_free (helper.mime_type);
 	clear_synctex_file (&helper);
+	discard_export (&helper);
 	clear_directory_links (&helper);
 	if (helper.link != NULL) {
 		g_unlink (helper.link);
