@@ -1317,19 +1317,19 @@ handle_synctex_forward_search (Helper                *helper,
  * EvAttachment gives its data only to ev_attachment_save(): it is saved
  * in a directory of its own in the temporary directory (where the
  * document's link and those of its directory could have any name),
- * and read back.  Returns the data, or %NULL if it cannot be saved or
- * is larger than @max_size.
+ * and mapped, not read: the temporary directory is in memory too.
+ * Returns the data, or %NULL if it cannot be saved or is larger than
+ * @max_size.
  */
-static gchar *
+static GMappedFile *
 get_attachment_data (Helper       *helper,
 		     EvAttachment *attachment,
-		     guint64       max_size,
-		     gsize        *size)
+		     guint64       max_size)
 {
 	g_autofree gchar *dir = NULL;
 	g_autofree gchar *path = NULL;
 	g_autoptr(GFile) file = NULL;
-	gchar *data = NULL;
+	GMappedFile *data = NULL;
 	GStatBuf statbuf;
 
 	if (get_tmp_dir (helper) == NULL)
@@ -1343,7 +1343,7 @@ get_attachment_data (Helper       *helper,
 	file = g_file_new_for_path (path);
 	if (ev_attachment_save (attachment, file, NULL) &&
 	    g_stat (path, &statbuf) == 0 && (guint64) statbuf.st_size <= max_size)
-		g_file_get_contents (path, &data, size, NULL);
+		data = g_mapped_file_new (path, FALSE, NULL);
 
 	g_unlink (path);
 	g_rmdir (dir);
@@ -1360,7 +1360,7 @@ handle_get_attachments (Helper                *helper,
 	g_autoptr(GUnixFDList) fd_list = NULL;
 	GVariantBuilder builder;
 	GError *error = NULL;
-	GList *attachments, *l;
+	GList *attachments;
 	guint64 total = 0;
 	guint n = 0;
 	gint fd;
@@ -1376,16 +1376,26 @@ handle_get_attachments (Helper                *helper,
 
 	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_ATTACHMENT_TYPE));
 	attachments = ev_document_attachments_get_attachments (EV_DOCUMENT_ATTACHMENTS (helper->document));
-	for (l = attachments; l != NULL && n < EV_SANDBOX_MAX_ATTACHMENTS && error == NULL; l = l->next) {
-		g_autofree gchar *data = NULL;
+	while (attachments != NULL && n < EV_SANDBOX_MAX_ATTACHMENTS && error == NULL) {
+		g_autoptr(EvAttachment) attachment = attachments->data;
+		g_autoptr(GMappedFile) data = NULL;
+		g_autoptr(GVariant) value = NULL;
 		gsize size;
 
-		data = get_attachment_data (helper, l->data,
-					    EV_SANDBOX_MAX_ATTACHMENTS_SIZE - total, &size);
-		if (data == NULL || !_ev_sandbox_memfd_write (fd, data, size, &error))
+		attachments = g_list_delete_link (attachments, attachments);
+		data = get_attachment_data (helper, attachment, EV_SANDBOX_MAX_ATTACHMENTS_SIZE - total);
+		if (data == NULL)
 			continue;
 
-		g_variant_builder_add_value (&builder, _ev_sandbox_attachment_serialize (l->data, size));
+		/* Released before the copy to the memfd: with its data, it
+		 * would be the third copy in memory */
+		size = g_mapped_file_get_length (data);
+		value = g_variant_ref_sink (_ev_sandbox_attachment_serialize (attachment, size));
+		g_clear_object (&attachment);
+		if (!_ev_sandbox_memfd_write (fd, g_mapped_file_get_contents (data), size, &error))
+			continue;
+
+		g_variant_builder_add_value (&builder, value);
 		total += size;
 		n++;
 	}
