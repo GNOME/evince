@@ -88,10 +88,6 @@ static void          job_finished_cb            (EvJob              *job,
 						 EvPixbufCache      *pixbuf_cache);
 static CacheJobInfo *find_job_cache             (EvPixbufCache      *pixbuf_cache,
 						 int                 page);
-static gboolean      new_selection_surface_needed(EvPixbufCache      *pixbuf_cache,
-						  CacheJobInfo       *job_info,
-						  gint                page,
-						  gfloat              scale);
 
 
 /* These are used for iterating through the prev and next arrays */
@@ -299,8 +295,8 @@ copy_job_to_job_info (EvJobRenderTexture *job_render,
 
 	job_info->texture = g_object_ref (job_render->texture);
 
-	job_info->points_set = FALSE;
-	if (job_render->include_selection) {
+	/* The selection may have been cleared while the job was running */
+	if (job_render->include_selection && job_info->points_set) {
 		g_clear_object (&job_info->selection_texture);
 		g_clear_pointer (&job_info->selection_region, cairo_region_destroy);
 
@@ -313,7 +309,6 @@ copy_job_to_job_info (EvJobRenderTexture *job_render,
 		job_info->selection_region_scale = job_render->scale;
 
 		job_info->selection_texture = g_object_ref (job_render->selection);
-		job_info->points_set = TRUE;
 	}
 
 	if (job_info->job)
@@ -683,7 +678,7 @@ add_job (EvPixbufCache  *pixbuf_cache,
 						 get_device_size (width, job_info->device_scale),
 						 get_device_size (height, job_info->device_scale));
 
-	if (new_selection_surface_needed (pixbuf_cache, job_info, page, scale)) {
+	if (job_info->points_set) {
 		GdkRGBA text, base;
 
 		_ev_view_get_selection_colors (EV_VIEW (pixbuf_cache->view), &base, &text);
