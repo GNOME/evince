@@ -98,6 +98,19 @@ G_BEGIN_DECLS
  * directory, and ExportEnd() returns it as a read-only file descriptor
  * that the viewer copies: the helper never gets one it can write to.
  *
+ * GetAnnotations() returns the annotations of a page, and the
+ * attachments of those that have one with their data in a sealed
+ * memfd, as GetAttachments().  The helper keeps every annotation it
+ * sends or adds, by handle, until it is removed: the backend gives the
+ * same objects every time, so an annotation keeps its handle.
+ * AddAnnotation() and SaveAnnotation() send the annotation as the
+ * viewer has it; the helper sets its own to the same values and calls
+ * the backend, which can change the area (of a text markup) and the
+ * name, and replies only with those: setting other properties could
+ * make the viewer save the annotation again.  The methods that change
+ * the document return whether it is modified, as
+ * ev_document_get_modified().
+ *
  * Save() saves the document, with its changes, in the helper's own
  * temporary directory, and returns it as a read-only file descriptor
  * that the viewer copies, as ExportEnd(); DiscardSave() undoes the
@@ -140,7 +153,11 @@ typedef enum {
 	EV_SANDBOX_CAP_LAYERS                  = 1 << 16,
 	EV_SANDBOX_CAP_FONTS                   = 1 << 17,
 	EV_SANDBOX_CAP_TRANSITION              = 1 << 18,
-	EV_SANDBOX_CAP_FILE_EXPORTER           = 1 << 19
+	EV_SANDBOX_CAP_FILE_EXPORTER           = 1 << 19,
+	EV_SANDBOX_CAP_ANNOTATIONS             = 1 << 20,
+	EV_SANDBOX_CAP_ANNOTATIONS_ADD         = 1 << 21,
+	EV_SANDBOX_CAP_ANNOTATIONS_REMOVE      = 1 << 22,
+	EV_SANDBOX_CAP_ANNOTATIONS_OVER_MARKUP = 1 << 23
 } EvSandboxCaps;
 
 /* FindText() calls one of these; only EV_SANDBOX_FIND_TEXT_EXTENDED
@@ -170,6 +187,15 @@ typedef enum {
 #define EV_SANDBOX_MAX_IMAGE_SIZE       ((guint64) 1 << 30)
 #define EV_SANDBOX_MAX_CHECK_SIZE       64
 #define EV_SANDBOX_MAX_EXPORT_SIZE      (G_GINT64_CONSTANT (4) * 1024 * 1024 * 1024)
+/* Annotations the helper keeps, by handle, for the life of a document,
+ * and per page */
+#define EV_SANDBOX_MAX_ANNOTATIONS      (1 << 20)
+#define EV_SANDBOX_MAX_PAGE_ANNOTATIONS 4096
+/* The annotations of a document that the viewer keeps, with their
+ * attachments */
+#define EV_SANDBOX_MAX_ANNOTATIONS_SIZE ((guint64) 1 << 30)
+/* The contents of an annotation */
+#define EV_SANDBOX_MAX_CONTENTS_LENGTH  (1024 * 1024)
 
 #define EV_SANDBOX_INTROSPECTION_XML \
 	"<node>" \
@@ -330,6 +356,37 @@ typedef enum {
 	"      <arg type='i' name='line' direction='in'/>" \
 	"      <arg type='i' name='column' direction='in'/>" \
 	"      <arg type='a" EV_SANDBOX_SYNCTEX_MAPPING_TYPE "' name='mapping' direction='out'/>" \
+	"    </method>" \
+	"    <method name='GetAnnotations'>" \
+	"      <arg type='i' name='page' direction='in'/>" \
+	"      <arg type='a" EV_SANDBOX_ANNOTATION_TYPE "' name='annotations' direction='out'/>" \
+	"      <arg type='a" EV_SANDBOX_ATTACHMENT_TYPE "' name='attachments' direction='out'/>" \
+	"      <arg type='h' name='data' direction='out'/>" \
+	"    </method>" \
+	"    <method name='AnnotationsIsModified'>" \
+	"      <arg type='b' name='modified' direction='out'/>" \
+	"    </method>" \
+	"    <method name='AddAnnotation'>" \
+	"      <arg type='i' name='page' direction='in'/>" \
+	"      <arg type='" EV_SANDBOX_ANNOTATION_TYPE "' name='annotation' direction='in'/>" \
+	"      <arg type='" EV_SANDBOX_ANNOTATION_RESULT_TYPE "' name='added' direction='out'/>" \
+	"      <arg type='b' name='modified' direction='out'/>" \
+	"    </method>" \
+	"    <method name='SaveAnnotation'>" \
+	"      <arg type='" EV_SANDBOX_ANNOTATION_TYPE "' name='annotation' direction='in'/>" \
+	"      <arg type='u' name='mask' direction='in'/>" \
+	"      <arg type='" EV_SANDBOX_ANNOTATION_RESULT_TYPE "' name='saved' direction='out'/>" \
+	"      <arg type='b' name='modified' direction='out'/>" \
+	"    </method>" \
+	"    <method name='RemoveAnnotation'>" \
+	"      <arg type='i' name='annotation' direction='in'/>" \
+	"      <arg type='b' name='modified' direction='out'/>" \
+	"    </method>" \
+	"    <method name='OverMarkup'>" \
+	"      <arg type='i' name='annotation' direction='in'/>" \
+	"      <arg type='d' name='x' direction='in'/>" \
+	"      <arg type='d' name='y' direction='in'/>" \
+	"      <arg type='u' name='result' direction='out'/>" \
 	"    </method>" \
 	"    <method name='Save'>" \
 	"      <arg type='h' name='file' direction='out'/>" \

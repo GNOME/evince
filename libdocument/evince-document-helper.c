@@ -72,6 +72,9 @@ typedef struct {
 	GHashTable *layer_ranges;
 	/* The file of the export in progress */
 	gchar      *export_path;
+	/* The annotations sent to the viewer or added by it, by handle;
+	 * %NULL once removed */
+	GPtrArray  *annotations;
 } Helper;
 
 /* Keys of Helper.layer_ranges besides the pages of GetLinks() */
@@ -648,6 +651,7 @@ handle_load (Helper                *helper,
 	helper->fd = fd;
 	helper->loaded = FALSE;
 	discard_export (helper);
+	g_ptr_array_set_size (helper->annotations, 0);
 	g_clear_object (&helper->page);
 	g_ptr_array_set_size (helper->layers.layers, 0);
 	g_hash_table_remove_all (helper->layer_ranges);
@@ -1764,10 +1768,330 @@ handle_export_end (Helper                *helper,
 								 fd_list);
 }
 
+/* Annotations */
+
+static void
+clear_object (gpointer object)
+{
+	if (object != NULL)
+		g_object_unref (object);
+}
+
+/* The handle that @annot has, or a new one; -1 if there are too many */
+static gint32
+add_annotation_handle (Helper       *helper,
+		       EvAnnotation *annot)
+{
+	gint32 handle = _ev_sandbox_annotation_get_handle (annot);
+
+	if (handle != -1)
+		return handle;
+
+	if (helper->annotations->len >= EV_SANDBOX_MAX_ANNOTATIONS)
+		return -1;
+
+	handle = helper->annotations->len;
+	g_ptr_array_add (helper->annotations, g_object_ref (annot));
+	_ev_sandbox_annotation_set_handle (annot, handle);
+
+	return handle;
+}
+
+static EvAnnotation *
+get_annotation_arg (Helper                *helper,
+		    gint32                 handle,
+		    GDBusMethodInvocation *invocation)
+{
+	if (!require_interface (helper, EV_TYPE_DOCUMENT_ANNOTATIONS, invocation))
+		return NULL;
+
+	if (handle < 0 || (guint) handle >= helper->annotations->len ||
+	    g_ptr_array_index (helper->annotations, handle) == NULL) {
+		g_dbus_method_invocation_return_error (invocation, G_IO_ERROR,
+						       G_IO_ERROR_INVALID_ARGUMENT,
+						       "Invalid annotation %d", handle);
+		return NULL;
+	}
+
+	return g_ptr_array_index (helper->annotations, handle);
+}
+
 static gboolean
 is_modified (Helper *helper)
 {
 	return ev_document_get_modified (helper->document);
+}
+
+/* Replies "(a(iu(dddd)asasas(dddd)asdbb(dddd)bubui)a(sasasast)h)": the
+ * annotations of a page, and the attachments of attachment annotations
+ * with their data in a sealed memfd, as GetAttachments() */
+static void
+handle_get_annotations (Helper                *helper,
+			GVariant              *parameters,
+			GDBusMethodInvocation *invocation)
+{
+	g_autoptr(GUnixFDList) fd_list = NULL;
+	EvMappingList *mapping_list;
+	GVariantBuilder annots, attachments;
+	GError *error = NULL;
+	guint64 total = 0;
+	guint n = 0, n_attachments = 0;
+	gint32 index;
+	EvPage *page;
+	GList *l;
+	gint fd;
+
+	g_variant_get (parameters, "(i)", &index);
+
+	if (!require_interface (helper, EV_TYPE_DOCUMENT_ANNOTATIONS, invocation) ||
+	    !get_page_arg (helper, index, invocation))
+		return;
+
+	fd = _ev_sandbox_memfd_new ("evince-annotations", &error);
+	if (fd == -1) {
+		return_error (invocation, error);
+		return;
+	}
+
+	page = get_page (helper, index);
+	mapping_list = ev_document_annotations_get_annotations (EV_DOCUMENT_ANNOTATIONS (helper->document),
+								page);
+	g_object_unref (page);
+
+	g_variant_builder_init (&annots, G_VARIANT_TYPE ("a" EV_SANDBOX_ANNOTATION_TYPE));
+	g_variant_builder_init (&attachments, G_VARIANT_TYPE ("a" EV_SANDBOX_ATTACHMENT_TYPE));
+	for (l = mapping_list != NULL ? ev_mapping_list_get_list (mapping_list) : NULL;
+	     l != NULL && n < EV_SANDBOX_MAX_PAGE_ANNOTATIONS && error == NULL;
+	     l = l->next) {
+		EvAnnotation *annot = ((EvMapping *) l->data)->data;
+		gint32 attachment = -1;
+		gint32 handle;
+
+		if (!EV_IS_ANNOTATION (annot))
+			continue;
+
+		/* Too long a text, for instance */
+		if (!_ev_sandbox_annotation_is_valid (annot)) {
+			g_warning ("Annotation of page %d left out", index);
+			continue;
+		}
+
+		/* An attachment annotation without its attachment is left out */
+		if (EV_IS_ANNOTATION_ATTACHMENT (annot)) {
+			EvAttachment *data_attachment;
+			g_autoptr(GMappedFile) data = NULL;
+			gsize size;
+
+			data_attachment = ev_annotation_attachment_get_attachment (EV_ANNOTATION_ATTACHMENT (annot));
+			if (data_attachment == NULL || n_attachments >= EV_SANDBOX_MAX_ATTACHMENTS)
+				continue;
+
+			data = get_attachment_data (helper, data_attachment,
+						    EV_SANDBOX_MAX_ATTACHMENTS_SIZE - total);
+			if (data == NULL)
+				continue;
+
+			size = g_mapped_file_get_length (data);
+			if (!_ev_sandbox_memfd_write (fd, g_mapped_file_get_contents (data), size, &error))
+				continue;
+
+			g_variant_builder_add_value (&attachments,
+						     _ev_sandbox_attachment_serialize (data_attachment, size));
+			total += size;
+			attachment = n_attachments++;
+		}
+
+		handle = add_annotation_handle (helper, annot);
+		if (handle == -1)
+			break;
+
+		g_variant_builder_add_value (&annots, _ev_sandbox_annotation_serialize (annot, handle,
+											attachment));
+		n++;
+	}
+	if (mapping_list != NULL)
+		ev_mapping_list_unref (mapping_list);
+
+	if (error != NULL || !_ev_sandbox_memfd_seal (fd, &error)) {
+		g_variant_builder_clear (&annots);
+		g_variant_builder_clear (&attachments);
+		close (fd);
+		return_error (invocation, error);
+		return;
+	}
+
+	fd_list = g_unix_fd_list_new_from_array (&fd, 1);
+	g_dbus_method_invocation_return_value_with_unix_fd_list (invocation,
+								 g_variant_new ("(a" EV_SANDBOX_ANNOTATION_TYPE
+										"a" EV_SANDBOX_ATTACHMENT_TYPE "h)",
+										&annots, &attachments, 0),
+								 fd_list);
+}
+
+static void
+handle_annotations_is_modified (Helper                *helper,
+				GVariant              *parameters,
+				GDBusMethodInvocation *invocation)
+{
+	if (!require_interface (helper, EV_TYPE_DOCUMENT_ANNOTATIONS, invocation))
+		return;
+
+	g_dbus_method_invocation_return_value (invocation,
+					       g_variant_new ("(b)",
+							      ev_document_annotations_document_is_modified (EV_DOCUMENT_ANNOTATIONS (helper->document))));
+}
+
+static void
+return_annotation (GDBusMethodInvocation *invocation,
+		   Helper                *helper,
+		   EvAnnotation          *annot)
+{
+	EvRectangle area;
+
+	ev_annotation_get_area (annot, &area);
+	g_dbus_method_invocation_return_value (invocation,
+					       g_variant_new ("((i(dddd)@as)b)",
+							      _ev_sandbox_annotation_get_handle (annot),
+							      area.x1, area.y1, area.x2, area.y2,
+							      _ev_sandbox_maybe_string_new (ev_annotation_get_name (annot)),
+							      is_modified (helper)));
+}
+
+static void
+return_invalid_annotation (GDBusMethodInvocation *invocation,
+			   GError                *error)
+{
+	g_dbus_method_invocation_return_error (invocation, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
+					       "Invalid annotation: %s", error->message);
+	g_error_free (error);
+}
+
+/* The viewer sends a new annotation, without a handle */
+static void
+handle_add_annotation (Helper                *helper,
+		       GVariant              *parameters,
+		       GDBusMethodInvocation *invocation)
+{
+	EvDocumentAnnotations *document_annots;
+	g_autoptr(GVariant) value = NULL;
+	EvAnnotation *annot;
+	GError *error = NULL;
+	EvRectangle area;
+	gint32 index;
+	EvPage *page;
+
+	g_variant_get (parameters, "(i@" EV_SANDBOX_ANNOTATION_TYPE ")", &index, &value);
+
+	if (!require_interface (helper, EV_TYPE_DOCUMENT_ANNOTATIONS, invocation) ||
+	    !get_page_arg (helper, index, invocation))
+		return;
+
+	document_annots = EV_DOCUMENT_ANNOTATIONS (helper->document);
+	if (!ev_document_annotations_can_add_annotation (document_annots)) {
+		g_dbus_method_invocation_return_error_literal (invocation, G_IO_ERROR,
+							       G_IO_ERROR_NOT_SUPPORTED,
+							       "Cannot add annotations");
+		return;
+	}
+
+	/* Without its attachment, an attachment annotation is refused */
+	page = get_page (helper, index);
+	annot = _ev_sandbox_annotation_new (value, page, NULL, TRUE, &error);
+	g_object_unref (page);
+	if (annot == NULL) {
+		return_invalid_annotation (invocation, error);
+		return;
+	}
+
+	if (_ev_sandbox_annotation_get_handle (annot) != -1 ||
+	    add_annotation_handle (helper, annot) == -1) {
+		g_dbus_method_invocation_return_error_literal (invocation, G_IO_ERROR,
+							       G_IO_ERROR_INVALID_ARGUMENT,
+							       "Cannot add the annotation");
+		g_object_unref (annot);
+		return;
+	}
+
+	/* The document takes the reference */
+	ev_annotation_get_area (annot, &area);
+	ev_document_annotations_add_annotation (document_annots, annot, &area);
+	return_annotation (invocation, helper, annot);
+}
+
+static void
+handle_save_annotation (Helper                *helper,
+			GVariant              *parameters,
+			GDBusMethodInvocation *invocation)
+{
+	g_autoptr(GVariant) value = NULL;
+	EvAnnotation *annot;
+	GError *error = NULL;
+	guint32 mask;
+	gint32 handle;
+
+	g_variant_get (parameters, "(@" EV_SANDBOX_ANNOTATION_TYPE "u)", &value, &mask);
+	g_variant_get_child (value, 0, "i", &handle);
+
+	annot = get_annotation_arg (helper, handle, invocation);
+	if (annot == NULL)
+		return;
+
+	if (!_ev_sandbox_annotation_update (annot, value, &error)) {
+		return_invalid_annotation (invocation, error);
+		return;
+	}
+
+	ev_document_annotations_save_annotation (EV_DOCUMENT_ANNOTATIONS (helper->document), annot,
+						 mask & EV_ANNOTATIONS_SAVE_ALL);
+	return_annotation (invocation, helper, annot);
+}
+
+static void
+handle_remove_annotation (Helper                *helper,
+			  GVariant              *parameters,
+			  GDBusMethodInvocation *invocation)
+{
+	EvAnnotation *annot;
+	gint32 handle;
+
+	g_variant_get (parameters, "(i)", &handle);
+
+	annot = get_annotation_arg (helper, handle, invocation);
+	if (annot == NULL)
+		return;
+
+	if (!ev_document_annotations_can_remove_annotation (EV_DOCUMENT_ANNOTATIONS (helper->document))) {
+		g_dbus_method_invocation_return_error_literal (invocation, G_IO_ERROR,
+							       G_IO_ERROR_NOT_SUPPORTED,
+							       "Cannot remove annotations");
+		return;
+	}
+
+	ev_document_annotations_remove_annotation (EV_DOCUMENT_ANNOTATIONS (helper->document), annot);
+	helper->annotations->pdata[handle] = NULL;
+	g_object_unref (annot);
+	g_dbus_method_invocation_return_value (invocation, g_variant_new ("(b)", is_modified (helper)));
+}
+
+static void
+handle_over_markup (Helper                *helper,
+		    GVariant              *parameters,
+		    GDBusMethodInvocation *invocation)
+{
+	EvAnnotation *annot;
+	gint32 handle;
+	gdouble x, y;
+
+	g_variant_get (parameters, "(idd)", &handle, &x, &y);
+
+	annot = get_annotation_arg (helper, handle, invocation);
+	if (annot == NULL)
+		return;
+
+	g_dbus_method_invocation_return_value (invocation,
+					       g_variant_new ("(u)",
+							      (guint32) ev_document_annotations_over_markup (EV_DOCUMENT_ANNOTATIONS (helper->document),
+													     annot, x, y)));
 }
 
 /* Saves in the helper's temporary directory, compressed if the document
@@ -1948,6 +2272,18 @@ method_call (GDBusConnection       *connection,
 		handle_export_end_page (helper, parameters, invocation);
 	else if (g_str_equal (method_name, "ExportEnd"))
 		handle_export_end (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "GetAnnotations"))
+		handle_get_annotations (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "AnnotationsIsModified"))
+		handle_annotations_is_modified (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "AddAnnotation"))
+		handle_add_annotation (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "SaveAnnotation"))
+		handle_save_annotation (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "RemoveAnnotation"))
+		handle_remove_annotation (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "OverMarkup"))
+		handle_over_markup (helper, parameters, invocation);
 	else if (g_str_equal (method_name, "Save"))
 		handle_save (helper, parameters, invocation);
 	else if (g_str_equal (method_name, "DiscardSave"))
@@ -2045,6 +2381,7 @@ main (int argc, char **argv)
 
 	helper.layers.layers = g_ptr_array_new_with_free_func (g_object_unref);
 	helper.layer_ranges = g_hash_table_new_full (NULL, NULL, NULL, g_free);
+	helper.annotations = g_ptr_array_new_with_free_func (clear_object);
 	if (!g_dbus_connection_register_object (connection, EV_SANDBOX_OBJECT_PATH,
 						node->interfaces[0], &vtable,
 						&helper, NULL, &error)) {
@@ -2063,6 +2400,7 @@ main (int argc, char **argv)
 	g_clear_object (&helper.page);
 	g_ptr_array_unref (helper.layers.layers);
 	g_hash_table_unref (helper.layer_ranges);
+	g_ptr_array_unref (helper.annotations);
 	g_clear_object (&helper.document);
 	g_free (helper.uri);
 	g_free (helper.mime_type);

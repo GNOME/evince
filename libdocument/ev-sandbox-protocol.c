@@ -25,6 +25,7 @@
 #include <unistd.h>
 
 #include "ev-document.h"
+#include "ev-document-annotations.h"
 #include "ev-document-attachments.h"
 #include "ev-document-find.h"
 #include "ev-document-fonts.h"
@@ -109,6 +110,16 @@ static const CapEntry cap_entries[] = {
 	IFACE ("EvDocumentFonts", EV_SANDBOX_CAP_FONTS, ev_document_fonts_get_type),
 	IFACE ("EvDocumentTransition", EV_SANDBOX_CAP_TRANSITION, ev_document_transition_get_type),
 	IFACE ("EvFileExporter", EV_SANDBOX_CAP_FILE_EXPORTER, ev_file_exporter_get_type),
+	IFACE ("EvDocumentAnnotations", EV_SANDBOX_CAP_ANNOTATIONS, ev_document_annotations_get_type),
+	VFUNC ("EvDocumentAnnotations.add_annotation", EV_SANDBOX_CAP_ANNOTATIONS_ADD,
+	       EV_SANDBOX_CAP_ANNOTATIONS, ev_document_annotations_get_type,
+	       EvDocumentAnnotationsInterface, add_annotation),
+	VFUNC ("EvDocumentAnnotations.remove_annotation", EV_SANDBOX_CAP_ANNOTATIONS_REMOVE,
+	       EV_SANDBOX_CAP_ANNOTATIONS, ev_document_annotations_get_type,
+	       EvDocumentAnnotationsInterface, remove_annotation),
+	VFUNC ("EvDocumentAnnotations.over_markup", EV_SANDBOX_CAP_ANNOTATIONS_OVER_MARKUP,
+	       EV_SANDBOX_CAP_ANNOTATIONS, ev_document_annotations_get_type,
+	       EvDocumentAnnotationsInterface, over_markup),
 };
 
 /**

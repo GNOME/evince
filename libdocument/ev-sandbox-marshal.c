@@ -23,6 +23,7 @@
 
 #include <pango/pango.h>
 
+#include "ev-annotation.h"
 #include "ev-document-fonts.h"
 #include "ev-document-layers.h"
 #include "ev-document-links.h"
@@ -111,9 +112,10 @@ is_valid_coordinate (gdouble value)
 }
 
 static gboolean
-parse_maybe_string (GVariant  *maybe,
-		    gchar    **string,
-		    GError   **error)
+parse_maybe_text (GVariant  *maybe,
+		  gsize      max_length,
+		  gchar    **string,
+		  GError   **error)
 {
 	g_autoptr(GVariant) child = NULL;
 	const gchar *value;
@@ -126,11 +128,19 @@ parse_maybe_string (GVariant  *maybe,
 		return TRUE;
 
 	value = g_variant_get_string (child, &length);
-	if (length > EV_SANDBOX_MAX_STRING_LENGTH)
+	if (length > max_length)
 		return set_invalid (error, "string");
 
 	*string = g_strndup (value, length);
 	return TRUE;
+}
+
+static gboolean
+parse_maybe_string (GVariant  *maybe,
+		    gchar    **string,
+		    GError   **error)
+{
+	return parse_maybe_text (maybe, EV_SANDBOX_MAX_STRING_LENGTH, string, error);
 }
 
 /* A NUL-terminated byte string without other NULs */
@@ -2003,4 +2013,384 @@ _ev_sandbox_page_duration_parse (gdouble   duration,
 	}
 
 	return duration < 0 ? -1 : duration;
+}
+
+/* Annotations */
+
+#define ANNOTATION_HANDLE_KEY "ev-sandbox-annotation-handle"
+
+/* The values of an EV_SANDBOX_ANNOTATION_TYPE, once checked */
+typedef struct {
+	gint32       handle;
+	guint32      type;
+	EvRectangle  area;
+	gchar       *contents;
+	gchar       *name;
+	gchar       *modified;
+	GdkRGBA      rgba;
+	gchar       *label;
+	gdouble      opacity;
+	gboolean     can_have_popup;
+	gboolean     has_popup;
+	EvRectangle  rectangle;
+	gboolean     popup_is_open;
+	guint32      icon;
+	gboolean     is_open;
+	guint32      markup_type;
+	gint32       attachment;
+} AnnotationValues;
+
+static void
+annotation_values_clear (AnnotationValues *values)
+{
+	g_free (values->contents);
+	g_free (values->name);
+	g_free (values->modified);
+	g_free (values->label);
+}
+
+G_DEFINE_AUTO_CLEANUP_CLEAR_FUNC (AnnotationValues, annotation_values_clear)
+
+/**
+ * _ev_sandbox_annotation_serialize:
+ * @annot: an annotation
+ * @handle: its handle, or -1 if it has none yet
+ * @attachment: the index of its attachment in the reply, or -1
+ *
+ * Returns: an %EV_SANDBOX_ANNOTATION_TYPE
+ */
+GVariant *
+_ev_sandbox_annotation_serialize (EvAnnotation *annot,
+				  gint32        handle,
+				  gint32        attachment)
+{
+	EvAnnotationMarkup *markup = EV_IS_ANNOTATION_MARKUP (annot) ? EV_ANNOTATION_MARKUP (annot) : NULL;
+	EvAnnotationText *text = EV_IS_ANNOTATION_TEXT (annot) ? EV_ANNOTATION_TEXT (annot) : NULL;
+	EvRectangle area, rectangle = { 0, };
+	GdkRGBA rgba;
+
+	ev_annotation_get_area (annot, &area);
+	ev_annotation_get_rgba (annot, &rgba);
+	if (markup != NULL)
+		ev_annotation_markup_get_rectangle (markup, &rectangle);
+
+	return g_variant_new ("(iu(dddd)@as@as@as(dddd)@asdbb(dddd)bubui)",
+			      handle,
+			      (guint32) ev_annotation_get_annotation_type (annot),
+			      area.x1, area.y1, area.x2, area.y2,
+			      new_maybe_string (ev_annotation_get_contents (annot)),
+			      new_maybe_string (ev_annotation_get_name (annot)),
+			      new_maybe_string (ev_annotation_get_modified (annot)),
+			      rgba.red, rgba.green, rgba.blue, rgba.alpha,
+			      new_maybe_string (markup != NULL ? ev_annotation_markup_get_label (markup) : NULL),
+			      markup != NULL ? ev_annotation_markup_get_opacity (markup) : 1.,
+			      markup != NULL && ev_annotation_markup_can_have_popup (markup),
+			      markup != NULL && ev_annotation_markup_has_popup (markup),
+			      rectangle.x1, rectangle.y1, rectangle.x2, rectangle.y2,
+			      markup != NULL && ev_annotation_markup_get_popup_is_open (markup),
+			      (guint32) (text != NULL ? ev_annotation_text_get_icon (text) :
+					 EV_ANNOTATION_TEXT_ICON_UNKNOWN),
+			      text != NULL && ev_annotation_text_get_is_open (text),
+			      (guint32) (EV_IS_ANNOTATION_TEXT_MARKUP (annot) ?
+					 ev_annotation_text_markup_get_markup_type (EV_ANNOTATION_TEXT_MARKUP (annot)) :
+					 EV_ANNOTATION_TEXT_MARKUP_HIGHLIGHT),
+			      attachment);
+}
+
+static gboolean
+is_valid_fraction (gdouble value)
+{
+	return isfinite (value) && value >= 0 && value <= 1;
+}
+
+/* The attachment index is only checked to be -1 or more.  @limited is
+ * %FALSE for what the viewer sends: the user can write longer texts
+ * than those the viewer takes from the helper. */
+static gboolean
+annotation_values_get (GVariant          *value,
+		       gboolean           limited,
+		       AnnotationValues  *values,
+		       GError           **error)
+{
+	g_autoptr(GVariant) area = NULL;
+	g_autoptr(GVariant) contents = NULL;
+	g_autoptr(GVariant) name = NULL;
+	g_autoptr(GVariant) modified = NULL;
+	g_autoptr(GVariant) label = NULL;
+	g_autoptr(GVariant) rectangle = NULL;
+	gsize max_contents = limited ? EV_SANDBOX_MAX_CONTENTS_LENGTH : G_MAXSIZE;
+	gsize max_string = limited ? EV_SANDBOX_MAX_STRING_LENGTH : G_MAXSIZE;
+	/* GdkRGBA has floats */
+	gdouble red, green, blue, alpha;
+
+	g_variant_get (value, "(iu@(dddd)@as@as@as(dddd)@asdbb@(dddd)bubui)",
+		       &values->handle, &values->type, &area, &contents, &name, &modified,
+		       &red, &green, &blue, &alpha,
+		       &label, &values->opacity, &values->can_have_popup, &values->has_popup,
+		       &rectangle, &values->popup_is_open, &values->icon, &values->is_open,
+		       &values->markup_type, &values->attachment);
+
+	if (values->handle < -1 || values->handle >= EV_SANDBOX_MAX_ANNOTATIONS ||
+	    values->type == EV_ANNOTATION_TYPE_UNKNOWN || values->type > EV_ANNOTATION_TYPE_TEXT_MARKUP ||
+	    !is_valid_fraction (red) || !is_valid_fraction (green) ||
+	    !is_valid_fraction (blue) || !is_valid_fraction (alpha) ||
+	    !is_valid_fraction (values->opacity) ||
+	    values->icon > EV_ANNOTATION_TEXT_ICON_UNKNOWN ||
+	    values->markup_type > EV_ANNOTATION_TEXT_MARKUP_SQUIGGLY ||
+	    values->attachment < -1)
+		return set_invalid (error, "annotation");
+
+	values->rgba = (GdkRGBA) { red, green, blue, alpha };
+
+	return _ev_sandbox_rectangle_parse (area, &values->area, error) &&
+		_ev_sandbox_rectangle_parse (rectangle, &values->rectangle, error) &&
+		parse_maybe_text (contents, max_contents, &values->contents, error) &&
+		parse_maybe_text (name, max_string, &values->name, error) &&
+		parse_maybe_text (modified, max_string, &values->modified, error) &&
+		parse_maybe_text (label, max_string, &values->label, error);
+}
+
+/* All but the type, the attachment and the page, which cannot change */
+static void
+annotation_values_apply (const AnnotationValues *values,
+			 EvAnnotation           *annot)
+{
+	if (values->handle != -1)
+		g_object_set_data (G_OBJECT (annot), ANNOTATION_HANDLE_KEY,
+				   GINT_TO_POINTER (values->handle + 1));
+
+	ev_annotation_set_area (annot, &values->area);
+	ev_annotation_set_contents (annot, values->contents);
+	ev_annotation_set_name (annot, values->name);
+	ev_annotation_set_modified (annot, values->modified);
+	ev_annotation_set_rgba (annot, &values->rgba);
+
+	if (EV_IS_ANNOTATION_MARKUP (annot)) {
+		EvAnnotationMarkup *markup = EV_ANNOTATION_MARKUP (annot);
+
+		/* A label cannot be unset */
+		if (values->label != NULL)
+			ev_annotation_markup_set_label (markup, values->label);
+		ev_annotation_markup_set_opacity (markup, values->opacity);
+		g_object_set (annot, "can-have-popup", values->can_have_popup, NULL);
+		ev_annotation_markup_set_has_popup (markup, values->has_popup);
+		ev_annotation_markup_set_rectangle (markup, &values->rectangle);
+		ev_annotation_markup_set_popup_is_open (markup, values->popup_is_open);
+	}
+
+	if (EV_IS_ANNOTATION_TEXT (annot)) {
+		ev_annotation_text_set_icon (EV_ANNOTATION_TEXT (annot), values->icon);
+		ev_annotation_text_set_is_open (EV_ANNOTATION_TEXT (annot), values->is_open);
+	}
+
+	if (EV_IS_ANNOTATION_TEXT_MARKUP (annot))
+		ev_annotation_text_markup_set_markup_type (EV_ANNOTATION_TEXT_MARKUP (annot),
+							   values->markup_type);
+}
+
+/**
+ * _ev_sandbox_annotation_new:
+ * @value: an %EV_SANDBOX_ANNOTATION_TYPE
+ * @page: the page of the annotation
+ * @attachments: (nullable) (element-type EvAttachment): the attachments
+ *   that the indices of @value refer to; without them, attachment
+ *   annotations are refused
+ * @from_viewer: whether the viewer sent @value, whose texts have no
+ *   maximum length
+ *
+ * Both sides: the annotation that @value describes, with its handle,
+ * if it has one.
+ */
+EvAnnotation *
+_ev_sandbox_annotation_new (GVariant   *value,
+			    EvPage     *page,
+			    GPtrArray  *attachments,
+			    gboolean    from_viewer,
+			    GError    **error)
+{
+	g_auto(AnnotationValues) values = { 0, };
+	EvAnnotation *annot = NULL;
+
+	if (!annotation_values_get (value, !from_viewer, &values, error))
+		return NULL;
+
+	switch (values.type) {
+	case EV_ANNOTATION_TYPE_TEXT:
+		annot = ev_annotation_text_new (page);
+		break;
+	case EV_ANNOTATION_TYPE_TEXT_MARKUP:
+		annot = ev_annotation_text_markup_highlight_new (page);
+		break;
+	case EV_ANNOTATION_TYPE_ATTACHMENT:
+		if (attachments == NULL || values.attachment < 0 ||
+		    (guint) values.attachment >= attachments->len) {
+			set_invalid (error, "annotation attachment");
+			return NULL;
+		}
+		annot = ev_annotation_attachment_new (page, g_ptr_array_index (attachments,
+									      values.attachment));
+		break;
+	default:
+		g_assert_not_reached ();
+	}
+
+	annotation_values_apply (&values, annot);
+
+	return annot;
+}
+
+/**
+ * _ev_sandbox_annotation_update:
+ * @annot: an annotation
+ * @value: an %EV_SANDBOX_ANNOTATION_TYPE of an annotation of the same
+ *   type
+ *
+ * Helper side: sets @annot to the values that the viewer sent, but its
+ * attachment.
+ */
+gboolean
+_ev_sandbox_annotation_update (EvAnnotation  *annot,
+			       GVariant      *value,
+			       GError       **error)
+{
+	g_auto(AnnotationValues) values = { 0, };
+
+	if (!annotation_values_get (value, FALSE, &values, error))
+		return FALSE;
+
+	if (values.type != ev_annotation_get_annotation_type (annot))
+		return set_invalid (error, "annotation type");
+
+	annotation_values_apply (&values, annot);
+
+	return TRUE;
+}
+
+/**
+ * _ev_sandbox_annotation_is_valid:
+ * @annot: an annotation
+ *
+ * Helper side: whether the viewer takes the values of @annot.  It
+ * refuses all the annotations of a page if one is not valid.
+ */
+gboolean
+_ev_sandbox_annotation_is_valid (EvAnnotation *annot)
+{
+	g_autoptr(GVariant) value = g_variant_ref_sink (_ev_sandbox_annotation_serialize (annot, -1, -1));
+	g_auto(AnnotationValues) values = { 0, };
+
+	return annotation_values_get (value, TRUE, &values, NULL);
+}
+
+/**
+ * _ev_sandbox_annotation_get_handle:
+ *
+ * Both sides: the handle that the helper gave to @annot.
+ *
+ * Returns: the handle, or -1 if @annot has none
+ */
+gint32
+_ev_sandbox_annotation_get_handle (EvAnnotation *annot)
+{
+	return GPOINTER_TO_INT (g_object_get_data (G_OBJECT (annot), ANNOTATION_HANDLE_KEY)) - 1;
+}
+
+/**
+ * _ev_sandbox_annotation_set_handle:
+ *
+ * Both sides: gives @annot its handle.
+ */
+void
+_ev_sandbox_annotation_set_handle (EvAnnotation *annot,
+				   gint32        handle)
+{
+	g_object_set_data (G_OBJECT (annot), ANNOTATION_HANDLE_KEY, GINT_TO_POINTER (handle + 1));
+}
+
+/**
+ * _ev_sandbox_annotations_parse:
+ * @value: an array of %EV_SANDBOX_ANNOTATION_TYPE
+ * @attachments_value: an array of %EV_SANDBOX_ATTACHMENT_TYPE
+ * @fd: a sealed memfd with the data of the attachments, see
+ *   _ev_sandbox_attachments_parse()
+ * @page: the page of the annotations
+ *
+ * Viewer side: every annotation needs a handle, and the attachment of
+ * an attachment annotation.  Several can share one.
+ *
+ * Returns: (transfer full) (element-type EvAnnotation): the annotations
+ */
+GPtrArray *
+_ev_sandbox_annotations_parse (GVariant  *value,
+			       GVariant  *attachments_value,
+			       gint       fd,
+			       EvPage    *page,
+			       GError   **error)
+{
+	g_autoptr(GPtrArray) annots = NULL;
+	g_autoptr(GPtrArray) attachments = NULL;
+	GList *list, *l;
+	gsize i, n;
+
+	n = g_variant_n_children (value);
+	if (n > EV_SANDBOX_MAX_PAGE_ANNOTATIONS) {
+		set_invalid (error, "annotation list");
+		return NULL;
+	}
+
+	if (!_ev_sandbox_attachments_parse (attachments_value, fd, &list, error))
+		return NULL;
+	attachments = g_ptr_array_new_with_free_func (g_object_unref);
+	for (l = list; l != NULL; l = l->next)
+		g_ptr_array_add (attachments, l->data);
+	g_list_free (list);
+
+	annots = g_ptr_array_new_full (n, g_object_unref);
+	for (i = 0; i < n; i++) {
+		g_autoptr(GVariant) child = g_variant_get_child_value (value, i);
+		EvAnnotation *annot;
+
+		annot = _ev_sandbox_annotation_new (child, page, attachments, FALSE, error);
+		if (annot == NULL)
+			return NULL;
+
+		g_ptr_array_add (annots, annot);
+		if (_ev_sandbox_annotation_get_handle (annot) == -1) {
+			set_invalid (error, "annotation handle");
+			return NULL;
+		}
+	}
+
+	return g_steal_pointer (&annots);
+}
+
+/**
+ * _ev_sandbox_maybe_string_new:
+ * @string: (nullable): a string, in UTF-8 or not
+ *
+ * Helper side.
+ *
+ * Returns: an optional string, "as", made valid UTF-8
+ */
+GVariant *
+_ev_sandbox_maybe_string_new (const gchar *string)
+{
+	return new_maybe_string (string);
+}
+
+/**
+ * _ev_sandbox_maybe_string_parse:
+ * @maybe: an optional string, "as"
+ * @max_length: its maximum length, in bytes
+ * @string: (out) (transfer full) (nullable): the string, or %NULL
+ *
+ * Viewer side.
+ */
+gboolean
+_ev_sandbox_maybe_string_parse (GVariant  *maybe,
+				gsize      max_length,
+				gchar    **string,
+				GError   **error)
+{
+	return parse_maybe_text (maybe, max_length, string, error);
 }

@@ -41,6 +41,7 @@
 #include <gio/gunixoutputstream.h>
 #include <glib/gstdio.h>
 
+#include "ev-document-annotations.h"
 #include "ev-document-attachments.h"
 #include "ev-document-find.h"
 #include "ev-document-fonts.h"
@@ -79,6 +80,7 @@
 static gint handshake_timeout_ms = HANDSHAKE_TIMEOUT_MS;
 static gint load_timeout_ms = LOAD_TIMEOUT_MS;
 static gint render_timeout_ms = RENDER_TIMEOUT_MS;
+static guint64 max_annotations_size = EV_SANDBOX_MAX_ANNOTATIONS_SIZE;
 
 typedef struct {
 	gint n_chars;
@@ -91,6 +93,11 @@ typedef struct {
 	gdouble   duration;
 	GVariant *effect;
 } PageTransition;
+
+/* What was changed in a document */
+typedef enum {
+	CHANGED_ANNOTATIONS = 1 << 0
+} ChangeFlags;
 
 /* Moved to the typed proxy by transfer_state(): keep both in sync */
 struct _EvSandboxDocument {
@@ -151,9 +158,11 @@ struct _EvSandboxDocument {
 
 	/* Not moved: where the export in progress goes, %NULL if it failed */
 	gchar           *export_filename;
-	/* Not moved: the document was changed in the helper, and is
-	 * saved from there */
-	gboolean         changed;
+	/* Not moved: what was changed in the helper, the document is
+	 * saved from there; and what could not be changed, so that a
+	 * save would lose it */
+	ChangeFlags      changed;
+	ChangeFlags      lost_changes;
 
 	/* Not moved: per instance; protects the tables below, text_lengths
 	 * and the page sizes and labels fetched after a load without cache */
@@ -165,6 +174,13 @@ struct _EvSandboxDocument {
 	/* PageTransitions by page: the presentation asks for the effect
 	 * of the page at every frame of its transition */
 	GHashTable      *transitions;
+	/* EvMappingLists of annotations by page: as the backends, the
+	 * proxy gives the same annotations every time, and keeps them up
+	 * to date when they are added or removed */
+	GHashTable      *annotations;
+	/* How many there are, and the size of what the helper sent */
+	guint            n_annotations;
+	guint64          annotations_size;
 };
 
 struct _EvSandboxDocumentClass {
@@ -194,13 +210,18 @@ clear_document_data (EvSandboxDocument *self)
 	self->has_layers = FALSE;
 	self->find_options = 0;
 	self->export_caps = 0;
-	self->changed = FALSE;
+	self->changed = 0;
+	self->lost_changes = 0;
 
 	g_mutex_lock (&self->cache_lock);
 	if (self->named_pages != NULL)
 		g_hash_table_remove_all (self->named_pages);
 	if (self->transitions != NULL)
 		g_hash_table_remove_all (self->transitions);
+	if (self->annotations != NULL)
+		g_hash_table_remove_all (self->annotations);
+	self->n_annotations = 0;
+	self->annotations_size = 0;
 	g_clear_pointer (&self->text_lengths, g_free);
 	g_mutex_unlock (&self->cache_lock);
 }
@@ -251,6 +272,7 @@ ev_sandbox_document_finalize (GObject *object)
 	g_clear_pointer (&self->named_pages, g_hash_table_unref);
 	g_clear_pointer (&self->fonts_summaries, g_hash_table_unref);
 	g_clear_pointer (&self->transitions, g_hash_table_unref);
+	g_clear_pointer (&self->annotations, g_hash_table_unref);
 	g_mutex_clear (&self->cache_lock);
 
 	G_OBJECT_CLASS (_ev_sandbox_document_parent_class)->finalize (object);
@@ -1065,7 +1087,7 @@ copy_saved_file (gint            fd,
 	return copy_to_stream (fd, statbuf.st_size, stream, error);
 }
 
-/* The changes that the helper reports as unsaved */
+/* The changes that the helper reports as unsaved, and those it never got */
 static void
 set_modified_from_reply (EvSandboxDocument *self,
 			 GVariant          *reply)
@@ -1073,7 +1095,16 @@ set_modified_from_reply (EvSandboxDocument *self,
 	gboolean modified;
 
 	g_variant_get_child (reply, g_variant_n_children (reply) - 1, "b", &modified);
-	ev_document_set_modified (EV_DOCUMENT (self), modified);
+	ev_document_set_modified (EV_DOCUMENT (self), modified || self->lost_changes != 0);
+}
+
+/* The document has a change of the user that the helper does not */
+static void
+set_change_lost (EvSandboxDocument *self,
+		 ChangeFlags        change)
+{
+	self->lost_changes |= change;
+	ev_document_set_modified (EV_DOCUMENT (self), TRUE);
 }
 
 static void
@@ -1083,7 +1114,7 @@ ev_sandbox_document_discard_save (EvDocument *document)
 	g_autoptr(GVariant) reply = NULL;
 	g_autoptr(GError) error = NULL;
 
-	if (!self->changed)
+	if (self->changed == 0)
 		return;
 
 	reply = call_helper (self, "DiscardSave", NULL, "(b)", get_query_timeout (), &error);
@@ -1151,12 +1182,18 @@ ev_sandbox_document_save (EvDocument  *document,
 		return FALSE;
 	}
 
+	if (self->lost_changes != 0) {
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+				     "Some changes could not be made in the document");
+		return FALSE;
+	}
+
 	file = g_file_new_for_uri (uri);
 	stream = g_file_replace (file, NULL, FALSE, G_FILE_CREATE_NONE, NULL, error);
 	if (stream == NULL)
 		return FALSE;
 
-	if (self->changed) {
+	if (self->changed != 0) {
 		if (save_changes (self, G_OUTPUT_STREAM (stream), error))
 			return TRUE;
 	} else if (copy_to_stream (self->source_fd, -1, G_OUTPUT_STREAM (stream), error)) {
@@ -2816,6 +2853,373 @@ ev_sandbox_document_file_exporter_iface_init (gpointer g_iface,
 	iface->get_capabilities = ev_sandbox_document_file_exporter_get_capabilities;
 }
 
+static void
+annotation_area_changed_cb (EvAnnotation *annot,
+			    GParamSpec   *pspec,
+			    EvMapping    *mapping)
+{
+	ev_annotation_get_area (annot, &mapping->area);
+}
+
+/* An annotation can outlive its mapping */
+static void
+annotation_mapping_data_free (gpointer annot)
+{
+	g_signal_handlers_disconnect_matched (annot, G_SIGNAL_MATCH_FUNC, 0, 0, NULL,
+					      annotation_area_changed_cb, NULL);
+	g_object_unref (annot);
+}
+
+/* Takes the reference to @annot; the mapping follows its area */
+static EvMapping *
+new_annotation_mapping (EvAnnotation *annot)
+{
+	EvMapping *mapping = g_new (EvMapping, 1);
+
+	ev_annotation_get_area (annot, &mapping->area);
+	mapping->data = annot;
+	g_signal_connect (annot, "notify::area",
+			  G_CALLBACK (annotation_area_changed_cb), mapping);
+
+	return mapping;
+}
+
+static EvMappingList *
+lookup_annotations (EvSandboxDocument *self,
+		    gint               page)
+{
+	EvMappingList *mapping_list;
+
+	g_mutex_lock (&self->cache_lock);
+	mapping_list = g_hash_table_lookup (self->annotations, GINT_TO_POINTER (page));
+	if (mapping_list != NULL)
+		ev_mapping_list_ref (mapping_list);
+	g_mutex_unlock (&self->cache_lock);
+
+	return mapping_list;
+}
+
+static EvMappingList *
+ev_sandbox_document_annotations_get_annotations (EvDocumentAnnotations *document_annots,
+						 EvPage                *page)
+{
+	EvSandboxDocument *self = EV_SANDBOX_DOCUMENT (document_annots);
+	g_autoptr(GUnixFDList) fd_list = NULL;
+	g_autoptr(GVariant) reply = NULL;
+	g_autoptr(GVariant) annots_value = NULL;
+	g_autoptr(GVariant) attachments_value = NULL;
+	g_autoptr(GPtrArray) annots = NULL;
+	g_autoptr(GError) error = NULL;
+	EvMappingList *mapping_list;
+	GList *list = NULL;
+	struct stat statbuf;
+	guint64 size;
+	gint32 handle;
+	gint fd;
+	guint i;
+
+	mapping_list = lookup_annotations (self, page->index);
+	if (mapping_list != NULL)
+		return mapping_list;
+
+	reply = call_helper_full (self, "GetAnnotations", g_variant_new ("(i)", page->index),
+				  "(a" EV_SANDBOX_ANNOTATION_TYPE "a" EV_SANDBOX_ATTACHMENT_TYPE "h)",
+				  render_timeout_ms, &fd_list, &error);
+	if (reply == NULL) {
+		report_failure (self, "Sandboxed annotations of page %d failed: %s",
+				page->index, error->message);
+		return NULL;
+	}
+
+	g_variant_get (reply, "(@a" EV_SANDBOX_ANNOTATION_TYPE "@a" EV_SANDBOX_ATTACHMENT_TYPE "h)",
+		       &annots_value, &attachments_value, &handle);
+	size = g_variant_get_size (annots_value);
+	fd = get_reply_fd (fd_list, handle, &error);
+	if (fd != -1) {
+		annots = _ev_sandbox_annotations_parse (annots_value, attachments_value, fd, page, &error);
+		/* The memfd was sealed, or refused */
+		if (fstat (fd, &statbuf) == 0)
+			size += statbuf.st_size;
+		close (fd);
+	}
+	if (annots == NULL) {
+		report_failure (self, "Sandboxed annotations of page %d refused: %s",
+				page->index, error->message);
+		return NULL;
+	}
+
+	/* As the backends, a page without annotations has no list */
+	if (annots->len == 0)
+		return NULL;
+
+	for (i = annots->len; i > 0; i--)
+		list = g_list_prepend (list, new_annotation_mapping (g_object_ref (annots->pdata[i - 1])));
+	mapping_list = ev_mapping_list_new (page->index, list, annotation_mapping_data_free);
+
+	/* Another thread may have got them first: there must be one list */
+	g_mutex_lock (&self->cache_lock);
+	if (g_hash_table_contains (self->annotations, GINT_TO_POINTER (page->index))) {
+		ev_mapping_list_unref (mapping_list);
+		mapping_list = g_hash_table_lookup (self->annotations, GINT_TO_POINTER (page->index));
+	} else if (self->n_annotations + annots->len > EV_SANDBOX_MAX_ANNOTATIONS ||
+		   self->annotations_size + size > max_annotations_size) {
+		/* They stay in memory as long as the document */
+		g_clear_pointer (&mapping_list, ev_mapping_list_unref);
+	} else {
+		self->n_annotations += annots->len;
+		self->annotations_size += size;
+		g_hash_table_insert (self->annotations, GINT_TO_POINTER (page->index), mapping_list);
+	}
+	if (mapping_list != NULL)
+		ev_mapping_list_ref (mapping_list);
+	g_mutex_unlock (&self->cache_lock);
+
+	if (mapping_list == NULL)
+		report_failure (self, "Sandboxed annotations of page %d refused: too many in the document",
+				page->index);
+
+	return mapping_list;
+}
+
+/* The answer of AnnotationsIsModified() or FormsIsModified().  Without
+ * it, what was changed and not saved is still so: otherwise the window
+ * would be closed without a warning. */
+static gboolean
+get_is_modified (EvSandboxDocument *self,
+		 const gchar       *method,
+		 ChangeFlags        change)
+{
+	g_autoptr(GVariant) reply = NULL;
+	g_autoptr(GError) error = NULL;
+	gboolean modified;
+
+	if (self->lost_changes & change)
+		return TRUE;
+
+	reply = call_helper (self, method, NULL, "(b)", get_query_timeout (), &error);
+	if (reply == NULL) {
+		report_failure (self, "Sandboxed %s failed: %s", method, error->message);
+		return (self->changed & change) && ev_document_get_modified (EV_DOCUMENT (self));
+	}
+
+	g_variant_get (reply, "(b)", &modified);
+
+	return modified;
+}
+
+static gboolean
+ev_sandbox_document_annotations_document_is_modified (EvDocumentAnnotations *document_annots)
+{
+	return get_is_modified (EV_SANDBOX_DOCUMENT (document_annots), "AnnotationsIsModified",
+				CHANGED_ANNOTATIONS);
+}
+
+/* Sets what the backend changed in an annotation added or saved, and
+ * nothing else: a change of the contents would make EvView save them */
+static gboolean
+update_annotation (EvSandboxDocument *self,
+		   EvAnnotation      *annot,
+		   GVariant          *reply,
+		   gint32             handle)
+{
+	g_autoptr(GVariant) area_value = NULL;
+	g_autoptr(GVariant) name_value = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *name = NULL;
+	EvRectangle area;
+	gint32 sent_handle;
+
+	g_variant_get (reply, "((i@(dddd)@as)b)", &sent_handle, &area_value, &name_value, NULL);
+	if (sent_handle < 0 || sent_handle >= EV_SANDBOX_MAX_ANNOTATIONS ||
+	    (handle != -1 && sent_handle != handle))
+		g_set_error_literal (&error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+				     "Invalid annotation handle from the document helper");
+
+	if (error != NULL ||
+	    !_ev_sandbox_rectangle_parse (area_value, &area, &error) ||
+	    !_ev_sandbox_maybe_string_parse (name_value, EV_SANDBOX_MAX_STRING_LENGTH, &name, &error)) {
+		report_failure (self, "Sandboxed annotation refused: %s", error->message);
+		return FALSE;
+	}
+
+	_ev_sandbox_annotation_set_handle (annot, sent_handle);
+	ev_annotation_set_area (annot, &area);
+	ev_annotation_set_name (annot, name);
+	set_modified_from_reply (self, reply);
+
+	return TRUE;
+}
+
+/*
+ * The document takes the reference to @annot, as the backends do, and
+ * keeps it also when the helper fails: callers go on using it.
+ */
+static void
+ev_sandbox_document_annotations_add_annotation (EvDocumentAnnotations *document_annots,
+						EvAnnotation          *annot,
+						EvRectangle           *rect)
+{
+	EvSandboxDocument *self = EV_SANDBOX_DOCUMENT (document_annots);
+	g_autoptr(GVariant) reply = NULL;
+	g_autoptr(GError) error = NULL;
+	EvMappingList *mapping_list;
+	EvMapping *mapping;
+	GList *list;
+	gint index = ev_annotation_get_page_index (annot);
+
+	self->changed |= CHANGED_ANNOTATIONS;
+	/* No backend adds them: the PDF backend aborts */
+	if (EV_IS_ANNOTATION_ATTACHMENT (annot)) {
+		g_warning ("Sandboxed attachment annotations cannot be added");
+		set_change_lost (self, CHANGED_ANNOTATIONS);
+	} else {
+		reply = call_helper (self, "AddAnnotation",
+				     g_variant_new ("(i@" EV_SANDBOX_ANNOTATION_TYPE ")", index,
+						    _ev_sandbox_annotation_serialize (annot, -1, -1)),
+				     "(" EV_SANDBOX_ANNOTATION_RESULT_TYPE "b)", get_query_timeout (), &error);
+		if (reply == NULL)
+			report_failure (self, "Sandboxed annotation could not be added: %s", error->message);
+		if (reply == NULL || !update_annotation (self, annot, reply, -1))
+			set_change_lost (self, CHANGED_ANNOTATIONS);
+	}
+
+	mapping = new_annotation_mapping (annot);
+
+	g_mutex_lock (&self->cache_lock);
+	mapping_list = g_hash_table_lookup (self->annotations, GINT_TO_POINTER (index));
+	if (mapping_list != NULL) {
+		/* Appended to a non-empty list, whose head stays */
+		list = g_list_append (ev_mapping_list_get_list (mapping_list), mapping);
+	} else {
+		list = g_list_prepend (NULL, mapping);
+		mapping_list = ev_mapping_list_new (index, list, annotation_mapping_data_free);
+		g_hash_table_insert (self->annotations, GINT_TO_POINTER (index), mapping_list);
+	}
+	g_mutex_unlock (&self->cache_lock);
+}
+
+static gint32
+get_annotation_handle (EvAnnotation *annot)
+{
+	gint32 handle = _ev_sandbox_annotation_get_handle (annot);
+
+	if (handle == -1)
+		g_warning ("Annotation not from the document helper");
+
+	return handle;
+}
+
+static void
+ev_sandbox_document_annotations_save_annotation (EvDocumentAnnotations *document_annots,
+						 EvAnnotation          *annot,
+						 EvAnnotationsSaveMask  mask)
+{
+	EvSandboxDocument *self = EV_SANDBOX_DOCUMENT (document_annots);
+	g_autoptr(GVariant) reply = NULL;
+	g_autoptr(GError) error = NULL;
+	gint32 handle = get_annotation_handle (annot);
+
+	if (handle == -1)
+		return;
+
+	self->changed |= CHANGED_ANNOTATIONS;
+	reply = call_helper (self, "SaveAnnotation",
+			     g_variant_new ("(@" EV_SANDBOX_ANNOTATION_TYPE "u)",
+					    _ev_sandbox_annotation_serialize (annot, handle, -1),
+					    (guint32) mask),
+			     "(" EV_SANDBOX_ANNOTATION_RESULT_TYPE "b)", get_query_timeout (), &error);
+	if (reply == NULL)
+		report_failure (self, "Sandboxed annotation could not be saved: %s", error->message);
+	if (reply == NULL || !update_annotation (self, annot, reply, handle))
+		set_change_lost (self, CHANGED_ANNOTATIONS);
+}
+
+static void
+ev_sandbox_document_annotations_remove_annotation (EvDocumentAnnotations *document_annots,
+						   EvAnnotation          *annot)
+{
+	EvSandboxDocument *self = EV_SANDBOX_DOCUMENT (document_annots);
+	g_autoptr(GVariant) reply = NULL;
+	g_autoptr(GError) error = NULL;
+	EvMappingList *mapping_list;
+	EvMapping *mapping;
+	gint32 handle = _ev_sandbox_annotation_get_handle (annot);
+	/* Removing the mapping can release the last reference to @annot */
+	gint index = ev_annotation_get_page_index (annot);
+
+	if (handle != -1) {
+		self->changed |= CHANGED_ANNOTATIONS;
+		reply = call_helper (self, "RemoveAnnotation", g_variant_new ("(i)", handle), "(b)",
+				     get_query_timeout (), &error);
+		if (reply != NULL) {
+			set_modified_from_reply (self, reply);
+		} else {
+			report_failure (self, "Sandboxed annotation could not be removed: %s",
+					error->message);
+			set_change_lost (self, CHANGED_ANNOTATIONS);
+		}
+	}
+
+	g_mutex_lock (&self->cache_lock);
+	mapping_list = g_hash_table_lookup (self->annotations, GINT_TO_POINTER (index));
+	mapping = mapping_list != NULL ? ev_mapping_list_find (mapping_list, annot) : NULL;
+	if (mapping != NULL) {
+		ev_mapping_list_remove (mapping_list, mapping);
+		if (ev_mapping_list_length (mapping_list) == 0)
+			g_hash_table_remove (self->annotations, GINT_TO_POINTER (index));
+	}
+	g_mutex_unlock (&self->cache_lock);
+}
+
+static EvAnnotationsOverMarkup
+ev_sandbox_document_annotations_over_markup (EvDocumentAnnotations *document_annots,
+					     EvAnnotation          *annot,
+					     gdouble                x,
+					     gdouble                y)
+{
+	EvSandboxDocument *self = EV_SANDBOX_DOCUMENT (document_annots);
+	g_autoptr(GVariant) reply = NULL;
+	g_autoptr(GError) error = NULL;
+	gint32 handle = get_annotation_handle (annot);
+	guint32 result;
+
+	if (handle == -1)
+		return EV_ANNOTATION_OVER_MARKUP_UNKNOWN;
+
+	reply = call_helper (self, "OverMarkup", g_variant_new ("(idd)", handle, x, y), "(u)",
+			     get_query_timeout (), &error);
+	if (reply == NULL) {
+		report_failure (self, "Sandboxed annotation markup failed: %s", error->message);
+		return EV_ANNOTATION_OVER_MARKUP_UNKNOWN;
+	}
+
+	g_variant_get (reply, "(u)", &result);
+	if (result > EV_ANNOTATION_OVER_MARKUP_NOT) {
+		report_failure (self, "Sandboxed annotation markup refused: %u", result);
+		return EV_ANNOTATION_OVER_MARKUP_UNKNOWN;
+	}
+
+	return result;
+}
+
+static void
+ev_sandbox_document_annotations_iface_init (gpointer g_iface,
+					    gpointer data)
+{
+	EvDocumentAnnotationsInterface *iface = g_iface;
+	EvSandboxCaps caps = GPOINTER_TO_UINT (data);
+
+	iface->get_annotations = ev_sandbox_document_annotations_get_annotations;
+	iface->document_is_modified = ev_sandbox_document_annotations_document_is_modified;
+	iface->save_annotation = ev_sandbox_document_annotations_save_annotation;
+	if (caps & EV_SANDBOX_CAP_ANNOTATIONS_ADD)
+		iface->add_annotation = ev_sandbox_document_annotations_add_annotation;
+	if (caps & EV_SANDBOX_CAP_ANNOTATIONS_REMOVE)
+		iface->remove_annotation = ev_sandbox_document_annotations_remove_annotation;
+	if (caps & EV_SANDBOX_CAP_ANNOTATIONS_OVER_MARKUP)
+		iface->over_markup = ev_sandbox_document_annotations_over_markup;
+}
+
 static const struct {
 	EvSandboxCaps      cap;
 	GType            (*get_type) (void);
@@ -2832,6 +3236,7 @@ static const struct {
 	{ EV_SANDBOX_CAP_FONTS, ev_document_fonts_get_type, ev_sandbox_document_fonts_iface_init },
 	{ EV_SANDBOX_CAP_TRANSITION, ev_document_transition_get_type, ev_sandbox_document_transition_iface_init },
 	{ EV_SANDBOX_CAP_FILE_EXPORTER, ev_file_exporter_get_type, ev_sandbox_document_file_exporter_iface_init },
+	{ EV_SANDBOX_CAP_ANNOTATIONS, ev_document_annotations_get_type, ev_sandbox_document_annotations_iface_init },
 };
 
 /*
@@ -3080,6 +3485,8 @@ _ev_sandbox_document_init (EvSandboxDocument *self)
 	self->named_pages = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
 	self->fonts_summaries = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
 	self->transitions = g_hash_table_new_full (NULL, NULL, NULL, page_transition_free);
+	self->annotations = g_hash_table_new_full (NULL, NULL, NULL,
+						   (GDestroyNotify) ev_mapping_list_unref);
 }
 
 static void
@@ -3346,6 +3753,13 @@ _ev_sandbox_document_set_timeouts (gint handshake_ms,
 	handshake_timeout_ms = handshake_ms > 0 ? handshake_ms : HANDSHAKE_TIMEOUT_MS;
 	load_timeout_ms = load_ms > 0 ? load_ms : LOAD_TIMEOUT_MS;
 	render_timeout_ms = render_ms > 0 ? render_ms : RENDER_TIMEOUT_MS;
+}
+
+/* For tests: 0 for the default */
+void
+_ev_sandbox_document_set_max_annotations_size (guint64 size)
+{
+	max_annotations_size = size > 0 ? size : EV_SANDBOX_MAX_ANNOTATIONS_SIZE;
 }
 
 const gchar *

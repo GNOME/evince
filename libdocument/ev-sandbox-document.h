@@ -83,5 +83,6 @@ void        _ev_sandbox_document_get_restrictions (EvSandboxDocument *document,
 void        _ev_sandbox_document_set_timeouts (gint handshake_ms,
 					       gint load_ms,
 					       gint render_ms);
+void        _ev_sandbox_document_set_max_annotations_size (guint64 size);
 
 G_END_DECLS

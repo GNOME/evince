@@ -22,6 +22,7 @@
 
 #include <gtk/gtk.h>
 
+#include "ev-annotation.h"
 #include "ev-attachment.h"
 #include "ev-document.h"
 #include "ev-document-info.h"
@@ -88,6 +89,17 @@ G_BEGIN_DECLS
 
 /* A row of the fonts model: name, details (Pango markup) */
 #define EV_SANDBOX_FONT_TYPE "(ss)"
+
+/* An EvAnnotation: handle (-1 if it has none), type, area, contents,
+ * name, modification date (as EvAnnotation keeps it), color; of
+ * EvAnnotationMarkup: label, opacity, can have popup, has popup, popup
+ * rectangle, popup is open; of EvAnnotationText: icon, is open; of
+ * EvAnnotationTextMarkup: markup type; of EvAnnotationAttachment: the
+ * index of its attachment in the reply (-1 for the others) */
+#define EV_SANDBOX_ANNOTATION_TYPE "(iu(dddd)asasas(dddd)asdbb(dddd)bubui)"
+/* What the backend sets in an annotation added or saved: its handle,
+ * area and name */
+#define EV_SANDBOX_ANNOTATION_RESULT_TYPE "(i(dddd)as)"
 
 /* Upper bounds the viewer accepts from the helper */
 #define EV_SANDBOX_MAX_STRING_LENGTH   (64 * 1024)
@@ -213,6 +225,33 @@ GVariant      *_ev_sandbox_transition_effect_serialize (EvTransitionEffect *effe
 EvTransitionEffect *_ev_sandbox_transition_effect_parse (GVariant          *value,
 							GError           **error);
 gdouble        _ev_sandbox_page_duration_parse      (gdouble                duration,
+						     GError               **error);
+
+GVariant      *_ev_sandbox_annotation_serialize     (EvAnnotation          *annot,
+						     gint32                 handle,
+						     gint32                 attachment);
+EvAnnotation  *_ev_sandbox_annotation_new           (GVariant              *value,
+						     EvPage                *page,
+						     GPtrArray             *attachments,
+						     gboolean               from_viewer,
+						     GError               **error);
+gboolean       _ev_sandbox_annotation_is_valid      (EvAnnotation          *annot);
+gboolean       _ev_sandbox_annotation_update        (EvAnnotation          *annot,
+						     GVariant              *value,
+						     GError               **error);
+gint32         _ev_sandbox_annotation_get_handle    (EvAnnotation          *annot);
+void           _ev_sandbox_annotation_set_handle    (EvAnnotation          *annot,
+						     gint32                 handle);
+GPtrArray     *_ev_sandbox_annotations_parse        (GVariant              *value,
+						     GVariant              *attachments_value,
+						     gint                   fd,
+						     EvPage                *page,
+						     GError               **error);
+
+GVariant      *_ev_sandbox_maybe_string_new         (const gchar           *string);
+gboolean       _ev_sandbox_maybe_string_parse       (GVariant              *maybe,
+						     gsize                  max_length,
+						     gchar                **string,
 						     GError               **error);
 
 G_END_DECLS
