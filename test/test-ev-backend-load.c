@@ -54,8 +54,9 @@ main (int argc, char *argv[])
 
 	g_test_init (&argc, &argv, NULL);
 
-	tmp_dir = g_dir_make_tmp ("ev-backend-load-XXXXXX", &error);
-	g_assert_no_error (error);
+	/* Not in /tmp, which the sandbox does not expose to the helper */
+	tmp_dir = g_test_build_filename (G_TEST_BUILT, "ev-backend-load-XXXXXX", NULL);
+	g_assert_nonnull (g_mkdtemp (tmp_dir));
 
 	path = g_build_filename (tmp_dir, "broken.evince-backend", NULL);
 	g_file_set_contents (path,
