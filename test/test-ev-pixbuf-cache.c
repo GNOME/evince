@@ -395,6 +395,67 @@ test_selection_device_scale (void)
 	selection_fixture_clear (&f);
 }
 
+/* The selection disappeared when its page was reloaded, e.g. after changing
+ * a form field */
+static void
+test_selection_reload (gconstpointer data)
+{
+	SelectionFixture f;
+	GdkTexture *texture;
+
+	if (!selection_fixture_init (&f, "4-page.pdf", GPOINTER_TO_INT (data)))
+		return;
+
+	render_page (&f, &page_selection_list);
+	texture = get_selection_texture (&f);
+	g_assert_nonnull (texture);
+	g_object_ref (texture);
+
+	ev_pixbuf_cache_reload_page (f.cache, NULL, SELECTION_PAGE, 0, 1.);
+	wait_for_queued_jobs (f.document);
+	g_assert_nonnull (get_selection_texture (&f));
+	/* The content under the selection may be another */
+	g_assert_true (get_selection_texture (&f) != texture);
+
+	g_object_unref (texture);
+	selection_fixture_clear (&f);
+}
+
+/* A selection made while its page was being rendered disappeared */
+static void
+test_selection_made_while_rendering (void)
+{
+	SelectionFixture f;
+
+	if (!selection_fixture_init (&f, "4-page.pdf", 1))
+		return;
+
+	ev_pixbuf_cache_set_page_range (f.cache, SELECTION_PAGE, SELECTION_PAGE, NULL);
+	ev_pixbuf_cache_set_selection_list (f.cache, &page_selection_list);
+	wait_for_queued_jobs (f.document);
+	g_assert_nonnull (get_selection_texture (&f));
+
+	selection_fixture_clear (&f);
+}
+
+/* A selection cleared while its page was being rendered came back */
+static void
+test_selection_cleared_while_rendering (void)
+{
+	SelectionFixture f;
+
+	if (!selection_fixture_init (&f, "4-page.pdf", 1))
+		return;
+
+	ev_pixbuf_cache_set_page_range (f.cache, SELECTION_PAGE, SELECTION_PAGE,
+					&page_selection_list);
+	ev_pixbuf_cache_set_selection_list (f.cache, NULL);
+	wait_for_queued_jobs (f.document);
+	g_assert_null (get_selection_texture (&f));
+
+	selection_fixture_clear (&f);
+}
+
 int
 main (int argc,
       char *argv[])
@@ -410,6 +471,10 @@ main (int argc,
 	g_test_add_func ("/libview/pixbuf-cache/preload-device-scale", test_preload_device_scale);
 	g_test_add_func ("/libview/pixbuf-cache/selection-page", test_selection_page);
 	g_test_add_func ("/libview/pixbuf-cache/selection-device-scale", test_selection_device_scale);
+	g_test_add_data_func ("/libview/pixbuf-cache/selection-reload/1", GINT_TO_POINTER (1), test_selection_reload);
+	g_test_add_data_func ("/libview/pixbuf-cache/selection-reload/2", GINT_TO_POINTER (2), test_selection_reload);
+	g_test_add_func ("/libview/pixbuf-cache/selection-made-while-rendering", test_selection_made_while_rendering);
+	g_test_add_func ("/libview/pixbuf-cache/selection-cleared-while-rendering", test_selection_cleared_while_rendering);
 
 	result = g_test_run ();
 
