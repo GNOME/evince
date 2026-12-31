@@ -1097,6 +1097,12 @@ test_window_close_compressed (void)
 
 	document = ev_document_factory_get_document (uri, &error);
 	g_assert_no_error (error);
+	if (ev_test_document_is_sandboxed (document)) {
+		g_test_skip ("The helper decompresses documents in the sandbox");
+		g_object_unref (document);
+		g_unlink (path);
+		return;
+	}
 	uncompressed = g_filename_from_uri (g_object_get_data (G_OBJECT (document), "uri-uncompressed"),
 					    NULL, NULL);
 

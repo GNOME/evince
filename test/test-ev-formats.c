@@ -509,6 +509,11 @@ test_tiff_save_fd_error (void)
 							    EV_DOCUMENT_LOAD_FLAG_NONE,
 							    NULL, &error);
 	g_assert_no_error (error);
+	if (ev_test_document_is_sandboxed (document)) {
+		g_test_skip ("The sandbox saves from its own copy of the descriptor");
+		g_object_unref (document);
+		return;
+	}
 
 	output = tmp_filename ("test-ev-formats-XXXXXX.tiff");
 	uri = g_filename_to_uri (output, NULL, NULL);
