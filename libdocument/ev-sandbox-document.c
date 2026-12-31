@@ -50,6 +50,7 @@
 #include "ev-document-layers.h"
 #include "ev-document-info.h"
 #include "ev-document-misc.h"
+#include "ev-document-private.h"
 #include "ev-document-links.h"
 #include "ev-document-security.h"
 #include "ev-document-text.h"
@@ -542,6 +543,15 @@ dup_page_label (const gchar *label)
 		g_strdup (label) : NULL;
 }
 
+/* As the backends do in-process, for the window to warn about it */
+static void
+set_missing_fonts (EvSandboxDocument *self,
+		   gboolean           missing_fonts)
+{
+	g_object_set_data (G_OBJECT (self), EV_DOCUMENT_MISSING_FONTS_KEY,
+			   GINT_TO_POINTER (missing_fonts));
+}
+
 /* The helper is not trusted: check everything before using it */
 static gboolean
 parse_document_info (EvSandboxDocument *self,
@@ -550,6 +560,7 @@ parse_document_info (EvSandboxDocument *self,
 {
 	g_autoptr(GVariant) sizes = NULL;
 	g_autoptr(GVariant) labels = NULL;
+	gboolean missing_fonts = FALSE;
 	gint32 n_pages;
 	gsize i;
 
@@ -623,6 +634,9 @@ parse_document_info (EvSandboxDocument *self,
 		self->synctex = FALSE;
 	if (!g_variant_lookup (info, "has-synctex", "b", &self->has_synctex))
 		self->has_synctex = FALSE;
+
+	g_variant_lookup (info, "missing-fonts", "b", &missing_fonts);
+	set_missing_fonts (self, missing_fonts);
 
 	if (!g_variant_lookup (info, "seccomp-mode", "i", &self->seccomp_mode))
 		self->seccomp_mode = 0;
@@ -3642,6 +3656,7 @@ transfer_state (EvSandboxDocument *from,
 	to->has_layers = from->has_layers;
 	to->find_options = from->find_options;
 	to->export_caps = from->export_caps;
+	set_missing_fonts (to, g_object_get_data (G_OBJECT (from), EV_DOCUMENT_MISSING_FONTS_KEY) != NULL);
 	g_mutex_lock (&from->cache_lock);
 	to->text_lengths = g_steal_pointer (&from->text_lengths);
 	g_mutex_unlock (&from->cache_lock);

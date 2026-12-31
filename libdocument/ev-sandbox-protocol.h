@@ -52,7 +52,8 @@ G_BEGIN_DECLS
  * the backend finds the files that the document refers to.  It
  * returns everything EvDocument caches at load time (n-pages, page-sizes, page-labels,
  * title, has-synctex, ...) in a single reply, together with what
- * GetBackend() returns.  With
+ * GetBackend() returns and "missing-fonts", whether the backend set
+ * EV_DOCUMENT_MISSING_FONTS_KEY.  With
  * EV_DOCUMENT_LOAD_FLAG_NO_CACHE there are no page-sizes and
  * page-labels: GetPageInfo() gives those of one page.
  *

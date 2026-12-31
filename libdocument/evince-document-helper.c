@@ -40,6 +40,7 @@
 #include <evince-document.h>
 
 #include "ev-backend-info.h"
+#include "ev-document-private.h"
 #include "ev-sandbox.h"
 #include "ev-sandbox-protocol.h"
 #include "ev-sandbox-seccomp.h"
@@ -340,6 +341,9 @@ build_document_info (EvDocument          *document,
 					       g_variant_new_string (backend_info.version));
 	}
 
+	g_variant_builder_add (&builder, "{sv}", "missing-fonts",
+			       g_variant_new_boolean (g_object_get_data (G_OBJECT (document),
+									 EV_DOCUMENT_MISSING_FONTS_KEY) != NULL));
 	g_variant_builder_add (&builder, "{sv}", "synctex",
 			       g_variant_new_boolean (EV_DOCUMENT_GET_CLASS (document)->support_synctex != NULL &&
 						      EV_DOCUMENT_GET_CLASS (document)->support_synctex (document)));
