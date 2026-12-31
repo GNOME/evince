@@ -33,6 +33,7 @@
 #include "ev-job-scheduler.h"
 #include "ev-metadata.h"
 #include "ev-page-action-widget.h"
+#include "ev-progress-message-area.h"
 #include "ev-test-utils.h"
 #include "ev-sidebar.h"
 #include "ev-sidebar-annotations.h"
@@ -1298,6 +1299,28 @@ is_whole_pdf (const gchar *filename)
 		length > 6 && memcmp (contents + length - 6, "%%EOF\n", 6) == 0;
 }
 
+/* Selects the printer to a file. Returns the file of the settings */
+static gchar *
+save_print_to_file_settings (GKeyFile    *settings,
+			     const gchar *output)
+{
+	GError           *error = NULL;
+	gchar            *filename;
+	g_autofree gchar *output_uri = g_filename_to_uri (output, NULL, NULL);
+
+	filename = g_build_filename (ev_application_get_dot_dir (EV_APP, TRUE),
+				     "print-settings", NULL);
+	/* The name is translated */
+	g_key_file_set_string (settings, "Print Settings", GTK_PRINT_SETTINGS_PRINTER,
+			       g_dgettext ("gtk40", "Print to File"));
+	g_key_file_set_string (settings, "Print Settings", GTK_PRINT_SETTINGS_OUTPUT_URI,
+			       output_uri);
+	g_key_file_save_to_file (settings, filename, &error);
+	g_assert_no_error (error);
+
+	return filename;
+}
+
 /* Issue #196: the reverse order was saved with the document only */
 static void
 test_print_settings_reverse (void)
@@ -1310,7 +1333,6 @@ test_print_settings_reverse (void)
 	g_autofree gchar   *filename = NULL;
 	g_autofree gchar   *dir = NULL;
 	g_autofree gchar   *output = NULL;
-	g_autofree gchar   *output_uri = NULL;
 
 	if (!ev_test_init_gtk ()) {
 		g_test_skip ("No display available");
@@ -1320,18 +1342,8 @@ test_print_settings_reverse (void)
 	dir = g_dir_make_tmp ("test-ev-window-XXXXXX", &error);
 	g_assert_no_error (error);
 	output = g_build_filename (dir, "output.pdf", NULL);
-	output_uri = g_filename_to_uri (output, NULL, NULL);
-
-	filename = g_build_filename (ev_application_get_dot_dir (EV_APP, TRUE),
-				     "print-settings", NULL);
-	/* The name is translated */
-	g_key_file_set_string (settings, "Print Settings", GTK_PRINT_SETTINGS_PRINTER,
-			       g_dgettext ("gtk40", "Print to File"));
-	g_key_file_set_string (settings, "Print Settings", GTK_PRINT_SETTINGS_OUTPUT_URI,
-			       output_uri);
 	g_key_file_set_string (settings, "Print Settings", GTK_PRINT_SETTINGS_REVERSE, "true");
-	g_key_file_save_to_file (settings, filename, &error);
-	g_assert_no_error (error);
+	filename = save_print_to_file_settings (settings, output);
 
 	uri = ev_test_get_uri ("shapes.pdf");
 	window = ev_window_new ();
@@ -1363,6 +1375,98 @@ test_print_settings_reverse (void)
 	g_assert_null (window);
 	g_unlink (filename);
 	g_unlink (output);
+	g_rmdir (dir);
+}
+
+static GtkWidget *
+find_labelled_button (GtkWidget   *widget,
+		      const gchar *label)
+{
+	GtkWidget *child;
+	GtkWidget *button = NULL;
+
+	if (GTK_IS_BUTTON (widget) &&
+	    g_strcmp0 (gtk_button_get_label (GTK_BUTTON (widget)), label) == 0)
+		return widget;
+
+	for (child = gtk_widget_get_first_child (widget);
+	     child != NULL && button == NULL;
+	     child = gtk_widget_get_next_sibling (child))
+		button = find_labelled_button (child, label);
+
+	return button;
+}
+
+/* The question can be in the window or in a dialog of its own */
+static GtkWidget *
+find_button_in_windows (const gchar *label)
+{
+	GListModel *toplevels = gtk_window_get_toplevels ();
+	GtkWidget  *button = NULL;
+	guint       i;
+
+	for (i = 0; i < g_list_model_get_n_items (toplevels) && button == NULL; i++) {
+		g_autoptr(GtkWidget) toplevel = g_list_model_get_item (toplevels, i);
+
+		button = find_labelled_button (toplevel, label);
+	}
+
+	return button;
+}
+
+/* The window waited for the print job to be cancelled without returning to
+ * the main loop, where it is cancelled */
+static void
+test_window_close_cancel_print (void)
+{
+	EvWindow           *window;
+	GtkPrintUnixDialog *dialog;
+	GtkWidget          *button;
+	GError             *error = NULL;
+	g_autoptr(GKeyFile) settings = g_key_file_new ();
+	g_autofree gchar   *uri = NULL;
+	g_autofree gchar   *filename = NULL;
+	g_autofree gchar   *dir = NULL;
+	g_autofree gchar   *output = NULL;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	dir = g_dir_make_tmp ("test-ev-window-XXXXXX", &error);
+	g_assert_no_error (error);
+	output = g_build_filename (dir, "output.pdf", NULL);
+	filename = save_print_to_file_settings (settings, output);
+
+	uri = ev_test_get_uri ("test-many-pages.pdf");
+	window = ev_window_new ();
+	g_object_add_weak_pointer (G_OBJECT (window), (gpointer *) &window);
+	ev_window_open_uri (window, uri, NULL, EV_WINDOW_MODE_NORMAL, NULL);
+	gtk_window_present (GTK_WINDOW (window));
+	wait_for_view (window);
+
+	g_action_group_activate_action (G_ACTION_GROUP (window), "print", NULL);
+	dialog = GTK_PRINT_UNIX_DIALOG (find_dialog (window));
+	ev_test_wait_until (gtk_print_unix_dialog_get_selected_printer (dialog) != NULL);
+	g_assert_nonnull (gtk_print_unix_dialog_get_selected_printer (dialog));
+
+	ev_test_ignore_leaks (TRUE);
+	gtk_dialog_response (GTK_DIALOG (dialog), GTK_RESPONSE_OK);
+	ev_test_wait_until (find_widget_of_type (GTK_WIDGET (window),
+						 EV_TYPE_PROGRESS_MESSAGE_AREA) != NULL);
+
+	g_action_group_activate_action (G_ACTION_GROUP (window), "close", NULL);
+	button = find_button_in_windows ("Cancel _print and Close");
+	g_assert_nonnull (button);
+	g_signal_emit_by_name (button, "clicked");
+
+	ev_test_wait_until (window == NULL);
+	ev_test_ignore_leaks (FALSE);
+	g_assert_null (window);
+	g_assert_false (g_file_test (output, G_FILE_TEST_EXISTS));
+
+	g_unlink (filename);
 	g_rmdir (dir);
 }
 #endif /* GTKUNIXPRINT_ENABLED */
@@ -1446,6 +1550,8 @@ main (int argc, char *argv[])
 #if GTKUNIXPRINT_ENABLED
 	g_test_add_func ("/shell/window/print-settings-reverse",
 			 test_print_settings_reverse);
+	g_test_add_func ("/shell/window/close-cancel-print",
+			 test_window_close_cancel_print);
 #endif
 
 	g_test_add_func ("/shell/window/dual-page-state",
