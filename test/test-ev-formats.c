@@ -390,6 +390,15 @@ test_tiff_export_huge_strip (void)
 	return;
 #endif
 
+	if (ev_test_loads_in_sandbox ("shapes.tiff")) {
+		g_autoptr(GError) error = NULL;
+
+		/* The sandbox refuses pages this large */
+		g_assert_null (ev_test_load_document ("test-huge-strip.tiff", &error));
+		g_assert_error (error, EV_DOCUMENT_ERROR, EV_DOCUMENT_ERROR_INVALID);
+		return;
+	}
+
 	contents = export_tiff_to_string ("test-huge-strip.tiff");
 	g_assert_nonnull (strstr (contents, "%%Page: 1 1\n"));
 }
@@ -992,6 +1001,10 @@ test_dvi_export_failed (void)
 
 	if (!skip_unless (EV_TEST_HAVE_DVI, "DVI"))
 		return;
+	if (ev_test_loads_in_sandbox ("shapes.dvi")) {
+		g_test_skip ("The sandbox runs dvipdfm from its own PATH");
+		return;
+	}
 
 	dir = g_dir_make_tmp ("test-ev-formats-XXXXXX", &error);
 	g_assert_no_error (error);
@@ -1036,9 +1049,10 @@ test_dvi_missing_fonts (void)
 		EvDocument *document = ev_test_load_document_or_fail (tests[i].filename);
 
 		g_test_message ("%s", tests[i].filename);
+		/* The sandbox does not find the fonts of the tests */
 		g_assert_cmpint (g_object_get_data (G_OBJECT (document),
 						    EV_DOCUMENT_MISSING_FONTS_KEY) != NULL,
-				 ==, tests[i].missing);
+				 ==, tests[i].missing || ev_test_document_is_sandboxed (document));
 		g_object_unref (document);
 	}
 }

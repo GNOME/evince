@@ -2073,6 +2073,11 @@ test_print_export_failed (void)
 		g_test_skip ("Backend not available");
 		return;
 	}
+	if (ev_test_document_is_sandboxed (document)) {
+		g_test_skip ("The sandbox runs dvipdfm from its own PATH");
+		g_object_unref (document);
+		return;
+	}
 
 	dir = g_dir_make_tmp ("test-ev-view-XXXXXX", &error);
 	g_assert_no_error (error);

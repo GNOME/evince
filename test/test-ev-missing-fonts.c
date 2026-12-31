@@ -79,7 +79,8 @@ test_missing_fonts_message (void)
 
 	window = ev_window_new ();
 	g_object_add_weak_pointer (G_OBJECT (window), (gpointer *) &window);
-	open_document (window, "test-font.dvi");
+	/* The sandbox does not find the fonts of the tests */
+	open_document (window, ev_test_loads_in_sandbox ("shapes.dvi") ? "shapes.dvi" : "test-font.dvi");
 	/* An action that needs a document: the window is not empty while it
 	 * is still loading */
 	ev_test_wait_until (g_action_group_get_action_enabled (G_ACTION_GROUP (window), "presentation"));

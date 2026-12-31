@@ -451,7 +451,11 @@ test_ps_descend_no_pages (void)
 
 	document = ev_test_load_document ("descend-no-pages.ps", &error);
 	if (document == NULL) {
-		g_assert_error (error, G_FILE_ERROR, G_FILE_ERROR_FAILED);
+		/* The sandbox replaces the error domains it does not expect */
+		if (ev_test_loads_in_sandbox ("shapes.ps"))
+			g_assert_error (error, EV_DOCUMENT_ERROR, EV_DOCUMENT_ERROR_INVALID);
+		else
+			g_assert_error (error, G_FILE_ERROR, G_FILE_ERROR_FAILED);
 		return;
 	}
 
