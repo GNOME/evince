@@ -151,6 +151,9 @@ struct _EvSandboxDocument {
 
 	/* Not moved: where the export in progress goes, %NULL if it failed */
 	gchar           *export_filename;
+	/* Not moved: the document was changed in the helper, and is
+	 * saved from there */
+	gboolean         changed;
 
 	/* Not moved: per instance; protects the tables below, text_lengths
 	 * and the page sizes and labels fetched after a load without cache */
@@ -191,6 +194,7 @@ clear_document_data (EvSandboxDocument *self)
 	self->has_layers = FALSE;
 	self->find_options = 0;
 	self->export_caps = 0;
+	self->changed = FALSE;
 
 	g_mutex_lock (&self->cache_lock);
 	if (self->named_pages != NULL)
@@ -1003,10 +1007,134 @@ discard_stream (GFileOutputStream *stream)
 }
 
 /*
- * The proxy cannot modify the document yet (no annotations or forms),
- * so a copy has the bytes the helper loaded.  The viewer copies them:
- * the helper never gets write access to the user's files.  pread()
- * leaves alone the file offset, which the helper's descriptor shares.
+ * Copies @size bytes of @fd, from its start, or up to its end if @size
+ * is -1.  pread() leaves alone the file offset, which the helper's
+ * descriptor may share.
+ */
+static gboolean
+copy_to_stream (gint            fd,
+		goffset         size,
+		GOutputStream  *stream,
+		GError        **error)
+{
+	gchar buffer[16384];
+	off_t offset = 0;
+	gssize n;
+
+	while (size == -1 || offset < size) {
+		gsize count = size == -1 ? sizeof (buffer) : MIN ((goffset) sizeof (buffer), size - offset);
+
+		n = pread (fd, buffer, count, offset);
+		if (n == -1 && errno == EINTR)
+			continue;
+		if (n == 0 && size == -1)
+			break;
+		if (n <= 0) {
+			int errsv = n == 0 ? EIO : errno;
+
+			g_set_error_literal (error, G_IO_ERROR, g_io_error_from_errno (errsv),
+					     g_strerror (errsv));
+			return FALSE;
+		}
+
+		if (!g_output_stream_write_all (stream, buffer, n, NULL, NULL, error))
+			return FALSE;
+
+		offset += n;
+	}
+
+	return TRUE;
+}
+
+/* Copies the file that the helper saved, up to the size it has now:
+ * the helper can still change its own */
+static gboolean
+copy_saved_file (gint            fd,
+		 GOutputStream  *stream,
+		 GError        **error)
+{
+	struct stat statbuf;
+
+	if (fstat (fd, &statbuf) == -1 || !S_ISREG (statbuf.st_mode) ||
+	    statbuf.st_size <= 0 || statbuf.st_size > EV_SANDBOX_MAX_EXPORT_SIZE) {
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+				     "Invalid saved file");
+		return FALSE;
+	}
+
+	return copy_to_stream (fd, statbuf.st_size, stream, error);
+}
+
+/* The changes that the helper reports as unsaved */
+static void
+set_modified_from_reply (EvSandboxDocument *self,
+			 GVariant          *reply)
+{
+	gboolean modified;
+
+	g_variant_get_child (reply, g_variant_n_children (reply) - 1, "b", &modified);
+	ev_document_set_modified (EV_DOCUMENT (self), modified);
+}
+
+static void
+ev_sandbox_document_discard_save (EvDocument *document)
+{
+	EvSandboxDocument *self = EV_SANDBOX_DOCUMENT (document);
+	g_autoptr(GVariant) reply = NULL;
+	g_autoptr(GError) error = NULL;
+
+	if (!self->changed)
+		return;
+
+	reply = call_helper (self, "DiscardSave", NULL, "(b)", get_query_timeout (), &error);
+	if (reply == NULL) {
+		report_failure (self, "Sandboxed discard of a save failed: %s", error->message);
+		return;
+	}
+
+	set_modified_from_reply (self, reply);
+}
+
+/* Saves the changes made in the helper */
+static gboolean
+save_changes (EvSandboxDocument  *self,
+	      GOutputStream      *stream,
+	      GError            **error)
+{
+	g_autoptr(GUnixFDList) fd_list = NULL;
+	g_autoptr(GVariant) reply = NULL;
+	gboolean copied = FALSE;
+	gint32 handle;
+	gint fd;
+
+	reply = call_helper_full (self, "Save", NULL, "(hb)", render_timeout_ms, &fd_list, error);
+	if (reply == NULL)
+		return FALSE;
+
+	g_variant_get (reply, "(hb)", &handle, NULL);
+	fd = get_reply_fd (fd_list, handle, error);
+	if (fd != -1) {
+		copied = copy_saved_file (fd, stream, error) &&
+			g_output_stream_close (stream, NULL, error);
+		close (fd);
+	}
+
+	/* The helper saved: what it saved is unsaved again */
+	if (!copied) {
+		ev_sandbox_document_discard_save (EV_DOCUMENT (self));
+		return FALSE;
+	}
+
+	set_modified_from_reply (self, reply);
+
+	return TRUE;
+}
+
+/*
+ * The viewer writes the copy: the helper never gets write access to
+ * the user's files.  Until the document is changed, it has the bytes
+ * that the helper loaded; then the helper saves it in its own
+ * directory.
  */
 static gboolean
 ev_sandbox_document_save (EvDocument  *document,
@@ -1016,9 +1144,6 @@ ev_sandbox_document_save (EvDocument  *document,
 	EvSandboxDocument *self = EV_SANDBOX_DOCUMENT (document);
 	g_autoptr(GFile) file = NULL;
 	g_autoptr(GFileOutputStream) stream = NULL;
-	gchar buffer[16384];
-	off_t offset = 0;
-	gssize n;
 
 	if (self->source_fd == -1) {
 		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_INITIALIZED,
@@ -1031,30 +1156,15 @@ ev_sandbox_document_save (EvDocument  *document,
 	if (stream == NULL)
 		return FALSE;
 
-	while ((n = pread (self->source_fd, buffer, sizeof (buffer), offset)) != 0) {
-		if (n == -1) {
-			int errsv = errno;
-
-			if (errsv == EINTR)
-				continue;
-
-			g_set_error_literal (error, G_IO_ERROR,
-					     g_io_error_from_errno (errsv),
-					     g_strerror (errsv));
-			discard_stream (stream);
-			return FALSE;
-		}
-
-		if (!g_output_stream_write_all (G_OUTPUT_STREAM (stream), buffer, n,
-						NULL, NULL, error)) {
-			discard_stream (stream);
-			return FALSE;
-		}
-
-		offset += n;
+	if (self->changed) {
+		if (save_changes (self, G_OUTPUT_STREAM (stream), error))
+			return TRUE;
+	} else if (copy_to_stream (self->source_fd, -1, G_OUTPUT_STREAM (stream), error)) {
+		return g_output_stream_close (G_OUTPUT_STREAM (stream), NULL, error);
 	}
 
-	return g_output_stream_close (G_OUTPUT_STREAM (stream), NULL, error);
+	discard_stream (stream);
+	return FALSE;
 }
 
 static gint
@@ -2984,6 +3094,7 @@ _ev_sandbox_document_class_init (EvSandboxDocumentClass *klass)
 	document_class->load_fd = ev_sandbox_document_load_fd;
 	document_class->load_gfile = ev_sandbox_document_load_gfile;
 	document_class->save = ev_sandbox_document_save;
+	document_class->discard_save = ev_sandbox_document_discard_save;
 	document_class->get_n_pages = ev_sandbox_document_get_n_pages;
 	document_class->get_page_size = ev_sandbox_document_get_page_size;
 	document_class->get_page_label = ev_sandbox_document_get_page_label;

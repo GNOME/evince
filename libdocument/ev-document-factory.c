@@ -466,6 +466,8 @@ ev_document_factory_get_document_full (const char           *uri,
 						"uri-uncompressed",
 						uri_unc,
 						(GDestroyNotify) free_uncompressed_uri);
+			g_object_set_data (G_OBJECT (document), "compression",
+					   GINT_TO_POINTER (compression));
 		} else if (err != NULL) {
 			/* Error uncompressing file */
 			g_object_unref (document);
@@ -507,6 +509,8 @@ ev_document_factory_get_document_full (const char           *uri,
 					"uri-uncompressed",
 					uri_unc,
 					(GDestroyNotify) free_uncompressed_uri);
+		g_object_set_data (G_OBJECT (document), "compression",
+				   GINT_TO_POINTER (compression));
 	} else if (err != NULL) {
 		/* Error uncompressing file */
 		g_propagate_error (error, err);

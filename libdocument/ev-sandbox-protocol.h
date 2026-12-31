@@ -98,6 +98,14 @@ G_BEGIN_DECLS
  * directory, and ExportEnd() returns it as a read-only file descriptor
  * that the viewer copies: the helper never gets one it can write to.
  *
+ * Save() saves the document, with its changes, in the helper's own
+ * temporary directory, and returns it as a read-only file descriptor
+ * that the viewer copies, as ExportEnd(); DiscardSave() undoes the
+ * effects of the last Save() on the modified state, as
+ * ev_document_discard_save().  A document that was compressed is saved
+ * compressed.  The viewer copies the file it loaded instead while
+ * nothing was changed.
+ *
  * Check() takes a sealed memfd of at most EV_SANDBOX_MAX_CHECK_SIZE
  * bytes, and returns another one with the same bytes, without a
  * document: _ev_sandbox_check() calls it to know that the sandbox lets
@@ -322,6 +330,13 @@ typedef enum {
 	"      <arg type='i' name='line' direction='in'/>" \
 	"      <arg type='i' name='column' direction='in'/>" \
 	"      <arg type='a" EV_SANDBOX_SYNCTEX_MAPPING_TYPE "' name='mapping' direction='out'/>" \
+	"    </method>" \
+	"    <method name='Save'>" \
+	"      <arg type='h' name='file' direction='out'/>" \
+	"      <arg type='b' name='modified' direction='out'/>" \
+	"    </method>" \
+	"    <method name='DiscardSave'>" \
+	"      <arg type='b' name='modified' direction='out'/>" \
 	"    </method>" \
 	"    <method name='ExportBegin'>" \
 	"      <arg type='u' name='format' direction='in'/>" \

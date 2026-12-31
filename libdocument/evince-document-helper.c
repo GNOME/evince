@@ -1764,6 +1764,106 @@ handle_export_end (Helper                *helper,
 								 fd_list);
 }
 
+static gboolean
+is_modified (Helper *helper)
+{
+	return ev_document_get_modified (helper->document);
+}
+
+/* Saves in the helper's temporary directory, compressed if the document
+ * was: the viewer copies the file as it is.  Returns the path. */
+static gchar *
+save_to_temp (Helper  *helper,
+	      GError **error)
+{
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *uri = NULL;
+	g_autofree gchar *compressed = NULL;
+	EvCompressionType compression;
+	gint fd;
+
+	fd = g_file_open_tmp ("ev-save-XXXXXX", &path, error);
+	if (fd == -1)
+		return NULL;
+	close (fd);
+
+	uri = g_filename_to_uri (path, NULL, error);
+	if (uri == NULL || !ev_document_save (helper->document, uri, error)) {
+		g_unlink (path);
+		return NULL;
+	}
+
+	compression = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (helper->document), "compression"));
+	if (compression == EV_COMPRESSION_NONE)
+		return g_steal_pointer (&path);
+
+	compressed = ev_file_compress (uri, compression, error);
+	g_unlink (path);
+	if (compressed == NULL) {
+		ev_document_discard_save (helper->document);
+		return NULL;
+	}
+
+	return g_filename_from_uri (compressed, NULL, error);
+}
+
+/* The file goes to the viewer read-only, as an export */
+static void
+handle_save (Helper                *helper,
+	     GVariant              *parameters,
+	     GDBusMethodInvocation *invocation)
+{
+	g_autoptr(GUnixFDList) fd_list = NULL;
+	g_autofree gchar *path = NULL;
+	GError *error = NULL;
+	gint fd, errsv;
+
+	if (!check_loaded (helper, invocation))
+		return;
+
+	if (EV_DOCUMENT_GET_CLASS (helper->document)->save == NULL) {
+		g_dbus_method_invocation_return_error_literal (invocation, G_IO_ERROR,
+							       G_IO_ERROR_NOT_SUPPORTED,
+							       "The document cannot be saved");
+		return;
+	}
+
+	path = save_to_temp (helper, &error);
+	if (path == NULL) {
+		return_error (invocation, error);
+		return;
+	}
+
+	fd = open (path, O_RDONLY | O_CLOEXEC);
+	errsv = errno;
+	g_unlink (path);
+	if (fd == -1) {
+		/* The viewer gets nothing: the changes are still unsaved */
+		ev_document_discard_save (helper->document);
+		g_dbus_method_invocation_return_error (invocation, G_IO_ERROR, G_IO_ERROR_FAILED,
+						       "Cannot open the saved file: %s",
+						       g_strerror (errsv));
+		return;
+	}
+
+	fd_list = g_unix_fd_list_new_from_array (&fd, 1);
+	g_dbus_method_invocation_return_value_with_unix_fd_list (invocation,
+								 g_variant_new ("(hb)", 0, is_modified (helper)),
+								 fd_list);
+}
+
+static void
+handle_discard_save (Helper                *helper,
+		     GVariant              *parameters,
+		     GDBusMethodInvocation *invocation)
+{
+	if (!check_loaded (helper, invocation))
+		return;
+
+	ev_document_discard_save (helper->document);
+	g_dbus_method_invocation_return_value (invocation, g_variant_new ("(b)", is_modified (helper)));
+}
+
 static void
 method_call (GDBusConnection       *connection,
 	     const gchar           *sender,
@@ -1848,6 +1948,10 @@ method_call (GDBusConnection       *connection,
 		handle_export_end_page (helper, parameters, invocation);
 	else if (g_str_equal (method_name, "ExportEnd"))
 		handle_export_end (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "Save"))
+		handle_save (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "DiscardSave"))
+		handle_discard_save (helper, parameters, invocation);
 	else
 		g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
 						       G_DBUS_ERROR_UNKNOWN_METHOD,
