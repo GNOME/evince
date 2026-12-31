@@ -198,6 +198,7 @@ return_unsealed_surface (GDBusMethodInvocation *invocation,
 }
 
 static guint n_text_calls;
+static guint n_layout_calls;
 
 static void
 bad_reply (const gchar           *method_name,
@@ -219,12 +220,19 @@ bad_reply (const gchar           *method_name,
 						       g_variant_new ("(s)", page == 1 && n_text_calls++ > 0 ?
 								      "abcdef" : "abc"));
 	} else if (g_str_equal (method_name, "GetTextLayout")) {
-		/* Two rectangles for three characters; four, with a failure */
+		/* For three characters, in each call for page 0: four
+		 * rectangles, none, and two; for page 1, four with a failure */
+		static const gint n_rectangles[] = { 4, 0, 2 };
+		static const gdouble rectangles[] = {
+			0, 0, 1, 1,  1, 0, 2, 1,  2, 0, 3, 1,  3, 0, 4, 1
+		};
+		gint n = page == 0 ? n_rectangles[n_layout_calls++ % G_N_ELEMENTS (n_rectangles)] : 4;
+
 		g_dbus_method_invocation_return_value (invocation,
-						       g_variant_new_parsed (page == 0 ?
-									     "(true, [0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 2.0, 1.0])" :
-									     "(false, [0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 2.0, 1.0, "
-									     "2.0, 0.0, 3.0, 1.0, 3.0, 0.0, 4.0, 1.0])"));
+						       g_variant_new ("(b@ad)", page == 0,
+								      g_variant_new_fixed_array (G_VARIANT_TYPE_DOUBLE,
+												 rectangles, 4 * n,
+												 sizeof (gdouble))));
 	} else if (g_str_equal (method_name, "GetTextMapping")) {
 		g_dbus_method_invocation_return_value (invocation,
 						       g_variant_new_parsed ("([[(0, 0, -5, 10)]],)"));

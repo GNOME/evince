@@ -3438,16 +3438,26 @@ test_bad_replies (void)
 	page0 = ev_document_get_page (document, 0);
 	page1 = ev_document_get_page (document, 1);
 
-	/* Three characters, two rectangles */
+	/* Three characters: four rectangles, none, and two */
 	text = ev_document_text_get_text (EV_DOCUMENT_TEXT (document), page0);
 	g_assert_cmpstr (text, ==, "abc");
 	g_free (text);
-	expect_refused ("*text layout of page 0 refused: 2 rectangles for 3 characters");
+	expect_refused ("*text layout of page 0 refused: 4 rectangles for 3 characters");
 	g_assert_false (ev_document_text_get_text_layout (EV_DOCUMENT_TEXT (document), page0,
 							  &areas, &n_areas));
 	g_test_assert_expected_messages ();
 	g_assert_null (areas);
 	g_assert_cmpuint (n_areas, ==, 0);
+	expect_refused ("*text layout of page 0 refused: 0 rectangles for 3 characters");
+	g_assert_false (ev_document_text_get_text_layout (EV_DOCUMENT_TEXT (document), page0,
+							  &areas, &n_areas));
+	g_test_assert_expected_messages ();
+	g_assert_null (areas);
+	g_assert_true (ev_document_text_get_text_layout (EV_DOCUMENT_TEXT (document), page0,
+							 &areas, &n_areas));
+	g_assert_nonnull (areas);
+	g_assert_cmpuint (n_areas, ==, 2);
+	g_clear_pointer (&areas, g_free);
 
 	/* A text that changes */
 	text = ev_document_text_get_text (EV_DOCUMENT_TEXT (document), page1);

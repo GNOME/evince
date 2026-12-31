@@ -1475,7 +1475,12 @@ get_text_length (EvSandboxDocument *self,
 	return lookup_text_length (self, page->index, length);
 }
 
-/* One rectangle per character of the page's text, as the backends give */
+/*
+ * One rectangle per character of the page's text, or fewer: poppler gives
+ * none for the marks that it adds around right-to-left text. Never more,
+ * nor an empty layout, as callers use the rectangles' indices as offsets
+ * in the text, and the find sidebar reads the first one.
+ */
 static gboolean
 ev_sandbox_document_text_get_text_layout (EvDocumentText  *document_text,
 					  EvPage          *page,
@@ -1514,7 +1519,7 @@ ev_sandbox_document_text_get_text_layout (EvDocumentText  *document_text,
 		return FALSE;
 	}
 
-	if (*n_areas != (guint) length.n_chars) {
+	if (*n_areas == 0 || *n_areas > (guint) length.n_chars) {
 		report_failure (self, "Sandboxed text layout of page %d refused: %u rectangles for %d characters",
 				page->index, *n_areas, length.n_chars);
 		g_clear_pointer (areas, g_free);
