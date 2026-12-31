@@ -28,6 +28,7 @@ typedef struct _CacheJobInfo
 	EvRectangle      target_points;
 	EvSelectionStyle selection_style;
 	gboolean         points_set;
+	EvPage          *selection_page;
 
 	cairo_surface_t *selection;
 	gdouble          selection_scale;
@@ -184,6 +185,7 @@ dispose_cache_job_info (CacheJobInfo *job_info,
 	if (job_info->job)
 		end_job (job_info, data);
 
+	g_clear_object (&job_info->selection_page);
 	g_clear_pointer (&job_info->surface, cairo_surface_destroy);
 	g_clear_pointer (&job_info->selection, cairo_surface_destroy);
 	g_clear_pointer (&job_info->region, cairo_region_destroy);
@@ -410,6 +412,7 @@ move_one_job (CacheJobInfo  *job_info,
 	job_info->job = NULL;
 	job_info->region = NULL;
 	job_info->surface = NULL;
+	job_info->selection_page = NULL;
 
 	if (new_priority != priority && target_page->job) {
 		ev_job_scheduler_update_job (target_page->job, new_priority);
@@ -660,6 +663,7 @@ add_job (EvPixbufCache  *pixbuf_cache,
 {
 	job_info->device_scale = get_device_scale (pixbuf_cache);
 	job_info->page_ready = FALSE;
+	g_clear_object (&job_info->selection_page);
 
 	if (job_info->region)
 		cairo_region_destroy (job_info->region);
@@ -1001,6 +1005,17 @@ ev_pixbuf_cache_style_changed (EvPixbufCache *pixbuf_cache)
 	}
 }
 
+static void
+ensure_selection_page (EvPixbufCache *pixbuf_cache,
+		       CacheJobInfo  *job_info,
+		       gint           page)
+{
+	/* Poppler caches the text layout on the page. */
+	if (job_info->selection_page == NULL)
+		job_info->selection_page =
+			ev_document_get_page (pixbuf_cache->document, page);
+}
+
 cairo_surface_t *
 ev_pixbuf_cache_get_selection_surface (EvPixbufCache   *pixbuf_cache,
 				       gint             page,
@@ -1039,7 +1054,6 @@ ev_pixbuf_cache_get_selection_surface (EvPixbufCache   *pixbuf_cache,
 		EvRectangle *old_points;
 		GdkColor text, base;
 		EvRenderContext *rc;
-		EvPage *ev_page;
 		gint width, height;
 
 		/* we need to get a new selection pixbuf */
@@ -1051,15 +1065,15 @@ ev_pixbuf_cache_get_selection_surface (EvPixbufCache   *pixbuf_cache,
 			old_points = &(job_info->selection_points);
 		}
 
-		ev_page = ev_document_get_page (pixbuf_cache->document, page);
+		ensure_selection_page (pixbuf_cache, job_info, page);
                 _get_page_size_for_scale_and_rotation (pixbuf_cache->document,
                                                        page,
 						       scale * job_info->device_scale,
 						       0, &width, &height);
 
-		rc = ev_render_context_new (ev_page, 0, scale * job_info->device_scale);
+		rc = ev_render_context_new (job_info->selection_page, 0,
+					    scale * job_info->device_scale);
                 ev_render_context_set_target_size (rc, width, height);
-		g_object_unref (ev_page);
 
 		get_selection_colors (EV_VIEW (pixbuf_cache->view), &text, &base);
 		ev_selection_render_selection (EV_SELECTION (pixbuf_cache->document),
@@ -1113,19 +1127,17 @@ ev_pixbuf_cache_get_selection_region (EvPixbufCache *pixbuf_cache,
 	 */
 	if (ev_rect_cmp (&(job_info->target_points), &(job_info->selection_region_points))) {
 		EvRenderContext *rc;
-		EvPage *ev_page;
 		gint width, height;
 
 		ev_document_doc_mutex_lock ();
-		ev_page = ev_document_get_page (pixbuf_cache->document, page);
+		ensure_selection_page (pixbuf_cache, job_info, page);
 
 		_get_page_size_for_scale_and_rotation (pixbuf_cache->document,
 						       page, scale, 0,
 						       &width, &height);
 
-		rc = ev_render_context_new (ev_page, 0, 0.);
+		rc = ev_render_context_new (job_info->selection_page, 0, 0.);
 		ev_render_context_set_target_size (rc, width, height);
-		g_object_unref (ev_page);
 
 		if (job_info->selection_region)
 			cairo_region_destroy (job_info->selection_region);
@@ -1157,6 +1169,7 @@ clear_job_selection (CacheJobInfo *job_info)
 	job_info->points_set = FALSE;
 	job_info->selection_points.x1 = -1;
 
+	g_clear_object (&job_info->selection_page);
 	g_clear_pointer (&job_info->selection, cairo_surface_destroy);
 	g_clear_pointer (&job_info->selection_region, cairo_region_destroy);
 }
