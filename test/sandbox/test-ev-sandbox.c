@@ -44,6 +44,11 @@
 
 #include <evince-document.h>
 
+/* Exported for the backends, for the alternate names of form fields */
+#define EVINCE_COMPILATION
+#include "ev-form-field-private.h"
+#undef EVINCE_COMPILATION
+
 #include "ev-sandbox.h"
 #include "ev-sandbox-document.h"
 #include "ev-sandbox-marshal.h"
@@ -606,11 +611,11 @@ static GType (* const proxied_interfaces[]) (void) = {
 	ev_document_transition_get_type,
 	ev_file_exporter_get_type,
 	ev_document_annotations_get_type,
+	ev_document_forms_get_type,
 };
 
 /* Not yet: the proxy must not claim them */
 static GType (* const unproxied_interfaces[]) (void) = {
-	ev_document_forms_get_type,
 	ev_document_media_get_type,
 	ev_document_print_get_type,
 };
@@ -634,6 +639,7 @@ static const struct {
 	{ ev_document_annotations_get_type, G_STRUCT_OFFSET (EvDocumentAnnotationsInterface, add_annotation), "add_annotation", TRUE },
 	{ ev_document_annotations_get_type, G_STRUCT_OFFSET (EvDocumentAnnotationsInterface, remove_annotation), "remove_annotation", TRUE },
 	{ ev_document_annotations_get_type, G_STRUCT_OFFSET (EvDocumentAnnotationsInterface, over_markup), "over_markup", TRUE },
+	{ ev_document_forms_get_type, G_STRUCT_OFFSET (EvDocumentFormsInterface, reset_form), "reset_form", TRUE },
 };
 
 static gboolean
@@ -7624,6 +7630,728 @@ test_bad_annotations (void)
 	restore_helper (real);
 }
 
+static EvMappingList *
+get_page_form_fields (EvDocument *document,
+		      gint        index)
+{
+	g_autoptr(EvPage) page = ev_document_get_page (document, index);
+
+	return ev_document_forms_get_form_fields (EV_DOCUMENT_FORMS (document), page);
+}
+
+/* ev_link_action_equal() does not compare resets */
+static void
+assert_reset_actions_equal (EvLinkAction *actual,
+			    EvLinkAction *expected)
+{
+	GList *a = ev_link_action_get_reset_fields (actual);
+	GList *e = ev_link_action_get_reset_fields (expected);
+
+	g_assert_cmpint (ev_link_action_get_action_type (actual), ==,
+			 ev_link_action_get_action_type (expected));
+	g_assert_cmpint (ev_link_action_get_exclude_reset_fields (actual), ==,
+			 ev_link_action_get_exclude_reset_fields (expected));
+	g_assert_cmpuint (g_list_length (a), ==, g_list_length (e));
+	for (; a != NULL; a = a->next, e = e->next)
+		g_assert_cmpstr (a->data, ==, e->data);
+}
+
+static EvFormField *
+nth_field (EvMappingList *list,
+	   guint          n)
+{
+	return ev_mapping_list_nth (list, n)->data;
+}
+
+/* The fields of @lists, and what the documents say about them, are the
+ * same */
+static void
+assert_form_fields_equal (EvDocument    *documents[2],
+			  EvMappingList *lists[2])
+{
+	EvDocumentForms *forms[2] = { EV_DOCUMENT_FORMS (documents[0]),
+				      EV_DOCUMENT_FORMS (documents[1]) };
+	guint i, n = ev_mapping_list_length (lists[0]);
+
+	g_assert_cmpuint (ev_mapping_list_length (lists[1]), ==, n);
+	for (i = 0; i < n; i++) {
+		EvMapping *mappings[2] = { ev_mapping_list_nth (lists[0], i),
+					   ev_mapping_list_nth (lists[1], i) };
+		EvFormField *expected = mappings[0]->data;
+		EvFormField *actual = mappings[1]->data;
+		g_autofree gchar *expected_text = NULL;
+		g_autofree gchar *actual_text = NULL;
+
+		assert_rectangles_equal (&mappings[0]->area, &mappings[1]->area);
+		g_assert_true (G_OBJECT_TYPE (actual) == G_OBJECT_TYPE (expected));
+		g_assert_cmpint (actual->id, ==, expected->id);
+		g_assert_cmpint (actual->is_read_only, ==, expected->is_read_only);
+		g_assert_cmpfloat (actual->font_size, ==, expected->font_size);
+		g_assert_cmpint (actual->page->index, ==, expected->page->index);
+		g_assert_cmpstr (ev_form_field_get_alternate_name (actual), ==,
+				 ev_form_field_get_alternate_name (expected));
+		g_assert_cmpint (actual->activation_link != NULL, ==, expected->activation_link != NULL);
+		if (expected->activation_link != NULL) {
+			EvLinkAction *expected_action = ev_link_get_action (expected->activation_link);
+			EvLinkAction *actual_action = ev_link_get_action (actual->activation_link);
+
+			if (ev_link_action_get_action_type (expected_action) == EV_LINK_ACTION_TYPE_RESET_FORM)
+				assert_reset_actions_equal (actual_action, expected_action);
+			else
+				g_assert_true (ev_link_action_equal (actual_action, expected_action));
+		}
+
+		if (EV_IS_FORM_FIELD_TEXT (expected)) {
+			EvFormFieldText *e = EV_FORM_FIELD_TEXT (expected);
+			EvFormFieldText *a = EV_FORM_FIELD_TEXT (actual);
+
+			g_assert_cmpint (a->type, ==, e->type);
+			g_assert_cmpint (a->do_spell_check, ==, e->do_spell_check);
+			g_assert_cmpint (a->do_scroll, ==, e->do_scroll);
+			g_assert_cmpint (a->comb, ==, e->comb);
+			g_assert_cmpint (a->is_rich_text, ==, e->is_rich_text);
+			g_assert_cmpint (a->is_password, ==, e->is_password);
+			g_assert_cmpint (a->max_len, ==, e->max_len);
+			g_assert_cmpstr (a->text, ==, e->text);
+			expected_text = ev_document_forms_form_field_text_get_text (forms[0], expected);
+			actual_text = ev_document_forms_form_field_text_get_text (forms[1], actual);
+		} else if (EV_IS_FORM_FIELD_BUTTON (expected)) {
+			g_assert_cmpint (EV_FORM_FIELD_BUTTON (actual)->type, ==,
+					 EV_FORM_FIELD_BUTTON (expected)->type);
+			g_assert_cmpint (EV_FORM_FIELD_BUTTON (actual)->state, ==,
+					 EV_FORM_FIELD_BUTTON (expected)->state);
+			g_assert_cmpint (ev_document_forms_form_field_button_get_state (forms[1], actual), ==,
+					 ev_document_forms_form_field_button_get_state (forms[0], expected));
+		} else if (EV_IS_FORM_FIELD_CHOICE (expected)) {
+			EvFormFieldChoice *e = EV_FORM_FIELD_CHOICE (expected);
+			EvFormFieldChoice *a = EV_FORM_FIELD_CHOICE (actual);
+			gint j, n_items;
+
+			g_assert_cmpint (a->type, ==, e->type);
+			g_assert_cmpint (a->multi_select, ==, e->multi_select);
+			g_assert_cmpint (a->is_editable, ==, e->is_editable);
+			g_assert_cmpint (a->do_spell_check, ==, e->do_spell_check);
+			g_assert_cmpint (a->commit_on_sel_change, ==, e->commit_on_sel_change);
+			g_assert_cmpstr (a->text, ==, e->text);
+
+			n_items = ev_document_forms_form_field_choice_get_n_items (forms[0], expected);
+			g_assert_cmpint (ev_document_forms_form_field_choice_get_n_items (forms[1], actual), ==,
+					 n_items);
+			for (j = 0; j < n_items; j++) {
+				g_autofree gchar *expected_item = ev_document_forms_form_field_choice_get_item (forms[0], expected, j);
+				g_autofree gchar *actual_item = ev_document_forms_form_field_choice_get_item (forms[1], actual, j);
+
+				g_assert_cmpstr (actual_item, ==, expected_item);
+				g_assert_cmpint (ev_document_forms_form_field_choice_is_item_selected (forms[1], actual, j), ==,
+						 ev_document_forms_form_field_choice_is_item_selected (forms[0], expected, j));
+			}
+			expected_text = ev_document_forms_form_field_choice_get_text (forms[0], expected);
+			actual_text = ev_document_forms_form_field_choice_get_text (forms[1], actual);
+		} else {
+			g_assert_true (EV_IS_FORM_FIELD_SIGNATURE (expected));
+		}
+		g_assert_cmpstr (actual_text, ==, expected_text);
+	}
+}
+
+#define assert_forms_modified(document, expected) \
+	G_STMT_START { \
+		g_assert_cmpint (ev_document_forms_document_is_modified (EV_DOCUMENT_FORMS (document)), ==, expected); \
+		g_assert_cmpint (ev_document_get_modified (document), ==, expected); \
+	} G_STMT_END
+
+/* The sandboxed document gives the fields of the backend, and a button
+ * changes as in process */
+static void
+test_forms (gconstpointer data)
+{
+	static const gchar *filenames[] = { "test-more.pdf", "test-features.pdf" };
+	EvSandboxMethod method = GPOINTER_TO_INT (data);
+	guint f, i;
+
+	if (!require_method (method) || !require_backend ("test-more.pdf"))
+		return;
+
+	for (f = 0; f < G_N_ELEMENTS (filenames); f++) {
+		EvDocument *documents[2];
+		EvMappingList *lists[2];
+
+		documents[0] = load_in_process (filenames[f], NULL);
+		documents[1] = load_sandboxed_or_fail (method, filenames[f]);
+		g_assert_true (EV_IS_DOCUMENT_FORMS (documents[1]));
+
+		for (i = 0; i < 2; i++) {
+			lists[i] = get_page_form_fields (documents[i], 0);
+			g_assert_nonnull (lists[i]);
+			assert_forms_modified (documents[i], FALSE);
+		}
+		assert_form_fields_equal (documents, lists);
+
+		/* The check box of test-features.pdf */
+		for (i = 0; i < 2; i++) {
+			EvDocumentForms *forms = EV_DOCUMENT_FORMS (documents[i]);
+			GList *l;
+
+			for (l = ev_mapping_list_get_list (lists[i]); l != NULL; l = l->next) {
+				EvFormField *button = ((EvMapping *) l->data)->data;
+
+				if (!EV_IS_FORM_FIELD_BUTTON (button) ||
+				    EV_FORM_FIELD_BUTTON (button)->type != EV_FORM_FIELD_BUTTON_CHECK)
+					continue;
+				g_assert_true (ev_document_forms_form_field_button_get_state (forms, button));
+				ev_document_forms_form_field_button_set_state (forms, button, FALSE);
+				g_assert_false (ev_document_forms_form_field_button_get_state (forms, button));
+				assert_forms_modified (documents[i], TRUE);
+			}
+		}
+
+		for (i = 0; i < 2; i++) {
+			ev_mapping_list_unref (lists[i]);
+			if (ev_document_get_n_pages (documents[i]) > 1)
+				g_assert_null (get_page_form_fields (documents[i], 1));
+			g_object_unref (documents[i]);
+		}
+	}
+}
+
+/* Fields of test-more.pdf */
+typedef enum {
+	FIELD_COLOUR,
+	FIELD_FRUITS,
+	FIELD_COMMENT,
+	FIELD_SECRET,
+	FIELD_RESET
+} MoreField;
+
+static EvFormField *
+find_field (EvMappingList *list,
+	    MoreField      which)
+{
+	GList *l;
+
+	for (l = ev_mapping_list_get_list (list); l != NULL; l = l->next) {
+		EvFormField *field = ((EvMapping *) l->data)->data;
+		gboolean found;
+
+		switch (which) {
+		case FIELD_COLOUR:
+			found = EV_IS_FORM_FIELD_CHOICE (field) && EV_FORM_FIELD_CHOICE (field)->is_editable;
+			break;
+		case FIELD_FRUITS:
+			found = EV_IS_FORM_FIELD_CHOICE (field) && EV_FORM_FIELD_CHOICE (field)->multi_select;
+			break;
+		case FIELD_COMMENT:
+			found = EV_IS_FORM_FIELD_TEXT (field) && EV_FORM_FIELD_TEXT (field)->max_len == 40;
+			break;
+		case FIELD_SECRET:
+			found = EV_IS_FORM_FIELD_TEXT (field) && EV_FORM_FIELD_TEXT (field)->is_password;
+			break;
+		default:
+			found = EV_IS_FORM_FIELD_BUTTON (field) && field->activation_link != NULL;
+			break;
+		}
+		if (found)
+			return field;
+	}
+	g_assert_not_reached ();
+}
+
+/* What EvView does, on a document in process and in the sandbox */
+static void
+change_forms (EvDocument  *document,
+	      const gchar *saved)
+{
+	EvDocumentForms *forms = EV_DOCUMENT_FORMS (document);
+	EvMappingList *list = get_page_form_fields (document, 0);
+	EvMappingList *again;
+	EvFormField *field;
+	EvLink *link;
+	gchar *text;
+
+	g_assert_cmpuint (ev_mapping_list_length (list), ==, 6);
+	assert_forms_modified (document, FALSE);
+
+	ev_document_forms_form_field_text_set_text (forms, find_field (list, FIELD_COMMENT), "Changed");
+	assert_forms_modified (document, TRUE);
+	text = ev_document_forms_form_field_text_get_text (forms, find_field (list, FIELD_COMMENT));
+	g_assert_cmpstr (text, ==, "Changed");
+	g_free (text);
+	ev_document_forms_form_field_text_set_text (forms, find_field (list, FIELD_SECRET), "Password");
+
+	ev_document_forms_form_field_choice_set_text (forms, find_field (list, FIELD_COLOUR), "Purple");
+	text = ev_document_forms_form_field_choice_get_text (forms, find_field (list, FIELD_COLOUR));
+	g_assert_cmpstr (text, ==, "Purple");
+	g_free (text);
+
+	/* What the document selected */
+	field = find_field (list, FIELD_FRUITS);
+	g_assert_true (ev_document_forms_form_field_choice_is_item_selected (forms, field, 0));
+	g_assert_false (ev_document_forms_form_field_choice_is_item_selected (forms, field, 1));
+	g_assert_true (ev_document_forms_form_field_choice_is_item_selected (forms, field, 2));
+	ev_document_forms_form_field_choice_unselect_all (forms, field);
+	g_assert_false (ev_document_forms_form_field_choice_is_item_selected (forms, field, 0));
+	ev_document_forms_form_field_choice_toggle_item (forms, field, 1);
+	ev_document_forms_form_field_choice_select_item (forms, field, 2);
+	g_assert_true (ev_document_forms_form_field_choice_is_item_selected (forms, field, 2));
+
+	/* Fields fetched again are the same fields */
+	again = get_page_form_fields (document, 0);
+	text = ev_document_forms_form_field_text_get_text (forms, find_field (again, FIELD_COMMENT));
+	g_assert_cmpstr (text, ==, "Changed");
+	g_free (text);
+	ev_mapping_list_unref (again);
+
+	/* The reset button resets the comment */
+	link = find_field (list, FIELD_RESET)->activation_link;
+	g_assert_nonnull (link);
+	ev_document_forms_reset_form (forms, ev_link_get_action (link));
+	text = ev_document_forms_form_field_text_get_text (forms, find_field (list, FIELD_COMMENT));
+	g_assert_cmpstr (text, !=, "Changed");
+	g_free (text);
+
+	save_document (document, saved);
+	assert_forms_modified (document, FALSE);
+	ev_mapping_list_unref (list);
+}
+
+static void
+test_form_changes (gconstpointer data)
+{
+	EvSandboxMethod method = GPOINTER_TO_INT (data);
+	EvDocument *documents[2];
+	EvMappingList *lists[2];
+	gchar *paths[2];
+	gchar *saved[2];
+	guint i;
+
+	if (!require_method (method) || !require_backend ("test-more.pdf"))
+		return;
+
+	for (i = 0; i < 2; i++) {
+		g_autoptr(GError) error = NULL;
+		g_autofree gchar *uri = NULL;
+		EvDocument *document;
+		gint fd;
+
+		paths[i] = copy_to_temp ("test-more.pdf");
+		fd = g_file_open_tmp ("ev-sandbox-saved-XXXXXX.pdf", &saved[i], &error);
+		g_assert_no_error (error);
+		close (fd);
+
+		uri = g_filename_to_uri (paths[i], NULL, NULL);
+		if (i == 0)
+			document = ev_document_factory_get_document (uri, &error);
+		else
+			document = load_sandboxed_path (method, paths[i], &error);
+		g_assert_no_error (error);
+
+		change_forms (document, saved[i]);
+		g_object_unref (document);
+	}
+
+	for (i = 0; i < 2; i++) {
+		g_autofree gchar *uri = g_filename_to_uri (saved[i], NULL, NULL);
+		g_autoptr(GError) error = NULL;
+
+		documents[i] = ev_document_factory_get_document (uri, &error);
+		g_assert_no_error (error);
+		lists[i] = get_page_form_fields (documents[i], 0);
+	}
+	assert_form_fields_equal (documents, lists);
+
+	for (i = 0; i < 2; i++) {
+		ev_mapping_list_unref (lists[i]);
+		g_object_unref (documents[i]);
+		g_unlink (paths[i]);
+		g_unlink (saved[i]);
+		g_free (paths[i]);
+		g_free (saved[i]);
+	}
+}
+
+static EvFormField *
+find_text_field (EvMappingList *list)
+{
+	guint i;
+
+	for (i = 0; i < ev_mapping_list_length (list); i++) {
+		if (EV_IS_FORM_FIELD_TEXT (nth_field (list, i)))
+			return nth_field (list, i);
+	}
+	g_assert_not_reached ();
+}
+
+/* As test_annotation_long_contents() */
+static void
+test_form_long_text (gconstpointer data)
+{
+	EvSandboxMethod method = GPOINTER_TO_INT (data);
+	g_autofree gchar *long_text = g_strnfill (EV_SANDBOX_MAX_CONTENTS_LENGTH + 1, 'x');
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *uri = NULL;
+	g_autofree gchar *text = NULL;
+	g_autoptr(GError) error = NULL;
+	EvMappingList *list;
+	EvDocument *document;
+
+	if (!require_method (method) || !require_backend ("test-features.pdf"))
+		return;
+
+	path = copy_to_temp ("test-features.pdf");
+	document = load_sandboxed_path (method, path, &error);
+	g_assert_no_error (error);
+	list = get_page_form_fields (document, 0);
+	ev_document_forms_form_field_text_set_text (EV_DOCUMENT_FORMS (document),
+						    find_text_field (list), long_text);
+	ev_mapping_list_unref (list);
+	list = get_page_form_fields (document, 0);
+	g_assert_nonnull (list);
+	g_assert_cmpuint (ev_mapping_list_length (list), ==, 1);
+	ev_mapping_list_unref (list);
+	assert_forms_modified (document, TRUE);
+	save_document (document, path);
+	g_object_unref (document);
+
+	uri = g_filename_to_uri (path, NULL, NULL);
+	document = ev_document_factory_get_document (uri, &error);
+	g_assert_no_error (error);
+	list = get_page_form_fields (document, 0);
+	text = ev_document_forms_form_field_text_get_text (EV_DOCUMENT_FORMS (document),
+							   find_text_field (list));
+	g_assert_true (g_str_equal (text, long_text));
+	ev_mapping_list_unref (list);
+	g_object_unref (document);
+	g_unlink (path);
+}
+
+/* The changes made before the helper went are still unsaved, and those
+ * made later are not lost without an error */
+static void
+test_form_changes_crash (gconstpointer data)
+{
+	EvSandboxMethod method = GPOINTER_TO_INT (data);
+	g_autoptr(GError) error = NULL;
+	EvDocumentForms *forms;
+	EvMappingList *list;
+	EvFormField *field;
+	EvDocument *document;
+
+	if (!require_method (method) || !require_backend ("test-more.pdf"))
+		return;
+
+	document = load_sandboxed_or_fail (method, "test-more.pdf");
+	forms = EV_DOCUMENT_FORMS (document);
+	list = get_page_form_fields (document, 0);
+	field = find_field (list, FIELD_COMMENT);
+	ev_document_forms_form_field_text_set_text (forms, field, "Changed");
+	kill_helper (document);
+
+	expect_refused ("The document helper stopped*");
+	assert_forms_modified (document, TRUE);
+	g_test_assert_expected_messages ();
+
+	ev_document_forms_form_field_text_set_text (forms, field, "Lost");
+	assert_forms_modified (document, TRUE);
+	g_assert_false (ev_document_save (document, "file:///nonexistent-evince-test-dir/a.pdf",
+					  &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_FAILED);
+
+	ev_mapping_list_unref (list);
+	g_object_unref (document);
+}
+
+static GVariant *
+form_field_value_with_id (gint32       handle,
+			  gint32       id,
+			  guint32      kind,
+			  gdouble      font_size,
+			  guint32      text_type,
+			  const gchar *text,
+			  GVariant    *link)
+{
+	return g_variant_new ("((dddd)(iiubd@as@a" EV_SANDBOX_LINK_TYPE "ubbbbbi@asububbbb@as))",
+			      1., 2., 30., 40., handle, id, kind, TRUE, font_size,
+			      maybe_string ("Alt"),
+			      _ev_sandbox_optional_new (EV_SANDBOX_LINK_TYPE, link),
+			      text_type, TRUE, FALSE, TRUE, FALSE, TRUE, 5, maybe_string (text),
+			      (guint32) EV_FORM_FIELD_BUTTON_CHECK, TRUE,
+			      (guint32) EV_FORM_FIELD_CHOICE_LIST, TRUE, FALSE, TRUE, FALSE,
+			      maybe_string ("Choice"));
+}
+
+static GVariant *
+form_field_value (gint32       handle,
+		  guint32      kind,
+		  gdouble      font_size,
+		  guint32      text_type,
+		  const gchar *text,
+		  GVariant    *link)
+{
+	return form_field_value_with_id (handle, 7, kind, font_size, text_type, text, link);
+}
+
+/* A field of form_field_value() with @child in place of its child @index */
+static GVariant *
+form_field_value_with_child (gsize     index,
+			     GVariant *child)
+{
+	g_autoptr(GVariant) mapping = form_field_value (0, EV_SANDBOX_FORM_FIELD_TEXT, 10, 0, NULL, NULL);
+	g_autoptr(GVariant) area = NULL;
+	g_autoptr(GVariant) field = NULL;
+	GVariant *children[23];
+	GVariant *value;
+	gsize j;
+
+	g_variant_ref_sink (mapping);
+	g_variant_get (mapping, "(@(dddd)@" EV_SANDBOX_FORM_FIELD_TYPE ")", &area, &field);
+	for (j = 0; j < G_N_ELEMENTS (children); j++)
+		children[j] = g_variant_get_child_value (field, j);
+	g_variant_unref (children[index]);
+	children[index] = g_variant_ref_sink (child);
+	value = g_variant_new ("(@(dddd)@" EV_SANDBOX_FORM_FIELD_TYPE ")", area,
+			       g_variant_new_tuple (children, G_N_ELEMENTS (children)));
+	for (j = 0; j < G_N_ELEMENTS (children); j++)
+		g_variant_unref (children[j]);
+
+	return value;
+}
+
+static void
+assert_form_field_refused (GVariant    *value,
+			   const gchar *message)
+{
+	g_autoptr(EvPage) page = ev_page_new (0);
+	g_autoptr(GVariant) list = g_variant_ref_sink (g_variant_new_array (NULL, &value, 1));
+	g_autoptr(GError) error = NULL;
+
+	g_assert_null (_ev_sandbox_form_fields_parse (list, page, 1, FALSE, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+	g_assert_nonnull (strstr (error->message, message));
+}
+
+/* Every kind of field goes through, and fields the viewer must not
+ * take are refused */
+static void
+test_marshal_form_fields (void)
+{
+	g_autoptr(EvPage) page = ev_page_new (0);
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *long_text = g_strnfill (EV_SANDBOX_MAX_CONTENTS_LENGTH + 1, 'x');
+	g_autofree gchar *long_name = g_strnfill (EV_SANDBOX_MAX_STRING_LENGTH + 1, 'x');
+	EvSandboxLayerTable layers = { g_ptr_array_new_with_free_func (g_object_unref), 0, 0 };
+	GList *reset_fields = g_list_prepend (NULL, g_strdup ("comment"));
+	g_autoptr(EvLink) reset = link_new ("Reset", ev_link_action_new_reset_form (reset_fields, TRUE));
+	g_autoptr(EvLink) bad_page = link_new (NULL, action_new_dest (ev_link_dest_new_page (5)));
+	EvFormField *fields[4] = {
+		ev_form_field_text_new (1, EV_FORM_FIELD_TEXT_MULTILINE),
+		ev_form_field_button_new (2, EV_FORM_FIELD_BUTTON_RADIO),
+		ev_form_field_choice_new (3, EV_FORM_FIELD_CHOICE_COMBO),
+		ev_form_field_signature_new (4),
+	};
+	/* Of the document, and as sent */
+	static const gint max_lens[][2] = {
+		{ -3, 0 }, { 0, 0 }, { EV_SANDBOX_MAX_FIELD_LENGTH, EV_SANDBOX_MAX_FIELD_LENGTH },
+		{ G_MAXINT, EV_SANDBOX_MAX_FIELD_LENGTH },
+	};
+	/* Not a constant: the flags are bit fields of gboolean */
+	gboolean yes = TRUE;
+	GVariantBuilder builder;
+	EvMappingList *list;
+	GVariant *value;
+	guint i;
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_FORM_FIELD_MAPPING_TYPE));
+	EV_FORM_FIELD_TEXT (fields[0])->text = g_strdup ("Text");
+	EV_FORM_FIELD_TEXT (fields[0])->max_len = 40;
+	EV_FORM_FIELD_TEXT (fields[0])->is_password = TRUE;
+	EV_FORM_FIELD_TEXT (fields[0])->comb = yes;
+	EV_FORM_FIELD_BUTTON (fields[1])->state = TRUE;
+	EV_FORM_FIELD_CHOICE (fields[2])->is_editable = yes;
+	EV_FORM_FIELD_CHOICE (fields[2])->commit_on_sel_change = yes;
+	EV_FORM_FIELD_CHOICE (fields[2])->text = g_strdup ("Choice");
+	fields[0]->font_size = 12;
+	fields[1]->is_read_only = TRUE;
+	fields[2]->activation_link = g_object_ref (reset);
+	ev_form_field_set_alternate_name (fields[3], g_strdup ("Signature"));
+	for (i = 0; i < G_N_ELEMENTS (fields); i++) {
+		EvMapping mapping = { { i, i, i + 10, i + 10 }, fields[i] };
+
+		g_variant_builder_add_value (&builder,
+					     _ev_sandbox_form_field_mapping_serialize (&mapping, i * 2, &layers));
+	}
+	value = g_variant_ref_sink (g_variant_builder_end (&builder));
+	list = _ev_sandbox_form_fields_parse (value, page, 1, FALSE, &error);
+	g_assert_no_error (error);
+	g_assert_cmpuint (ev_mapping_list_length (list), ==, G_N_ELEMENTS (fields));
+	for (i = 0; i < G_N_ELEMENTS (fields); i++) {
+		EvMapping *mapping = ev_mapping_list_nth (list, i);
+		EvFormField *field = mapping->data;
+
+		g_assert_cmpfloat (mapping->area.x2, ==, i + 10);
+		g_assert_true (G_OBJECT_TYPE (field) == G_OBJECT_TYPE (fields[i]));
+		g_assert_cmpint (field->id, ==, fields[i]->id);
+		g_assert_true (field->page == page);
+		g_assert_cmpint (_ev_sandbox_form_field_get_handle (field), ==, i * 2);
+		g_assert_cmpint (field->is_read_only, ==, fields[i]->is_read_only);
+		g_assert_cmpfloat (field->font_size, ==, fields[i]->font_size);
+		g_assert_cmpstr (ev_form_field_get_alternate_name (field), ==,
+				 ev_form_field_get_alternate_name (fields[i]));
+	}
+	g_assert_cmpstr (EV_FORM_FIELD_TEXT (nth_field (list, 0))->text, ==, "Text");
+	g_assert_cmpint (EV_FORM_FIELD_TEXT (nth_field (list, 0))->type, ==, EV_FORM_FIELD_TEXT_MULTILINE);
+	g_assert_cmpint (EV_FORM_FIELD_TEXT (nth_field (list, 0))->max_len, ==, 40);
+	g_assert_true (EV_FORM_FIELD_TEXT (nth_field (list, 0))->is_password);
+	g_assert_true (EV_FORM_FIELD_TEXT (nth_field (list, 0))->comb);
+	g_assert_false (EV_FORM_FIELD_TEXT (nth_field (list, 0))->do_scroll);
+	g_assert_cmpint (EV_FORM_FIELD_BUTTON (nth_field (list, 1))->type, ==, EV_FORM_FIELD_BUTTON_RADIO);
+	g_assert_true (EV_FORM_FIELD_BUTTON (nth_field (list, 1))->state);
+	g_assert_true (EV_FORM_FIELD_CHOICE (nth_field (list, 2))->is_editable);
+	g_assert_true (EV_FORM_FIELD_CHOICE (nth_field (list, 2))->commit_on_sel_change);
+	g_assert_false (EV_FORM_FIELD_CHOICE (nth_field (list, 2))->multi_select);
+	g_assert_cmpstr (EV_FORM_FIELD_CHOICE (nth_field (list, 2))->text, ==, "Choice");
+	assert_reset_actions_equal (ev_link_get_action (nth_field (list, 2)->activation_link),
+				    ev_link_get_action (reset));
+	g_assert_null (nth_field (list, 0)->activation_link);
+	ev_mapping_list_unref (list);
+	g_variant_unref (value);
+
+	/* A link that is not valid is left out, not the field */
+	value = g_variant_ref_sink (form_field_value (0, EV_SANDBOX_FORM_FIELD_TEXT, 10, 0, "a",
+						      _ev_sandbox_link_serialize (bad_page, &layers)));
+	{
+		g_autoptr(GVariant) array = g_variant_ref_sink (g_variant_new_array (NULL, &value, 1));
+
+		list = _ev_sandbox_form_fields_parse (array, page, 1, FALSE, &error);
+	}
+	g_assert_no_error (error);
+	g_assert_null (nth_field (list, 0)->activation_link);
+	ev_mapping_list_unref (list);
+	g_variant_unref (value);
+
+	/* The maximum length is sent as GTK clamps it */
+	for (i = 0; i < G_N_ELEMENTS (max_lens); i++) {
+		EvMapping mapping = { { 0, 0, 10, 10 }, fields[0] };
+		g_autoptr(GVariant) array = NULL;
+
+		EV_FORM_FIELD_TEXT (fields[0])->max_len = max_lens[i][0];
+		value = _ev_sandbox_form_field_mapping_serialize (&mapping, 0, &layers);
+		array = g_variant_ref_sink (g_variant_new_array (NULL, &value, 1));
+		list = _ev_sandbox_form_fields_parse (array, page, 1, FALSE, &error);
+		g_assert_no_error (error);
+		g_assert_cmpint (EV_FORM_FIELD_TEXT (nth_field (list, 0))->max_len, ==, max_lens[i][1]);
+		ev_mapping_list_unref (list);
+	}
+
+	assert_form_field_refused (form_field_value (-1, EV_SANDBOX_FORM_FIELD_TEXT, 10, 0, NULL, NULL),
+				   "form field");
+	/* The constructors of fields refuse it */
+	assert_form_field_refused (form_field_value_with_id (0, -1, EV_SANDBOX_FORM_FIELD_TEXT, 10, 0, NULL, NULL),
+				   "form field");
+	assert_form_field_refused (form_field_value (EV_SANDBOX_MAX_FORM_FIELDS, EV_SANDBOX_FORM_FIELD_TEXT,
+						     10, 0, NULL, NULL),
+				   "form field");
+	assert_form_field_refused (form_field_value (0, EV_SANDBOX_FORM_FIELD_SIGNATURE + 1, 10, 0, NULL, NULL),
+				   "form field");
+	assert_form_field_refused (form_field_value (0, EV_SANDBOX_FORM_FIELD_TEXT, NAN, 0, NULL, NULL),
+				   "form field");
+	assert_form_field_refused (form_field_value (0, EV_SANDBOX_FORM_FIELD_TEXT, -1, 0, NULL, NULL),
+				   "form field");
+	assert_form_field_refused (form_field_value (0, EV_SANDBOX_FORM_FIELD_TEXT, 10,
+						     EV_FORM_FIELD_TEXT_FILE_SELECT + 1, NULL, NULL),
+				   "form field");
+	assert_form_field_refused (form_field_value (0, EV_SANDBOX_FORM_FIELD_TEXT, 10, 0, long_text, NULL),
+				   "string");
+	assert_form_field_refused (form_field_value_with_child (5, maybe_string (long_name)), "string");
+	assert_form_field_refused (form_field_value_with_child (13, g_variant_new_int32 (-1)), "form field");
+	assert_form_field_refused (form_field_value_with_child (13, g_variant_new_int32 (EV_SANDBOX_MAX_FIELD_LENGTH + 1)),
+				   "form field");
+
+	/* Too many */
+	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_FORM_FIELD_MAPPING_TYPE));
+	for (i = 0; i <= EV_SANDBOX_MAX_LIST_LENGTH; i++)
+		g_variant_builder_add_value (&builder,
+					     form_field_value (i, EV_SANDBOX_FORM_FIELD_SIGNATURE, 10, 0, NULL, NULL));
+	value = g_variant_ref_sink (g_variant_builder_end (&builder));
+	g_assert_null (_ev_sandbox_form_fields_parse (value, page, 1, FALSE, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+	g_variant_unref (value);
+
+	for (i = 0; i < G_N_ELEMENTS (fields); i++)
+		g_object_unref (fields[i]);
+	g_ptr_array_unref (layers.layers);
+}
+
+/* A helper that answers the methods of forms with data the viewer must
+ * refuse */
+static void
+test_bad_forms (void)
+{
+	g_autofree gchar *uri = get_data_uri ("4-page.pdf");
+	g_autoptr(GError) error = NULL;
+	EvFormField *foreign = ev_form_field_text_new (1, EV_FORM_FIELD_TEXT_NORMAL);
+	gchar *real = use_fake_helper ("bad-forms");
+	EvDocumentForms *forms;
+	EvMappingList *list;
+	EvDocument *document;
+	gchar *text;
+
+	/* The over-long text takes longer than the short timeout under ASan */
+	_ev_sandbox_document_set_timeouts (SHORT_TIMEOUT_MS, SHORT_TIMEOUT_MS, 0);
+
+	document = _ev_sandbox_document_new (EV_SANDBOX_METHOD_NONE, EV_SANDBOX_FLAGS_NONE,
+					     NULL, &error);
+	g_assert_no_error (error);
+	document = _ev_sandbox_document_load_typed (document, uri, NULL, -1, NULL,
+						    EV_DOCUMENT_LOAD_FLAG_NONE, NULL, &error);
+	g_assert_no_error (error);
+	g_assert_true (EV_IS_DOCUMENT_FORMS (document));
+	forms = EV_DOCUMENT_FORMS (document);
+
+	expect_refused ("*Invalid form field*");
+	g_assert_null (get_page_form_fields (document, 0));
+	g_test_assert_expected_messages ();
+
+	list = get_page_form_fields (document, 0);
+	g_assert_nonnull (list);
+	g_assert_cmpuint (ev_mapping_list_length (list), ==, 2);
+	g_assert_true (EV_IS_FORM_FIELD_TEXT (nth_field (list, 0)));
+	g_assert_true (EV_IS_FORM_FIELD_CHOICE (nth_field (list, 1)));
+
+	/* Text that is too long */
+	expect_refused ("*FormFieldTextGetText refused*");
+	g_assert_null (ev_document_forms_form_field_text_get_text (forms, nth_field (list, 0)));
+	g_test_assert_expected_messages ();
+
+	expect_refused ("*number of items refused: -1");
+	g_assert_cmpint (ev_document_forms_form_field_choice_get_n_items (forms, nth_field (list, 1)), ==, 0);
+	g_test_assert_expected_messages ();
+
+	/* An error */
+	expect_refused ("*FormFieldChoiceGetItem failed*");
+	g_assert_null (ev_document_forms_form_field_choice_get_item (forms, nth_field (list, 1), 0));
+	g_test_assert_expected_messages ();
+
+	/* The helper says whether the document is modified */
+	ev_document_forms_form_field_text_set_text (forms, nth_field (list, 0), "Changed");
+	g_assert_true (ev_document_get_modified (document));
+
+	/* A field that is not from the helper */
+	g_test_expect_message ("EvinceDocument", G_LOG_LEVEL_WARNING,
+			       "Form field not from the document helper");
+	ev_document_forms_form_field_text_set_text (forms, foreign, "Changed");
+	g_test_assert_expected_messages ();
+	g_test_expect_message ("EvinceDocument", G_LOG_LEVEL_WARNING,
+			       "Form field not from the document helper");
+	text = ev_document_forms_form_field_text_get_text (forms, foreign);
+	g_test_assert_expected_messages ();
+	g_assert_null (text);
+	g_object_unref (foreign);
+
+	ev_mapping_list_unref (list);
+	g_object_unref (document);
+	restore_helper (real);
+}
+
 static void
 add_tests (const gchar    *prefix,
 	   EvSandboxMethod method)
@@ -7682,6 +8410,10 @@ add_tests (const gchar    *prefix,
 		{ "annotation-long-contents", test_annotation_long_contents },
 		{ "annotations-reload", test_annotations_reload },
 		{ "compressed-changes", test_compressed_changes },
+		{ "forms", test_forms },
+		{ "form-changes", test_form_changes },
+		{ "form-long-text", test_form_long_text },
+		{ "form-changes-crash", test_form_changes_crash },
 		{ "annotations-unchanged-save", test_annotations_unchanged_save },
 		{ "annotations-save-twice", test_annotations_save_twice },
 		{ "annotation-add-attachment", test_annotation_add_attachment },
@@ -7740,6 +8472,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/sandbox/marshal/fonts", test_marshal_fonts);
 	g_test_add_func ("/sandbox/marshal/transition", test_marshal_transition);
 	g_test_add_func ("/sandbox/marshal/annotations", test_marshal_annotations);
+	g_test_add_func ("/sandbox/marshal/form-fields", test_marshal_form_fields);
 	g_test_add_func ("/sandbox/helper/hung-handshake", test_hung_handshake);
 	g_test_add_func ("/sandbox/helper/hung-load", test_hung_load);
 	g_test_add_func ("/sandbox/helper/remote-errors", test_remote_errors);
@@ -7751,6 +8484,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/sandbox/helper/bad-fonts", test_bad_fonts);
 	g_test_add_func ("/sandbox/helper/bad-transitions", test_bad_transitions);
 	g_test_add_func ("/sandbox/helper/bad-annotations", test_bad_annotations);
+	g_test_add_func ("/sandbox/helper/bad-forms", test_bad_forms);
 	g_test_add_func ("/sandbox/helper/large-page", test_large_page);
 	g_test_add_func ("/sandbox/helper/fd-offset", test_fd_offset);
 	g_test_add_func ("/sandbox/helper/encrypted-no-backend", test_encrypted_no_backend);

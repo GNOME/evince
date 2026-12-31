@@ -68,6 +68,10 @@
  *                        and finally with a valid one; the replies to the
  *                        other methods of annotations, and the first to
  *                        Save(), must be refused too
+ *   FAKE_BAD_FORMS       loads any document as a 1-page PDF with forms,
+ *                        whose first GetFormFields() reply, and some
+ *                        replies to the methods of fields, the viewer
+ *                        must refuse
  */
 
 #include "config.h"
@@ -105,6 +109,7 @@
 #define FAKE_SEEK_DOCUMENT  15
 #define FAKE_NO_FDS         16
 #define FAKE_BAD_ANNOTATIONS 17
+#define FAKE_BAD_FORMS       18
 
 #if FAKE_HELPER_MODE == FAKE_BAD_ERRORS
 static guint n_calls;
@@ -1103,6 +1108,70 @@ bad_annotations_reply (const gchar           *method_name,
 }
 #endif
 
+#if FAKE_HELPER_MODE == FAKE_BAD_FORMS
+static guint n_fields_calls;
+
+static GVariant *
+maybe_string (const gchar *string)
+{
+	return g_variant_new_strv (&string, string != NULL ? 1 : 0);
+}
+
+static GVariant *
+fake_form_field (gint32  handle,
+		 guint32 kind)
+{
+	return g_variant_new ("((dddd)(iiubd@as@a" EV_SANDBOX_LINK_TYPE "ubbbbbi@asububbbb@as))",
+			      10., 10., 50., 20., handle, handle, kind, FALSE, 10.,
+			      maybe_string (NULL), g_variant_new_array (G_VARIANT_TYPE (EV_SANDBOX_LINK_TYPE), NULL, 0),
+			      (guint32) EV_FORM_FIELD_TEXT_NORMAL, FALSE, FALSE, FALSE, FALSE, FALSE, 0,
+			      maybe_string ("Fake"),
+			      (guint32) EV_FORM_FIELD_BUTTON_CHECK, FALSE,
+			      (guint32) EV_FORM_FIELD_CHOICE_COMBO, FALSE, FALSE, FALSE, FALSE,
+			      maybe_string (NULL));
+}
+
+static void
+bad_forms_reply (const gchar           *method_name,
+		 GDBusMethodInvocation *invocation)
+{
+	if (g_str_equal (method_name, "Load")) {
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new_parsed ("({'n-pages': <1>, "
+									     "'page-sizes': <[(100.0, 100.0)]>, "
+									     "'backend': <'PdfDocument'>, "
+									     "'module': <'pdfdocument'>, "
+									     "'capabilities': <['EvDocumentForms', "
+									     "'EvDocumentForms.reset_form']>},)"));
+	} else if (g_str_equal (method_name, "GetFormFields")) {
+		GVariantBuilder builder;
+
+		g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_FORM_FIELD_MAPPING_TYPE));
+		if (n_fields_calls++ == 0) {
+			/* Without a handle */
+			g_variant_builder_add_value (&builder, fake_form_field (-1, EV_SANDBOX_FORM_FIELD_TEXT));
+		} else {
+			g_variant_builder_add_value (&builder, fake_form_field (5, EV_SANDBOX_FORM_FIELD_TEXT));
+			g_variant_builder_add_value (&builder, fake_form_field (6, EV_SANDBOX_FORM_FIELD_CHOICE));
+		}
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new ("(a" EV_SANDBOX_FORM_FIELD_MAPPING_TYPE ")",
+								      &builder));
+	} else if (g_str_equal (method_name, "FormFieldTextGetText")) {
+		g_autofree gchar *text = g_strnfill (EV_SANDBOX_MAX_CONTENTS_LENGTH + 1, 'x');
+
+		g_dbus_method_invocation_return_value (invocation, g_variant_new ("(@as)", maybe_string (text)));
+	} else if (g_str_equal (method_name, "FormFieldChoiceGetNItems")) {
+		g_dbus_method_invocation_return_value (invocation, g_variant_new ("(i)", -1));
+	} else if (g_str_equal (method_name, "FormFieldTextSetText")) {
+		g_dbus_method_invocation_return_value (invocation, g_variant_new ("(b)", TRUE));
+	} else {
+		g_dbus_method_invocation_return_error_literal (invocation, G_IO_ERROR,
+							       G_IO_ERROR_FAILED, "fake");
+	}
+}
+#endif
+
 static void
 method_call (GDBusConnection       *connection,
 	     const gchar           *sender,
@@ -1143,6 +1212,8 @@ method_call (GDBusConnection       *connection,
 	bad_transitions_reply (method_name, parameters, invocation);
 #elif FAKE_HELPER_MODE == FAKE_BAD_ANNOTATIONS
 	bad_annotations_reply (method_name, invocation);
+#elif FAKE_HELPER_MODE == FAKE_BAD_FORMS
+	bad_forms_reply (method_name, invocation);
 #elif FAKE_HELPER_MODE == FAKE_NO_BACKEND
 	if (g_str_equal (method_name, "Load"))
 		g_dbus_method_invocation_return_error_literal (invocation, EV_DOCUMENT_ERROR,
