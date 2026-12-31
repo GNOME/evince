@@ -2865,19 +2865,16 @@ wait_for_shown_annotation_windows (GtkWidget *window,
 	return count_shown_annotation_windows (window);
 }
 
-static EvDocument *
-load_shapes_with_open_note_or_skip (EvRectangle *area)
+static void
+add_open_note (EvDocument  *document,
+	       gint         page_index,
+	       EvRectangle *area)
 {
-	EvDocument *document;
 	EvAnnotation *annot;
 	EvPage *page;
 	EvRectangle popup = { 44, 200, 144, 280 };
 
-	document = load_shapes_or_skip ();
-	if (document == NULL)
-		return NULL;
-
-	page = ev_document_get_page (document, 0);
+	page = ev_document_get_page (document, page_index);
 	annot = ev_annotation_text_new (page);
 	g_object_unref (page);
 	ev_annotation_set_area (annot, area);
@@ -2889,6 +2886,16 @@ load_shapes_with_open_note_or_skip (EvRectangle *area)
 		      NULL);
 	ev_document_annotations_add_annotation (EV_DOCUMENT_ANNOTATIONS (document),
 						annot, NULL);
+}
+
+static EvDocument *
+load_shapes_with_open_note_or_skip (EvRectangle *area)
+{
+	EvDocument *document;
+
+	document = load_shapes_or_skip ();
+	if (document != NULL)
+		add_open_note (document, 0, area);
 
 	return document;
 }
@@ -3018,6 +3025,84 @@ test_view_annotation_popup_document_changed (void)
 	g_object_unref (model);
 	g_object_unref (without_notes);
 	g_object_unref (other);
+	g_object_unref (document);
+}
+
+static GtkWidget *
+find_annotation_window (GtkWidget   *window,
+			const gchar *title)
+{
+	GtkWidget *found = NULL;
+	GList *toplevels;
+	GList *l;
+
+	toplevels = gtk_window_list_toplevels ();
+	for (l = toplevels; l != NULL && found == NULL; l = l->next) {
+		if (gtk_window_get_transient_for (l->data) == GTK_WINDOW (window) &&
+		    g_strcmp0 (gtk_window_get_title (l->data), title) == 0)
+			found = l->data;
+	}
+	g_list_free (toplevels);
+
+	return found;
+}
+
+/* The names of the annotations come from the document, which may repeat
+ * them. Removing a note destroyed the window of another one with the same
+ * name, and the view crashed when it drew the page again.
+ */
+static void
+test_view_annotation_popup_same_name (void)
+{
+	EvDocument *document;
+	EvDocumentModel *model;
+	EvMappingList *annots;
+	EvPage *page;
+	EvRectangle area = { 20, 20, 44, 44 };
+	EvRectangle other_area = { 120, 20, 144, 44 };
+	EvAnnotation *first;
+	EvAnnotation *second;
+	GtkWidget *window;
+	GtkWidget *view;
+
+	if (!gtk_init_check (NULL, NULL)) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	document = load_shapes_with_open_note_or_skip (&area);
+	if (document == NULL)
+		return;
+	add_open_note (document, 0, &other_area);
+
+	page = ev_document_get_page (document, 0);
+	annots = ev_document_annotations_get_annotations (EV_DOCUMENT_ANNOTATIONS (document), page);
+	g_object_unref (page);
+	g_assert_cmpuint (ev_mapping_list_length (annots), ==, 2);
+	first = ev_mapping_list_nth (annots, 0)->data;
+	second = ev_mapping_list_nth (annots, 1)->data;
+	ev_annotation_set_name (first, "same");
+	ev_annotation_set_name (second, "same");
+	ev_annotation_markup_set_label (EV_ANNOTATION_MARKUP (first), "First");
+	ev_annotation_markup_set_label (EV_ANNOTATION_MARKUP (second), "Second");
+
+	model = ev_document_model_new_with_document (document);
+	window = create_view_window (model, &view);
+	g_assert_cmpint (wait_for_shown_annotation_windows (window, 2, 10000), ==, 2);
+	process_events ();
+
+	ev_view_remove_annotation (EV_VIEW (view), second);
+	g_assert_nonnull (find_annotation_window (window, "First"));
+	g_assert_null (find_annotation_window (window, "Second"));
+
+	/* The page is drawn again without the note */
+	process_events ();
+	g_assert_cmpint (count_shown_annotation_windows (window), ==, 1);
+
+	gtk_widget_destroy (window);
+	process_events ();
+	ev_mapping_list_unref (annots);
+	g_object_unref (model);
 	g_object_unref (document);
 }
 
@@ -3521,6 +3606,8 @@ main (int argc, char *argv[])
 			 test_view_annotation_popup_visible);
 	g_test_add_func ("/libview/view/annotation-popup-document-changed",
 			 test_view_annotation_popup_document_changed);
+	g_test_add_func ("/libview/view/annotation-popup-same-name",
+			 test_view_annotation_popup_same_name);
 	g_test_add_func ("/libview/view/previewer-css", test_previewer_css);
 	g_test_add_func ("/libview/view/selection-document-changed",
 			 test_view_selection_document_changed);
