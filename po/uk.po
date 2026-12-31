@@ -8,8 +8,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: evince\n"
 "Report-Msgid-Bugs-To: https://gitlab.gnome.org/GNOME/evince/issues/\n"
-"POT-Creation-Date: 2026-12-26 13:18+0000\n"
-"PO-Revision-Date: 2026-12-26 19:41+0200\n"
+"POT-Creation-Date: 2026-12-31 04:54+0000\n"
+"PO-Revision-Date: 2026-12-31 18:35+0200\n"
 "Last-Translator: Yuri Chornoivan <yurchor@ukr.net>\n"
 "Language-Team: Ukrainian <trans-uk@lists.fedoraproject.org>\n"
 "Language: uk\n"
@@ -64,11 +64,11 @@ msgstr "Книги коміксів"
 msgid "Adds support for reading comic books"
 msgstr "Додає підтримування читання коміксів"
 
-#: backend/djvu/djvu-document.c:184
+#: backend/djvu/djvu-document.c:188
 msgid "DjVu document has incorrect format"
 msgstr "Документ DjVu має некоректний формат"
 
-#: backend/djvu/djvu-document.c:271
+#: backend/djvu/djvu-document.c:275
 msgid ""
 "The document is composed of several files. One or more of these files cannot "
 "be accessed."
@@ -85,7 +85,7 @@ msgstr "Документи DjVu"
 msgid "Adds support for reading DjVu documents"
 msgstr "Додає підтримування читання документів DjVu"
 
-#: backend/dvi/dvi-document.c:111
+#: backend/dvi/dvi-document.c:129
 msgid "DVI document has incorrect format"
 msgstr "Документ DVI має некоректний формат"
 
@@ -179,7 +179,7 @@ msgstr "Без назви"
 #. Author: None
 #. Keywords: None
 #.
-#: backend/pdf/ev-poppler.c:976 libview/ev-print-operation.c:2643
+#: backend/pdf/ev-poppler.c:976 libview/ev-print-operation.c:2645
 #: shell/ev-properties-view.c:187
 msgid "None"
 msgstr "Немає"
@@ -268,12 +268,12 @@ msgstr "Документи PostScript"
 msgid "Adds support for reading PostScript documents"
 msgstr "Додає підтримування читання документів PostScript"
 
-#: backend/ps/ev-spectre.c:96
+#: backend/ps/ev-spectre.c:109
 #, c-format
 msgid "Failed to load document “%s”"
 msgstr "Не вдалось відкрити документ «%s»"
 
-#: backend/ps/ev-spectre.c:129
+#: backend/ps/ev-spectre.c:142
 #, c-format
 msgid "Failed to save document “%s”"
 msgstr "Не вдалось зберегти документ «%s»"
@@ -302,7 +302,7 @@ msgstr "Додає підтримування читання документі�
 
 #: data/org.gnome.Evince.desktop.in.in:2
 #: data/org.gnome.Evince.metainfo.xml.in.in:23
-#: previewer/ev-previewer-window.c:511 shell/ev-window.c:4173
+#: previewer/ev-previewer-window.c:502 shell/ev-window.c:4183
 msgid "Evince"
 msgstr "Evince"
 
@@ -322,37 +322,37 @@ msgstr ""
 msgid "New Window"
 msgstr "Створити вікно"
 
-#: data/org.gnome.Evince.gschema.xml:14
+#: data/org.gnome.Evince.gschema.xml:28
 msgid "Override document restrictions"
 msgstr "Ігнорувати обмеження документа"
 
-#: data/org.gnome.Evince.gschema.xml:15
+#: data/org.gnome.Evince.gschema.xml:29
 msgid "Override document restrictions, like restriction to copy or to print."
 msgstr ""
 "Ігнорувати обмеження документа, наприклад, обмеження на друк чи копіювання."
 
-#: data/org.gnome.Evince.gschema.xml:19
+#: data/org.gnome.Evince.gschema.xml:33
 msgid "Automatically reload the document"
 msgstr "Автоматично перезавантажувати документ"
 
-#: data/org.gnome.Evince.gschema.xml:20
+#: data/org.gnome.Evince.gschema.xml:34
 msgid "The document is automatically reloaded on file change."
 msgstr "Документ автоматично перезавантажуватиметься за зміни файла"
 
-#: data/org.gnome.Evince.gschema.xml:24
+#: data/org.gnome.Evince.gschema.xml:38
 msgid "The URI of the directory last used to open or save a document"
 msgstr ""
 "URI до каталогу, в котрому востаннє відкривався або зберігався документ"
 
-#: data/org.gnome.Evince.gschema.xml:28
+#: data/org.gnome.Evince.gschema.xml:42
 msgid "The URI of the directory last used to save a picture"
 msgstr "URI до каталогу, в котрому востаннє зберігався малюнок"
 
-#: data/org.gnome.Evince.gschema.xml:32
+#: data/org.gnome.Evince.gschema.xml:46
 msgid "Page cache size in MiB"
 msgstr "Розмір кешу сторінки в МіБ"
 
-#: data/org.gnome.Evince.gschema.xml:33
+#: data/org.gnome.Evince.gschema.xml:47
 msgid ""
 "The maximum size that will be used to cache rendered pages, limits maximum "
 "zoom level."
@@ -360,7 +360,7 @@ msgstr ""
 "Максимальний розмір, який буде використано для відтворення сторінок, "
 "обмежений максимальним розміром масштабування."
 
-#: data/org.gnome.Evince.gschema.xml:37
+#: data/org.gnome.Evince.gschema.xml:51
 msgid ""
 "Show a dialog to confirm that the user wants to activate the caret "
 "navigation."
@@ -368,27 +368,77 @@ msgstr ""
 "Показати вікно, щоб підтвердити, що користувач хоче ввімкнути переміщення "
 "вказівником."
 
-#: data/org.gnome.Evince.gschema.xml:41
+#: data/org.gnome.Evince.gschema.xml:55
 msgid "Allow links to change the zoom level."
 msgstr "Дозволити посиланню змінювати рівень масштабу."
 
-#: data/org.gnome.Evince.gschema.xml:49
+#: data/org.gnome.Evince.gschema.xml:59
+msgid "Color of new notes"
+msgstr "Колір нових нотаток"
+
+#: data/org.gnome.Evince.gschema.xml:60
+msgid "The color last applied to a note, used for the new ones."
+msgstr ""
+"Востаннє використаний для нотаток колір, який буде використань для нових нота"
+"ток."
+
+#: data/org.gnome.Evince.gschema.xml:65
+msgid "Opacity of new notes"
+msgstr "Непрозорості нових нотаток"
+
+#: data/org.gnome.Evince.gschema.xml:66
+msgid "The opacity last applied to a note, used for the new ones."
+msgstr ""
+"Востаннє використаний для нотаток рівень непрозорості, який буде використань "
+"для нових нотаток."
+
+#: data/org.gnome.Evince.gschema.xml:70
+msgid "Icon of new notes"
+msgstr "Піктограма нових нотаток"
+
+#: data/org.gnome.Evince.gschema.xml:71
+msgid "The icon last applied to a note, used for the new ones."
+msgstr ""
+"Востаннє використана для нотаток піктограма, яку буде використань для нових н"
+"отаток."
+
+#: data/org.gnome.Evince.gschema.xml:75
+msgid "Color of new highlights"
+msgstr "Колір нових підсвічувань"
+
+#: data/org.gnome.Evince.gschema.xml:76
+msgid "The color last applied to a highlight, used for the new ones."
+msgstr ""
+"Востаннє використаний для підсвічувань колір, який буде використань для нових"
+" підсвічувань."
+
+#: data/org.gnome.Evince.gschema.xml:81
+msgid "Opacity of new highlights"
+msgstr "Непрозорість нових підсвічувань"
+
+#: data/org.gnome.Evince.gschema.xml:82
+msgid "The opacity last applied to a highlight, used for the new ones."
+msgstr ""
+"Востаннє використаний для підсвічувань рівень непрозорості, який буде викорис"
+"тань для нових підсвічувань."
+
+#: data/org.gnome.Evince.gschema.xml:90
 msgid "Check spelling when writing annotation notes or filling text forms."
 msgstr ""
 "Перевіряти правопис при написанні нотаток-анотацій або заповненні текстових "
 "форм."
 
-#: data/org.gnome.Evince.gschema.xml:53
+#: data/org.gnome.Evince.gschema.xml:94
 msgid "Show a side bar next to the document to help navigate the document."
 msgstr ""
 "Показувати поруч із документом бічну панель, яка допомагає у навігації "
 "документом."
 
-#: data/org.gnome.Evince.gschema.xml:63
+#: data/org.gnome.Evince.gschema.xml:104
 msgid "Set the default zoom level to display a document."
 msgstr "Виберіть типовий масштаб для показу документа."
 
-#: data/org.gnome.Evince.gschema.xml:70
+#: data/org.gnome.Evince.gschema.xml:111
 msgid ""
 "Display the document as a continuous stream of pages instead of page at a "
 "time."
@@ -396,11 +446,11 @@ msgstr ""
 "Показувати документ як неперервний потік сторінок, а не кожну сторінку "
 "окремо."
 
-#: data/org.gnome.Evince.gschema.xml:74
+#: data/org.gnome.Evince.gschema.xml:115
 msgid "Show two pages side by side."
 msgstr "Показувати дві сторінки обабіч"
 
-#: data/org.gnome.Evince.gschema.xml:78
+#: data/org.gnome.Evince.gschema.xml:119
 msgid ""
 "Show the first page (odd page) on the left (when displaying two pages side "
 "by side)"
@@ -470,17 +520,17 @@ msgstr "Неможливо відкрити долучення «%s»"
 msgid "File type %s (%s) is not supported"
 msgstr "Файл типу %s (%s) не підтримується"
 
-#: libdocument/ev-document-factory.c:389 libdocument/ev-file-helpers.c:426
+#: libdocument/ev-document-factory.c:396 libdocument/ev-file-helpers.c:426
 #: libdocument/ev-file-helpers.c:472 libdocument/ev-file-helpers.c:491
 #: libdocument/ev-file-helpers.c:572 libdocument/ev-file-helpers.c:581
 msgid "Unknown MIME Type"
 msgstr "Невідомий тип MIME"
 
-#: libdocument/ev-document-factory.c:671
+#: libdocument/ev-document-factory.c:678
 msgid "All Documents"
 msgstr "Усі документи"
 
-#: libdocument/ev-document-factory.c:701 shell/ev-utils.c:86
+#: libdocument/ev-document-factory.c:708 shell/ev-utils.c:86
 msgid "All Files"
 msgstr "Усі файли"
 
@@ -498,19 +548,19 @@ msgstr "Помилка при створенні тимчасового ката
 msgid "This work is in the Public Domain"
 msgstr "Ця праця є власністю спільнот"
 
-#: libmisc/ev-page-action-widget.c:89 libmisc/ev-page-action-widget.c:128
+#: libmisc/ev-page-action-widget.c:86 libmisc/ev-page-action-widget.c:125
 #, c-format
 msgid "(%d of %d)"
 msgstr "(%d з %d)"
 
-#: libmisc/ev-page-action-widget.c:91 libmisc/ev-page-action-widget.c:132
+#: libmisc/ev-page-action-widget.c:88 libmisc/ev-page-action-widget.c:129
 #, c-format
 msgid "of %d"
 msgstr "з %d"
 
-#: libmisc/ev-page-action-widget.c:264 shell/ev-history.c:454
-#: shell/ev-sidebar-annotations.c:278 shell/ev-sidebar-bookmarks.c:375
-#: shell/ev-window.c:862 shell/ev-window.c:5036
+#: libmisc/ev-page-action-widget.c:261 shell/ev-history.c:454
+#: shell/ev-sidebar-annotations.c:279 shell/ev-sidebar-bookmarks.c:375
+#: shell/ev-window.c:872 shell/ev-window.c:5049
 #, c-format
 msgid "Page %s"
 msgstr "Сторінка %s"
@@ -519,22 +569,22 @@ msgstr "Сторінка %s"
 msgid "page-label-entry"
 msgstr "page-label-entry"
 
-#: libview/ev-jobs.c:641 libview/ev-jobs.c:852
+#: libview/ev-jobs.c:654 libview/ev-jobs.c:865
 #, c-format
 msgid "Failed to render page %d: %s"
 msgstr "Не вдалося відтворити сторінку %d: %s"
 
-#: libview/ev-jobs.c:648 libview/ev-jobs.c:860
+#: libview/ev-jobs.c:661 libview/ev-jobs.c:873
 #, c-format
 msgid "Failed to render page %d"
 msgstr "Не вдалося відтворити сторінку %d"
 
-#: libview/ev-jobs.c:1108 libview/ev-jobs.c:1219
+#: libview/ev-jobs.c:1121 libview/ev-jobs.c:1232
 #, c-format
 msgid "Failed to create thumbnail for page %d"
 msgstr "Не вдалося створити мініатюру для сторінки %d"
 
-#: libview/ev-jobs.c:2616
+#: libview/ev-jobs.c:2629
 #, c-format
 msgid "Failed to print page %d: %s"
 msgstr "Не вдалось надрукувати сторінку %d: %s"
@@ -563,41 +613,42 @@ msgstr "Підготовка до друку…"
 msgid "Printing page %d of %d…"
 msgstr "Друк сторінки %d з %d…"
 
-#: libview/ev-print-operation.c:1510 libview/ev-print-operation.c:1971
+#: libview/ev-print-operation.c:804
+#| msgid "The attachment could not be saved."
+msgid "The document could not be converted for printing"
+msgstr "Документ не вдалося перетворити для друку"
+
+#: libview/ev-print-operation.c:1519 libview/ev-print-operation.c:1975
 msgid "Your print range selection does not include any pages"
 msgstr "Вибраний діапазон сторінок не містить сторінок"
 
 #. translators: Title of the print dialog
-#: libview/ev-print-operation.c:1651 libview/ev-print-operation.c:1749
-#: libview/ev-print-operation.c:2029
+#: libview/ev-print-operation.c:1660 libview/ev-print-operation.c:1758
+#: libview/ev-print-operation.c:2031
 msgid "Print"
 msgstr "Друк"
 
-#: libview/ev-print-operation.c:1952
+#: libview/ev-print-operation.c:1961
 msgid "Requested format is not supported by this printer."
 msgstr "Цей формат не підтримується цим принтером."
 
-#: libview/ev-print-operation.c:1968
+#: libview/ev-print-operation.c:1973
 msgid "Invalid page selection"
 msgstr "Некоректний файл формату zip"
 
-#: libview/ev-print-operation.c:1969
-msgid "Warning"
-msgstr "Попередження"
-
-#: libview/ev-print-operation.c:2637
+#: libview/ev-print-operation.c:2639
 msgid "Page Scaling:"
 msgstr "Масштаб сторінки:"
 
-#: libview/ev-print-operation.c:2644
+#: libview/ev-print-operation.c:2646
 msgid "Shrink to Printable Area"
 msgstr "Скоротити до ділянки друку"
 
-#: libview/ev-print-operation.c:2645
+#: libview/ev-print-operation.c:2647
 msgid "Fit to Printable Area"
 msgstr "Умістити у ділянці друку"
 
-#: libview/ev-print-operation.c:2648
+#: libview/ev-print-operation.c:2650
 msgid ""
 "Scale document pages to fit the selected printer page. Select from one of "
 "the following:\n"
@@ -620,11 +671,11 @@ msgstr ""
 "• «Умістити у ділянці друку»: Сторінки документа збільшуюся чи зменшуються "
 "при потребі, щоб уміститись у ділянці друку принтера.\n"
 
-#: libview/ev-print-operation.c:2660
+#: libview/ev-print-operation.c:2662
 msgid "Auto Rotate and Center"
 msgstr "Автоматичний поворот та центрування"
 
-#: libview/ev-print-operation.c:2663
+#: libview/ev-print-operation.c:2665
 msgid ""
 "Rotate printer page orientation of each page to match orientation of each "
 "document page. Document pages will be centered within the printer page."
@@ -633,11 +684,11 @@ msgstr ""
 "кожній сторінці документа. Сторінки документа буде центровані у сторінці "
 "принтера."
 
-#: libview/ev-print-operation.c:2668
+#: libview/ev-print-operation.c:2670
 msgid "Select page size using document page size"
 msgstr "Виберіть розмір сторінки, користуючись розміром сторінки документа"
 
-#: libview/ev-print-operation.c:2671
+#: libview/ev-print-operation.c:2673
 msgid ""
 "When enabled, each page will be printed on the same size paper as the "
 "document page."
@@ -645,15 +696,15 @@ msgstr ""
 "Коли увімкнено, кожну сторінку буде надруковано на папері того ж розміру, що "
 "й сторінка документа."
 
-#: libview/ev-print-operation.c:2676
+#: libview/ev-print-operation.c:2678
 msgid "Draw border around pages"
 msgstr "Малювати рамку навколо сторінок"
 
-#: libview/ev-print-operation.c:2679
+#: libview/ev-print-operation.c:2681
 msgid "When enabled, a border will be drawn around each page."
 msgstr "Якщо увімкнено, навколо кожної сторінки буде намальовано рамку."
 
-#: libview/ev-print-operation.c:2779
+#: libview/ev-print-operation.c:2781
 msgid "Page Handling"
 msgstr "Оброблення сторінок"
 
@@ -677,60 +728,60 @@ msgstr "Прокрутка документа вниз"
 msgid "Document View"
 msgstr "Перегляд документа"
 
-#: libview/ev-view.c:2257
+#: libview/ev-view.c:2261
 msgid "Go to first page"
 msgstr "Перейти до першої сторінки"
 
-#: libview/ev-view.c:2259
+#: libview/ev-view.c:2263
 msgid "Go to previous page"
 msgstr "Перейти до попередньої сторінки"
 
-#: libview/ev-view.c:2261
+#: libview/ev-view.c:2265
 msgid "Go to next page"
 msgstr "Перейти до наступної сторінки"
 
-#: libview/ev-view.c:2263
+#: libview/ev-view.c:2267
 msgid "Go to last page"
 msgstr "Перейти до останньої сторінки"
 
-#: libview/ev-view.c:2265
+#: libview/ev-view.c:2269
 msgid "Go to page"
 msgstr "Перейти до сторінки"
 
-#: libview/ev-view.c:2267
+#: libview/ev-view.c:2271
 msgid "Find"
 msgstr "Знайти"
 
-#: libview/ev-view.c:2296
+#: libview/ev-view.c:2300
 #, c-format
 msgid "Go to page %s"
 msgstr "Перейти до сторінки %s"
 
-#: libview/ev-view.c:2302
+#: libview/ev-view.c:2306
 #, c-format
 msgid "Go to %s on file “%s”"
 msgstr "Перейти до %s у файлі «%s»"
 
-#: libview/ev-view.c:2305
+#: libview/ev-view.c:2309
 #, c-format
 msgid "Go to file “%s”"
 msgstr "Перейти до файла «%s»"
 
-#: libview/ev-view.c:2313
+#: libview/ev-view.c:2317
 #, c-format
 msgid "Launch %s"
 msgstr "Запустити %s"
 
-#: libview/ev-view.c:2320
+#: libview/ev-view.c:2324
 #, c-format
 msgid "Reset form"
 msgstr "Відновити початковий стан форми"
 
-#: libview/ev-view-presentation.c:697
+#: libview/ev-view-presentation.c:700
 msgid "Jump to page:"
 msgstr "Перейти до сторінки:"
 
-#: libview/ev-view-presentation.c:912
+#: libview/ev-view-presentation.c:914
 msgid "End of presentation. Press Esc or click to exit."
 msgstr "Кінець презентації. Натисніть Esc або клацніть для виходу."
 
@@ -770,31 +821,32 @@ msgstr "Дескриптор файла параметрів друку"
 msgid "GNOME Document Previewer"
 msgstr "Переглядач документів у GNOME"
 
-#: previewer/ev-previewer-window.c:78 shell/ev-window.c:3582
+#. The message area is already used by
+#. * the printing progress, so it's better to
+#. * use a popup dialog in this case
+#.
+#: previewer/ev-previewer-window.c:71 shell/ev-window.c:3595
 msgid "Failed to print document"
 msgstr "Не вдалось надрукувати документ"
 
-#: previewer/ev-previewer-window.c:194 previewer/ev-previewer-window.c:533
+#: previewer/ev-previewer-window.c:185 previewer/ev-previewer-window.c:524
 msgid "Evince Document Viewer"
 msgstr "Переглядач документів Evince"
 
-#: previewer/ev-previewer-window.c:246
+#: previewer/ev-previewer-window.c:237
 #, c-format
 msgid "The selected printer “%s” could not be found"
 msgstr "Неможливо знайти вибраний принтер «%s»"
 
-#: previewer/ev-previewer-window.c:252
-#| msgid "The selected printer “%s” could not be found"
+#: previewer/ev-previewer-window.c:243
 msgid "The default printer could not be found"
 msgstr "Не вдалося знайти типовий принтер"
 
-#: previewer/previewer-window.ui:17 shell/evince-menus.ui:29
-#: shell/evince-window.ui:565
+#: previewer/previewer-window.ui:17
 msgid "Previous Page"
 msgstr "Попередня сторінка"
 
-#: previewer/previewer-window.ui:24 shell/evince-menus.ui:33
-#: shell/evince-window.ui:569
+#: previewer/previewer-window.ui:24
 msgid "Next Page"
 msgstr "Наступна сторінка"
 
@@ -1043,57 +1095,6 @@ msgstr "Підсвітити текст"
 msgid "Add highlight annotation"
 msgstr "Додати позначену нотатку"
 
-#: shell/evince-menus.ui:23 shell/evince-window.ui:559
-msgid "Navigation"
-msgstr "Навігація"
-
-#: shell/evince-menus.ui:25 shell/evince-window.ui:561
-msgid "First Page"
-msgstr "Сам початок"
-
-#: shell/evince-menus.ui:37 shell/evince-window.ui:573
-msgid "Last Page"
-msgstr "Сам кінець"
-
-#: shell/evince-menus.ui:42 shell/evince-window.ui:578
-msgid "History"
-msgstr "Історія"
-
-#: shell/evince-menus.ui:44 shell/evince-window.ui:580
-msgid "Back"
-msgstr "Назад"
-
-#: shell/evince-menus.ui:48 shell/evince-window.ui:584
-msgid "Forward"
-msgstr "Вперед"
-
-#: shell/evince-menus.ui:57 shell/evince-sidebar-annotations.ui:67
-#: shell/evince-window.ui:523 shell/evince-window.ui:592
-#: shell/evince-window.ui:614
-msgid "_Open Attachment"
-msgstr "_Відкрити долучення"
-
-#: shell/evince-menus.ui:61 shell/evince-sidebar-annotations.ui:72
-#: shell/evince-window.ui:528 shell/evince-window.ui:596
-#: shell/evince-window.ui:619
-msgid "_Save Attachment As…"
-msgstr "З_берегти долучення як…"
-
-#: shell/evince-menus.ui:70 shell/evince-sidebar-bookmarks.ui:96
-#: shell/evince-window.ui:628
-msgid "_Open Bookmark"
-msgstr "_Відкрити закладку"
-
-#: shell/evince-menus.ui:76 shell/evince-sidebar-bookmarks.ui:102
-#: shell/evince-window.ui:634
-msgid "_Rename Bookmark"
-msgstr "_Перейменувати закладку"
-
-#: shell/evince-menus.ui:80 shell/evince-sidebar-bookmarks.ui:106
-#: shell/evince-window.ui:638
-msgid "_Delete Bookmark"
-msgstr "В_илучити закладку"
-
 #: shell/evince-password-view.ui:18
 msgid ""
 "This document is locked and can only be read by entering the correct "
@@ -1125,9 +1126,19 @@ msgstr "Знайти наступне повторення шуканого ря
 msgid "No Annotations"
 msgstr "Немає анотацій"
 
-#: shell/evince-sidebar-annotations.ui:62 shell/evince-window.ui:609
+#: shell/evince-sidebar-annotations.ui:62
 msgid "Remove Annotation"
 msgstr "Вилучити примітку"
+
+#: shell/evince-sidebar-annotations.ui:67 shell/evince-window.ui:400
+#: shell/evince-window.ui:437
+msgid "_Open Attachment"
+msgstr "_Відкрити долучення"
+
+#: shell/evince-sidebar-annotations.ui:72 shell/evince-window.ui:405
+#: shell/evince-window.ui:441
+msgid "_Save Attachment As…"
+msgstr "З_берегти долучення як…"
 
 #: shell/evince-sidebar-bookmarks.ui:62
 msgid "Add bookmark"
@@ -1136,6 +1147,18 @@ msgstr "Додати закладку"
 #: shell/evince-sidebar-bookmarks.ui:70
 msgid "Remove bookmark"
 msgstr "Вилучити закладку"
+
+#: shell/evince-sidebar-bookmarks.ui:96
+msgid "_Open Bookmark"
+msgstr "_Відкрити закладку"
+
+#: shell/evince-sidebar-bookmarks.ui:102
+msgid "_Rename Bookmark"
+msgstr "_Перейменувати закладку"
+
+#: shell/evince-sidebar-bookmarks.ui:106
+msgid "_Delete Bookmark"
+msgstr "В_илучити закладку"
 
 #: shell/evince-sidebar-links.ui:84
 msgid "Search in the Outline…"
@@ -1193,76 +1216,75 @@ msgstr "Параметри файлів"
 msgid "Set zoom level"
 msgstr "Вказати рівень масштабу"
 
-#: shell/evince-toolbar.ui:78 shell/evince-window.ui:340
+#: shell/evince-toolbar.ui:78
 msgid "Print…"
 msgstr "Надрукувати…"
 
-#: shell/evince-toolbar.ui:83 shell/evince-window.ui:345
+#: shell/evince-toolbar.ui:83
 msgid "Fullscreen"
 msgstr "На весь екран"
 
-#: shell/evince-toolbar.ui:88 shell/evince-window.ui:350
+#: shell/evince-toolbar.ui:88
 msgid "Send To…"
 msgstr "Надіслати…"
 
-#: shell/evince-toolbar.ui:95 shell/evince-window.ui:357
+#: shell/evince-toolbar.ui:95
 msgid "New _Window"
 msgstr "С_творити вікно"
 
-#: shell/evince-toolbar.ui:101 shell/evince-window.ui:363
+#: shell/evince-toolbar.ui:101
 msgid "Open a C_opy"
 msgstr "Відкрити _копію"
 
-#: shell/evince-toolbar.ui:105 shell/evince-window.ui:367
-#: shell/evince-window.ui:552
+#: shell/evince-toolbar.ui:105 shell/evince-window.ui:429
 msgid "Open Containing _Folder"
 msgstr "Відкрити вміст _теки"
 
-#: shell/evince-toolbar.ui:111 shell/evince-window.ui:373
+#: shell/evince-toolbar.ui:111
 msgid "_Save As…"
 msgstr "Зберегти _як…"
 
-#: shell/evince-toolbar.ui:117 shell/evince-window.ui:379
+#: shell/evince-toolbar.ui:117
 msgid "Present as _Slideshow"
 msgstr "Презентація у форматі с_лайдів"
 
-#: shell/evince-toolbar.ui:123 shell/evince-window.ui:385
+#: shell/evince-toolbar.ui:123
 msgid "_Continuous"
 msgstr "Б_езперервно"
 
-#: shell/evince-toolbar.ui:127 shell/evince-window.ui:389
+#: shell/evince-toolbar.ui:127
 msgid "_Dual"
 msgstr "_Дві сторінки"
 
-#: shell/evince-toolbar.ui:131 shell/evince-window.ui:393
+#: shell/evince-toolbar.ui:131
 msgid "_Odd Pages Left"
 msgstr "_Непарні сторінки зліва"
 
-#: shell/evince-toolbar.ui:135 shell/evince-window.ui:397
+#: shell/evince-toolbar.ui:135
 msgid "Right to Left Document"
 msgstr "Документ із писемністю справа ліворуч"
 
-#: shell/evince-toolbar.ui:141 shell/evince-window.ui:403
+#: shell/evince-toolbar.ui:141
 msgid "Ro_tate ⤵"
 msgstr "По_вернути ⤵"
 
-#: shell/evince-toolbar.ui:147 shell/evince-window.ui:409
+#: shell/evince-toolbar.ui:147
 msgid "Ni_ght Mode"
 msgstr "_Нічний режим"
 
-#: shell/evince-toolbar.ui:153 shell/evince-window.ui:415
+#: shell/evince-toolbar.ui:153
 msgid "Prop_erties"
 msgstr "_Властивості"
 
-#: shell/evince-toolbar.ui:159 shell/evince-window.ui:425
+#: shell/evince-toolbar.ui:159
 msgid "_Keyboard Shortcuts"
 msgstr "_Клавіатурні скорочення"
 
-#: shell/evince-toolbar.ui:163 shell/evince-window.ui:429
+#: shell/evince-toolbar.ui:163
 msgid "_Help"
 msgstr "_Довідка"
 
-#: shell/evince-toolbar.ui:167 shell/evince-window.ui:433
+#: shell/evince-toolbar.ui:167
 msgid "_About Evince"
 msgstr "_Про Evince"
 
@@ -1286,105 +1308,101 @@ msgstr "Закладки"
 msgid "Attachments"
 msgstr "Долучення"
 
-#: shell/evince-window.ui:150
+#: shell/evince-window.ui:149
 msgid "Layers"
 msgstr "Шари"
 
-#: shell/evince-window.ui:201 shell/ev-sidebar-layers.c:140
+#: shell/evince-window.ui:200 shell/ev-sidebar-layers.c:140
 #: shell/ev-sidebar-links.c:986
 msgid "Loading…"
 msgstr "Завантаження…"
 
-#: shell/evince-window.ui:421
-msgid "Save Current Settings as Defa_ult"
-msgstr "Зберегти поточні налаштування як _типові"
-
-#: shell/evince-window.ui:441 shell/evince-zoom-action.ui:37
-msgid "Fit Pa_ge"
-msgstr "Влаштувати _сторінку"
-
-#: shell/evince-window.ui:446 shell/evince-zoom-action.ui:42
-msgid "Fit _Width"
-msgstr "Вмістити за _шириною"
-
-#: shell/evince-window.ui:451 shell/evince-zoom-action.ui:47
-msgid "_Automatic"
-msgstr "_Автоматично"
-
-#: shell/evince-window.ui:461
+#: shell/evince-window.ui:338
 msgid "_Open Link"
 msgstr "_Відкрити посилання"
 
-#: shell/evince-window.ui:466
+#: shell/evince-window.ui:343
 msgid "_Copy Link Address"
 msgstr "_Копіювати адресу посилання"
 
-#: shell/evince-window.ui:471
+#: shell/evince-window.ui:348
 msgid "_Go To"
 msgstr "Пере_йти до"
 
-#: shell/evince-window.ui:476
+#: shell/evince-window.ui:353
 msgid "Open in New _Window"
 msgstr "Відкрити у новому _вікні"
 
-#: shell/evince-window.ui:483
+#: shell/evince-window.ui:360
 msgid "_Previous Page"
 msgstr "_Назад"
 
-#: shell/evince-window.ui:487
+#: shell/evince-window.ui:364
 msgid "_Next Page"
 msgstr "_Далі"
 
-#: shell/evince-window.ui:491 shell/ev-window.c:3885
+#: shell/evince-window.ui:368 shell/ev-window.c:3911
 msgid "_Reload"
 msgstr "_Оновити"
 
-#: shell/evince-window.ui:495
+#: shell/evince-window.ui:372
 msgid "Auto_scroll"
 msgstr "_Автоматичне прокручування"
 
-#: shell/evince-window.ui:501
+#: shell/evince-window.ui:378
 msgid "_Copy"
 msgstr "_Копіювати"
 
-#: shell/evince-window.ui:505
+#: shell/evince-window.ui:382
 msgid "Select _All"
 msgstr "Виді_лити все"
 
-#: shell/evince-window.ui:511
+#: shell/evince-window.ui:388
 msgid "_Save Image As…"
 msgstr "Зберегти зображення _як…"
 
-#: shell/evince-window.ui:516
+#: shell/evince-window.ui:393
 msgid "Copy _Image"
 msgstr "Копіювати _зображення"
 
-#: shell/evince-window.ui:535
+#: shell/evince-window.ui:412
 msgid "Annotation _Properties"
 msgstr "Властивості при_мітки"
 
-#: shell/evince-window.ui:540
+#: shell/evince-window.ui:417
 msgid "R_emove Annotation"
 msgstr "Ви_лучити примітку"
 
-#: shell/evince-window.ui:547
+#: shell/evince-window.ui:424
 msgid "_Highlight Selected Text"
 msgstr "_Підсвітити вибраний текст"
-
-#: shell/evince-window.ui:604
-msgid "Annotation Properties…"
-msgstr "Властивості примітки…"
 
 #: shell/evince-zoom-action.ui:6
 msgid "Select or set the zoom level of the document"
 msgstr "Виберіть або вкажіть рівень масштабу документа"
+
+#: shell/evince-zoom-action.ui:37
+msgid "Fit Pa_ge"
+msgstr "Влаштувати _сторінку"
+
+#: shell/evince-zoom-action.ui:42
+msgid "Fit _Width"
+msgstr "Вмістити за _шириною"
+
+#: shell/evince-zoom-action.ui:47
+msgid "_Automatic"
+msgstr "_Автоматично"
 
 #: shell/ev-keyring.c:86
 #, c-format
 msgid "Password for document %s"
 msgstr "Пароль для документа %s"
 
-#: shell/ev-password-view.c:211
+#: shell/ev-password-view.c:195
+msgid "Password required"
+msgstr "Вимагається пароль"
+
+#: shell/ev-password-view.c:198
 #, c-format
 msgid ""
 "The document “%s” is locked and requires a password before it can be opened."
@@ -1392,33 +1410,28 @@ msgstr ""
 "Документ «%s» — заблокований, треба вказати пароль перш ніж його можна "
 "відкрити."
 
-#: shell/ev-password-view.c:220
-msgid "Password required"
-msgstr "Вимагається пароль"
-
-#: shell/ev-password-view.c:227 shell/ev-sidebar-attachments.c:211
-#: shell/ev-window.c:2821 shell/ev-window.c:3128 shell/ev-window.c:4009
-#: shell/ev-window.c:6767 shell/ev-window.c:7008
+#: shell/ev-password-view.c:201 shell/ev-window.c:2840 shell/ev-window.c:3147
+#: shell/ev-window.c:4012 shell/ev-window.c:6828 shell/ev-window.c:7070
 msgid "_Cancel"
 msgstr "_Скасувати"
 
-#: shell/ev-password-view.c:228
+#: shell/ev-password-view.c:202
 msgid "_Unlock"
 msgstr "_Розблокувати"
 
-#: shell/ev-password-view.c:239
+#: shell/ev-password-view.c:216
 msgid "_Password:"
 msgstr "_Пароль:"
 
-#: shell/ev-password-view.c:270
+#: shell/ev-password-view.c:244
 msgid "Forget password _immediately"
 msgstr "Забути пароль н_егайно"
 
-#: shell/ev-password-view.c:281
+#: shell/ev-password-view.c:255
 msgid "Remember password until you _log out"
 msgstr "Запам'ятати пароль для цього _сеансу"
 
-#: shell/ev-password-view.c:293
+#: shell/ev-password-view.c:267
 msgid "Remember _forever"
 msgstr "Запам'ятати назав_жди"
 
@@ -1450,25 +1463,9 @@ msgstr "Текст ліцензії"
 msgid "Further Information"
 msgstr "Подальша інформація"
 
-#: shell/ev-sidebar-annotations.c:315
+#: shell/ev-sidebar-annotations.c:316
 msgid "No Comment"
 msgstr "Немає коментарів"
-
-#: shell/ev-sidebar-attachments.c:202
-#, c-format
-msgid "A file named “%s” already exists. Do you want to replace it?"
-msgstr "Файл із назвою «%s» вже існує. Хочете його замінити?"
-
-#: shell/ev-sidebar-attachments.c:207
-#, c-format
-msgid ""
-"The file “%s” already exists. Replacing it will overwrite its contents."
-msgstr ""
-"У «%s» вже існує такий файл. Його заміна призведе до перезапису вмісту файла."
-
-#: shell/ev-sidebar-attachments.c:212
-msgid "_Replace"
-msgstr "_Замінити"
 
 #: shell/ev-toolbar.c:96
 msgid "Find a word or phrase in the document"
@@ -1482,103 +1479,107 @@ msgstr "У цьому документі пошук недоступний"
 msgid "Supported Image Files"
 msgstr "Підтримувані файли зображень"
 
-#: shell/ev-window.c:1643
+#: shell/ev-window.c:1653
 msgid "The document contains no pages"
 msgstr "Документ не містить сторінок"
 
-#: shell/ev-window.c:1646
+#: shell/ev-window.c:1656
 msgid "The document contains only empty pages"
 msgstr "Документ містить лише порожні сторінки"
 
-#: shell/ev-window.c:1883 shell/ev-window.c:2056
+#: shell/ev-window.c:1662
+msgid "Some fonts are missing; the text may look different"
+msgstr "Не вистачає декількох шрифтів; текст може виглядати інакше"
+
+#: shell/ev-window.c:1899 shell/ev-window.c:2072
 #, c-format
 msgid "Unable to open document “%s”."
 msgstr "Неможливо відкрити документ «%s»."
 
-#: shell/ev-window.c:2021
+#: shell/ev-window.c:2037
 #, c-format
 msgid "Loading document from “%s”"
 msgstr "Документ завантажується з «%s»"
 
-#: shell/ev-window.c:2026 shell/ev-window.c:2544 shell/ev-window.c:2901
-#: shell/ev-window.c:3646 shell/ev-window.c:3898
+#: shell/ev-window.c:2042 shell/ev-window.c:2563 shell/ev-window.c:2920
+#: shell/ev-window.c:3657 shell/ev-window.c:3923
 msgid "C_ancel"
 msgstr "_Скасувати"
 
-#: shell/ev-window.c:2194 shell/ev-window.c:2604
+#: shell/ev-window.c:2210 shell/ev-window.c:2623
 #, c-format
 msgid "Downloading document (%d%%)"
 msgstr "Завантаження документа (%d%%)"
 
-#: shell/ev-window.c:2226
+#: shell/ev-window.c:2242
 msgid "Failed to load remote file."
 msgstr "Не вдалось завантажити віддалений файл."
 
-#: shell/ev-window.c:2539
+#: shell/ev-window.c:2558
 #, c-format
 msgid "Reloading document from %s"
 msgstr "Оновлення документа з %s"
 
-#: shell/ev-window.c:2579
+#: shell/ev-window.c:2598
 msgid "Failed to reload document."
 msgstr "Не вдалось оновити документ."
 
-#: shell/ev-window.c:2817
+#: shell/ev-window.c:2836
 msgid "Open Document"
 msgstr "Відкрити документ"
 
-#: shell/ev-window.c:2820
+#: shell/ev-window.c:2839
 msgid "_Open"
 msgstr "Від_крити"
 
-#: shell/ev-window.c:2887
+#: shell/ev-window.c:2906
 #, c-format
 msgid "Saving document to %s"
 msgstr "Збереження документа в %s"
 
-#: shell/ev-window.c:2890
+#: shell/ev-window.c:2909
 #, c-format
 msgid "Saving attachment to %s"
 msgstr "Збереження долучення в %s"
 
-#: shell/ev-window.c:2893
+#: shell/ev-window.c:2912
 #, c-format
 msgid "Saving image to %s"
 msgstr "Збереження зображення у %s"
 
-#: shell/ev-window.c:2937 shell/ev-window.c:3043
+#: shell/ev-window.c:2956 shell/ev-window.c:3062
 #, c-format
 msgid "The file could not be saved as “%s”."
 msgstr "Документ неможливо зберегти як «%s»."
 
-#: shell/ev-window.c:2969
+#: shell/ev-window.c:2988
 #, c-format
 msgid "Uploading document (%d%%)"
 msgstr "Вивантаження документа (%d%%)"
 
-#: shell/ev-window.c:2973
+#: shell/ev-window.c:2992
 #, c-format
 msgid "Uploading attachment (%d%%)"
 msgstr "Вивантаження долучення (%d%%)"
 
-#: shell/ev-window.c:2977
+#: shell/ev-window.c:2996
 #, c-format
 msgid "Uploading image (%d%%)"
 msgstr "Вивантаження зображення (%d%%)"
 
-#: shell/ev-window.c:3125
+#: shell/ev-window.c:3144
 msgid "Save As…"
 msgstr "Зберегти як…"
 
-#: shell/ev-window.c:3127 shell/ev-window.c:6766 shell/ev-window.c:7007
+#: shell/ev-window.c:3146 shell/ev-window.c:6827 shell/ev-window.c:7069
 msgid "_Save"
 msgstr "З_берегти"
 
-#: shell/ev-window.c:3210
+#: shell/ev-window.c:3223
 msgid "Could not send current document"
 msgstr "Неможливо надіслати цей документ"
 
-#: shell/ev-window.c:3533
+#: shell/ev-window.c:3550
 #, c-format
 msgid "%d pending job in queue"
 msgid_plural "%d pending jobs in queue"
@@ -1586,50 +1587,50 @@ msgstr[0] "%d завдання у черзі"
 msgstr[1] "%d завдання у черзі"
 msgstr[2] "%d завдань у черзі"
 
-#: shell/ev-window.c:3642
+#: shell/ev-window.c:3653
 #, c-format
 msgid "Printing job “%s”"
 msgstr "Друкування завдання «%s»"
 
-#: shell/ev-window.c:3864
+#: shell/ev-window.c:3895
 msgid "Document contains form fields that have been filled out."
 msgstr "Документ містить поля форми, які заповнено."
 
-#: shell/ev-window.c:3867
+#: shell/ev-window.c:3898
 msgid "Document contains new or modified annotations."
 msgstr "Документ містить нові або змінені примітки."
 
-#: shell/ev-window.c:3879
+#: shell/ev-window.c:3907
 #, c-format
 msgid "Reload document “%s”?"
 msgstr "Перезавантажити документ «%s»?"
 
-#: shell/ev-window.c:3881
+#: shell/ev-window.c:3908
 msgid "If you reload the document, changes will be permanently lost."
 msgstr "Якщо перезапустити документ, зміни буде остаточно втрачено."
 
-#: shell/ev-window.c:3883
+#: shell/ev-window.c:3910
 msgid "_No"
 msgstr "_Ні"
 
-#: shell/ev-window.c:3892
+#: shell/ev-window.c:3919
 #, c-format
 msgid "Save a copy of document “%s” before closing?"
 msgstr "Зберегти копію документа «%s» перед закриттям?"
 
-#: shell/ev-window.c:3894
+#: shell/ev-window.c:3920
 msgid "If you don’t save a copy, changes will be permanently lost."
 msgstr "Якщо копію не збережено, зміни буде остаточно втрачено."
 
-#: shell/ev-window.c:3896
+#: shell/ev-window.c:3922
 msgid "Close _without Saving"
 msgstr "Закрити _без збереження"
 
-#: shell/ev-window.c:3900
+#: shell/ev-window.c:3924
 msgid "Save a _Copy"
 msgstr "Зберегти _копію"
 
-#: shell/ev-window.c:3982
+#: shell/ev-window.c:3990
 #, c-format
 msgid "Wait until print job “%s” finishes before closing?"
 msgstr "Очікувати завершення завдання на друк «%s» перед закриттям?"
@@ -1637,7 +1638,7 @@ msgstr "Очікувати завершення завдання на друк �
 #. TRANS: the singular form is not really used as n_print_jobs > 1
 #. but some languages distinguish between different plurals forms,
 #. so the ngettext is needed.
-#: shell/ev-window.c:3988
+#: shell/ev-window.c:3996
 #, c-format
 msgid ""
 "There is %d print job active. Wait until print finishes before closing?"
@@ -1653,51 +1654,51 @@ msgstr[2] ""
 "%d завдань друкування ще не завершено. Очікувати на їхнє завершення перед "
 "закриттям?"
 
-#: shell/ev-window.c:4003
+#: shell/ev-window.c:4005
 msgid "If you close the window, pending print jobs will not be printed."
 msgstr ""
 "Якщо ви закриєте вікно, завдання на друк, вставлені у чергу, не буде "
 "виконано."
 
-#: shell/ev-window.c:4007
+#: shell/ev-window.c:4011
 msgid "Cancel _print and Close"
 msgstr "Скасувати _друк та закрити"
 
-#: shell/ev-window.c:4011
+#: shell/ev-window.c:4013
 msgid "Close _after Printing"
 msgstr "Закрити п_ісля друкування"
 
-#: shell/ev-window.c:4175
+#: shell/ev-window.c:4185
 msgid "© 1996–2023 The Evince document viewer authors"
 msgstr "© Автори програми для перегляду документів Evince, 1996–2023"
 
-#: shell/ev-window.c:4178
+#: shell/ev-window.c:4188
 msgid "Evince is a simple document viewer for GNOME"
 msgstr "Evince — проста програма для перегляду документів для GNOME"
 
-#: shell/ev-window.c:4181
+#: shell/ev-window.c:4191
 msgid "translator-credits"
 msgstr ""
 "Максим Дзюманенко <dziumanenko@gmail.com>\n"
 "Daniel Korostil <ted.korostiled@gmail.com>"
 
-#: shell/ev-window.c:4637
+#: shell/ev-window.c:4650
 msgid "Running in presentation mode"
 msgstr "Запущений режим презентації"
 
-#: shell/ev-window.c:5582
+#: shell/ev-window.c:5597
 msgid "The attachment could not be saved."
 msgstr "Долучення зберегти неможливо."
 
-#: shell/ev-window.c:5887
+#: shell/ev-window.c:5878
 msgid "Enable caret navigation?"
 msgstr "Увімкнути переміщення вказівником?"
 
-#: shell/ev-window.c:5888
+#: shell/ev-window.c:5879
 msgid "_Enable"
 msgstr "_Увімкнути"
 
-#: shell/ev-window.c:5891
+#: shell/ev-window.c:5882
 msgid ""
 "Pressing F7 turns the caret navigation on or off. This feature places a "
 "moveable cursor in text pages, allowing you to move around and select text "
@@ -1707,11 +1708,11 @@ msgstr ""
 "містить рухомий курсор у текстових сторінках, який дозволяє переміщатись і "
 "вибирати текст клавіатурою. Ввімкнути переміщення вказівником?"
 
-#: shell/ev-window.c:5896
+#: shell/ev-window.c:5887
 msgid "Don’t show this message again"
 msgstr "Не показувати це повідомлення надалі"
 
-#: shell/ev-window.c:6369
+#: shell/ev-window.c:6430
 #, c-format
 msgid ""
 "Security alert: this document has been prevented from opening the file “%s”"
@@ -1719,32 +1720,32 @@ msgstr ""
 "Попередження безпеки: програма запобігла відкриттю файла «%s» з цього "
 "документа"
 
-#: shell/ev-window.c:6373
+#: shell/ev-window.c:6434
 #, c-format
 msgid "Unable to open file “%s”"
 msgstr "Не вдалося відкрити файл «%s»"
 
-#: shell/ev-window.c:6408
+#: shell/ev-window.c:6469
 msgid "Unable to open external link"
 msgstr "Не вдалось відкрити зовнішнє посилання"
 
-#: shell/ev-window.c:6694
+#: shell/ev-window.c:6755
 msgid "Couldn’t find appropriate format to save image"
 msgstr "Неможливо знайти відповідний формат для збереження зображення"
 
-#: shell/ev-window.c:6727
+#: shell/ev-window.c:6788
 msgid "The image could not be saved."
 msgstr "Не вдалось зберегти зображення."
 
-#: shell/ev-window.c:6763
+#: shell/ev-window.c:6824
 msgid "Save Image"
 msgstr "Зберегти зображення"
 
-#: shell/ev-window.c:6938
+#: shell/ev-window.c:7000
 msgid "Unable to open attachment"
 msgstr "Не вдалось відкрити долучення"
 
-#: shell/ev-window.c:7004
+#: shell/ev-window.c:7066
 msgid "Save Attachment"
 msgstr "Зберегти долучення"
 
@@ -2169,6 +2170,47 @@ msgstr "РЯДОК"
 #: shell/main.c:83
 msgid "[FILE…]"
 msgstr "[ФАЙЛ…]"
+
+#~ msgid "Warning"
+#~ msgstr "Попередження"
+
+#~ msgid "Navigation"
+#~ msgstr "Навігація"
+
+#~ msgid "First Page"
+#~ msgstr "Сам початок"
+
+#~ msgid "Last Page"
+#~ msgstr "Сам кінець"
+
+#~ msgid "History"
+#~ msgstr "Історія"
+
+#~ msgid "Back"
+#~ msgstr "Назад"
+
+#~ msgid "Forward"
+#~ msgstr "Вперед"
+
+#~ msgid "Save Current Settings as Defa_ult"
+#~ msgstr "Зберегти поточні налаштування як _типові"
+
+#~ msgid "Annotation Properties…"
+#~ msgstr "Властивості примітки…"
+
+#, c-format
+#~ msgid "A file named “%s” already exists. Do you want to replace it?"
+#~ msgstr "Файл із назвою «%s» вже існує. Хочете його замінити?"
+
+#, c-format
+#~ msgid ""
+#~ "The file “%s” already exists. Replacing it will overwrite its contents."
+#~ msgstr ""
+#~ "У «%s» вже існує такий файл. Його заміна призведе до перезапису вмісту "
+#~ "файла."
+
+#~ msgid "_Replace"
+#~ msgstr "_Замінити"
 
 #, c-format
 #~ msgid "Page %d"
