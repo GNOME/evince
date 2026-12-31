@@ -42,9 +42,15 @@ ev_document_layers_has_layers (EvDocumentLayers *document_layers)
  * ev_document_layers_get_layers:
  * @document_layers: an #EvDocumentLayers
  *
- * Returns: (transfer full): a #GtkTreeModel
+ * Gets the layers of the document, as a tree. Whether a layer is visible is
+ * not in the list, see ev_document_layers_layer_is_visible().
+ *
+ * Returns: (transfer full) (nullable): a #GListModel of #EvLayerItem, or
+ *   %NULL if the document has no layers
+ *
+ * Since: 49.0
  */
-GtkTreeModel *
+GListModel *
 ev_document_layers_get_layers (EvDocumentLayers *document_layers)
 {
 	EvDocumentLayersInterface *iface = EV_DOCUMENT_LAYERS_GET_IFACE (document_layers);

@@ -2479,6 +2479,23 @@ ev_job_layers_new (EvDocument *document)
 	return job;
 }
 
+/**
+ * ev_job_layers_get_model:
+ * @job: an #EvJobLayers
+ *
+ * Gets the layers of the document, once the job finishes.
+ *
+ * Returns: (transfer none) (nullable): a #GListModel of #EvLayerItem, or
+ *   %NULL if the document has no layers
+ *
+ * Since: 49.0
+ */
+GListModel *
+ev_job_layers_get_model (EvJobLayers *job)
+{
+	return job->model;
+}
+
 /* EvJobExport */
 static void
 ev_job_export_init (EvJobExport *job)

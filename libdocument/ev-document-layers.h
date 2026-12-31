@@ -25,11 +25,11 @@
 #endif
 
 #include <glib-object.h>
-#include <glib.h>
-#include <gtk/gtk.h>
+#include <gio/gio.h>
 
 #include "ev-macros.h"
 #include "ev-layer.h"
+#include "ev-layer-item.h"
 
 G_BEGIN_DECLS
 
@@ -38,23 +38,13 @@ G_BEGIN_DECLS
 EV_PUBLIC
 G_DECLARE_INTERFACE (EvDocumentLayers, ev_document_layers, EV, DOCUMENT_LAYERS, GObject)
 
-enum {
-	EV_DOCUMENT_LAYERS_COLUMN_TITLE,
-	EV_DOCUMENT_LAYERS_COLUMN_LAYER,
-	EV_DOCUMENT_LAYERS_COLUMN_VISIBLE,
-	EV_DOCUMENT_LAYERS_COLUMN_ENABLED,
-	EV_DOCUMENT_LAYERS_COLUMN_SHOWTOGGLE,
-	EV_DOCUMENT_LAYERS_COLUMN_RBGROUP,
-	EV_DOCUMENT_LAYERS_N_COLUMNS
-};
-
 struct _EvDocumentLayersInterface
 {
 	GTypeInterface base_iface;
 
 	/* Methods  */
 	gboolean      (* has_layers)       (EvDocumentLayers *document_layers);
-	GtkTreeModel *(* get_layers)       (EvDocumentLayers *document_layers);
+	GListModel   *(* get_layers)       (EvDocumentLayers *document_layers);
 
 	void          (* show_layer)       (EvDocumentLayers *document_layers,
 					    EvLayer          *layer);
@@ -67,7 +57,7 @@ struct _EvDocumentLayersInterface
 EV_PUBLIC
 gboolean      ev_document_layers_has_layers       (EvDocumentLayers *document_layers);
 EV_PUBLIC
-GtkTreeModel *ev_document_layers_get_layers       (EvDocumentLayers *document_layers);
+GListModel   *ev_document_layers_get_layers       (EvDocumentLayers *document_layers);
 EV_PUBLIC
 void          ev_document_layers_show_layer       (EvDocumentLayers *document_layers,
 						   EvLayer          *layer);

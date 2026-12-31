@@ -93,6 +93,16 @@ test-more.pdf
 	destinations, and SetOCGState) and a 3 second Wipe transition.  Page
 	two has a Split transition.
 
+test-layers.pdf
+	One page with five optional content groups, each with a square of
+	30 points, from the top left: "Parent" (grey, at (20, 30)), with
+	"Child <one> & co" (red, (60, 30)) and "Child two" (green, (100,
+	30), off) as its children; and a title "Options" with "Option A"
+	(blue, (140, 30)) and "Option B" (yellow, (20, 90), off), a radio
+	button group.  Two SetOCGState links: at (20, 260)-(60, 280) shows
+	"Option B"; at (70, 260)-(110, 280) hides "Child <one> & co" and
+	toggles "Parent" and "Child two".
+
 test-transitions.pdf
 	Nineteen pages of 200x300 points, each of a different colour with
 	a black bar at the top left and its number. Page one has no

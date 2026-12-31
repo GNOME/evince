@@ -530,7 +530,8 @@ struct _EvJobLayers
 {
 	EvJob parent;
 
-	GtkTreeModel *model;
+	/*< private >*/
+	GListModel *model;
 };
 
 struct _EvJobLayersClass
@@ -804,6 +805,8 @@ EV_PUBLIC
 GType           ev_job_layers_get_type    (void) G_GNUC_CONST;
 EV_PUBLIC
 EvJob          *ev_job_layers_new         (EvDocument     *document);
+EV_PUBLIC
+GListModel     *ev_job_layers_get_model   (EvJobLayers    *job);
 
 /* EvJobExport */
 EV_PUBLIC

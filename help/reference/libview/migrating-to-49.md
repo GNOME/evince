@@ -41,6 +41,8 @@ The thumbnails have no frame nor output format: `ev_job_thumbnail_set_has_frame(
 
 [class@JobFonts] scans the whole document in a thread. It has no `updated` signal nor `scan_completed` field: when the job finishes, `ev_document_fonts_get_fonts()` returns all the fonts.
 
+[method@JobLayers.get_model] returns the layers, a [iface@Gio.ListModel] of `EvLayerItem`. Use it instead of the field `model`.
+
 [ctor@JobFind.new] takes `EvFindOptions` instead of `case_sensitive`, and `ev_job_find_set_options()` was removed. Use [method@JobFind.get_n_main_results] instead of `ev_job_find_get_n_results()`.
 
 ## Icons

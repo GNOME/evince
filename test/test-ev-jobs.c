@@ -833,8 +833,7 @@ test_job_layers (void)
 	EvJob *job = ev_job_layers_new (document);
 
 	run_job_and_succeed (job);
-	g_assert_nonnull (EV_JOB_LAYERS (job)->model);
-	g_assert_cmpint (gtk_tree_model_iter_n_children (EV_JOB_LAYERS (job)->model, NULL), ==, 2);
+	g_assert_cmpint (g_list_model_get_n_items (ev_job_layers_get_model (EV_JOB_LAYERS (job))), ==, 2);
 
 	g_object_unref (job);
 	g_object_unref (document);

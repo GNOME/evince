@@ -3928,87 +3928,62 @@ pdf_document_layers_has_layers (EvDocumentLayers *document)
 	return TRUE;
 }
 
-static void
-build_layers_tree (PdfDocument       *pdf_document,
-		   GtkTreeModel      *model,
-		   GtkTreeIter       *parent,
-		   PopplerLayersIter *iter)
+static GListModel *
+build_layers_list (PopplerLayersIter *iter)
 {
+	GListStore *items = g_list_store_new (EV_TYPE_LAYER_ITEM);
+
 	do {
-		GtkTreeIter        tree_iter;
+		g_autoptr (EvLayerItem) item = NULL;
+		g_autoptr (EvLayer) ev_layer = NULL;
+		g_autoptr (GListModel) children = NULL;
+		g_autofree gchar *title = NULL;
 		PopplerLayersIter *child;
-		PopplerLayer      *layer;
-		EvLayer           *ev_layer = NULL;
-		gboolean           visible;
-		gchar             *markup;
-		gint               rb_group = 0;
+		PopplerLayer *layer;
 
 		layer = poppler_layers_iter_get_layer (iter);
 		if (layer) {
-			markup = g_markup_escape_text (poppler_layer_get_title (layer), -1);
-			visible = poppler_layer_is_visible (layer);
-			rb_group = poppler_layer_get_radio_button_group_id (layer);
+			title = g_strdup (poppler_layer_get_title (layer));
 			ev_layer = ev_layer_new (poppler_layer_is_parent (layer),
-						 rb_group);
+						 poppler_layer_get_radio_button_group_id (layer));
 			g_object_set_data_full (G_OBJECT (ev_layer),
 						"poppler-layer",
 						layer,
 						(GDestroyNotify) g_object_unref);
 		} else {
-			gchar *title;
-
 			title = poppler_layers_iter_get_title (iter);
-
 			if (title == NULL)
 				continue;
-
-			markup = g_markup_escape_text (title, -1);
-			g_free (title);
-
-			visible = FALSE;
-			layer = NULL;
 		}
 
-		gtk_tree_store_append (GTK_TREE_STORE (model), &tree_iter, parent);
-		gtk_tree_store_set (GTK_TREE_STORE (model), &tree_iter,
-				    EV_DOCUMENT_LAYERS_COLUMN_TITLE, markup,
-				    EV_DOCUMENT_LAYERS_COLUMN_VISIBLE, visible,
-				    EV_DOCUMENT_LAYERS_COLUMN_ENABLED, TRUE, /* FIXME */
-				    EV_DOCUMENT_LAYERS_COLUMN_SHOWTOGGLE, (layer != NULL),
-				    EV_DOCUMENT_LAYERS_COLUMN_RBGROUP, rb_group,
-				    EV_DOCUMENT_LAYERS_COLUMN_LAYER, ev_layer,
-				    -1);
-		if (ev_layer)
-			g_object_unref (ev_layer);
-		g_free (markup);
-
 		child = poppler_layers_iter_get_child (iter);
-		if (child)
-			build_layers_tree (pdf_document, model, &tree_iter, child);
-		poppler_layers_iter_free (child);
+		if (child) {
+			children = build_layers_list (child);
+			poppler_layers_iter_free (child);
+		}
+
+		item = ev_layer_item_new (title, ev_layer, children);
+		g_list_store_append (items, item);
 	} while (poppler_layers_iter_next (iter));
+
+	return G_LIST_MODEL (items);
 }
 
-static GtkTreeModel *
+static GListModel *
 pdf_document_layers_get_layers (EvDocumentLayers *document)
 {
-	GtkTreeModel *model = NULL;
 	PdfDocument *pdf_document = PDF_DOCUMENT (document);
 	PopplerLayersIter *iter;
+	GListModel *layers;
 
 	iter = poppler_layers_iter_new (pdf_document->document);
-	if (iter) {
-		model = (GtkTreeModel *) gtk_tree_store_new (EV_DOCUMENT_LAYERS_N_COLUMNS,
-							     G_TYPE_STRING,  /* TITLE */
-							     G_TYPE_OBJECT,  /* LAYER */
-							     G_TYPE_BOOLEAN, /* VISIBLE */
-							     G_TYPE_BOOLEAN, /* ENABLED */
-							     G_TYPE_BOOLEAN, /* SHOWTOGGLE */
-							     G_TYPE_INT);    /* RBGROUP */
-		build_layers_tree (pdf_document, model, NULL, iter);
-		poppler_layers_iter_free (iter);
-	}
-	return model;
+	if (!iter)
+		return NULL;
+
+	layers = build_layers_list (iter);
+	poppler_layers_iter_free (iter);
+
+	return layers;
 }
 
 static void

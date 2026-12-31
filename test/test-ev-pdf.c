@@ -484,49 +484,83 @@ test_form_button_state (void)
 	g_object_unref (document);
 }
 
+/* The item belongs to @model */
+static EvLayerItem *
+assert_layer_item (GListModel  *model,
+		   guint        position,
+		   const gchar *title,
+		   gboolean     has_layer,
+		   guint        n_children)
+{
+	g_autoptr (EvLayerItem) item = g_list_model_get_item (model, position);
+	GListModel *children;
+
+	g_assert_true (EV_IS_LAYER_ITEM (item));
+	g_assert_cmpstr (ev_layer_item_get_title (item), ==, title);
+	g_assert_cmpint (ev_layer_item_get_layer (item) != NULL, ==, has_layer);
+
+	children = ev_layer_item_get_children (item);
+	if (n_children == 0)
+		g_assert_null (children);
+	else
+		g_assert_cmpuint (g_list_model_get_n_items (children), ==, n_children);
+
+	return item;
+}
+
+static void
+test_layers_tree (void)
+{
+	EvDocument *document = ev_test_load_document_or_fail ("test-layers.pdf");
+	EvDocumentLayers *layers = EV_DOCUMENT_LAYERS (document);
+	GListModel *model, *children;
+	EvLayerItem *item;
+	EvLayer *option_a, *option_b;
+
+	model = ev_document_layers_get_layers (layers);
+	g_assert_true (g_list_model_get_item_type (model) == EV_TYPE_LAYER_ITEM);
+	g_assert_cmpuint (g_list_model_get_n_items (model), ==, 2);
+
+	item = assert_layer_item (model, 0, "Parent", TRUE, 2);
+	children = ev_layer_item_get_children (item);
+	assert_layer_item (children, 0, "Child <one> & co", TRUE, 0);
+	assert_layer_item (children, 1, "Child two", TRUE, 0);
+
+	/* A title without a layer */
+	item = assert_layer_item (model, 1, "Options", FALSE, 2);
+	children = ev_layer_item_get_children (item);
+	option_a = ev_layer_item_get_layer (assert_layer_item (children, 0, "Option A", TRUE, 0));
+	option_b = ev_layer_item_get_layer (assert_layer_item (children, 1, "Option B", TRUE, 0));
+
+	/* A radio button group */
+	g_assert_cmpint (ev_layer_get_rb_group (option_a), !=, 0);
+	g_assert_cmpint (ev_layer_get_rb_group (option_a), ==, ev_layer_get_rb_group (option_b));
+	g_assert_true (ev_document_layers_layer_is_visible (layers, option_a));
+	g_assert_false (ev_document_layers_layer_is_visible (layers, option_b));
+	ev_document_layers_show_layer (layers, option_b);
+	g_assert_false (ev_document_layers_layer_is_visible (layers, option_a));
+	g_assert_true (ev_document_layers_layer_is_visible (layers, option_b));
+
+	g_object_unref (model);
+	g_object_unref (document);
+}
+
 static void
 test_layers (void)
 {
 	EvDocument *document = ev_test_load_document_or_fail ("test-more.pdf");
 	EvDocumentLayers *layers = EV_DOCUMENT_LAYERS (document);
-	GtkTreeModel *model;
-	GtkTreeIter iter;
-	EvLayer *visible = NULL;
-	EvLayer *hidden = NULL;
+	GListModel *model;
+	EvLayer *visible, *hidden;
 	cairo_surface_t *surface;
-	gint n = 0;
 
 	g_assert_true (EV_IS_DOCUMENT_LAYERS (document));
 	g_assert_true (ev_document_layers_has_layers (layers));
 
 	model = ev_document_layers_get_layers (layers);
-	g_assert_nonnull (model);
-	g_assert_true (gtk_tree_model_get_iter_first (model, &iter));
-	do {
-		g_autofree gchar *title = NULL;
-		gboolean is_visible, show_toggle;
-		EvLayer *layer = NULL;
-
-		gtk_tree_model_get (model, &iter,
-				    EV_DOCUMENT_LAYERS_COLUMN_TITLE, &title,
-				    EV_DOCUMENT_LAYERS_COLUMN_VISIBLE, &is_visible,
-				    EV_DOCUMENT_LAYERS_COLUMN_SHOWTOGGLE, &show_toggle,
-				    EV_DOCUMENT_LAYERS_COLUMN_LAYER, &layer,
-				    -1);
-		g_assert_true (show_toggle);
-		g_assert_nonnull (layer);
-
-		if (g_str_equal (title, "Visible layer")) {
-			g_assert_true (is_visible);
-			visible = layer;
-		} else {
-			g_assert_cmpstr (title, ==, "Hidden layer");
-			g_assert_false (is_visible);
-			hidden = layer;
-		}
-		n++;
-	} while (gtk_tree_model_iter_next (model, &iter));
-	g_assert_cmpint (n, ==, 2);
+	g_assert_cmpuint (g_list_model_get_n_items (model), ==, 2);
+	visible = ev_layer_item_get_layer (assert_layer_item (model, 0, "Visible layer", TRUE, 0));
+	hidden = ev_layer_item_get_layer (assert_layer_item (model, 1, "Hidden layer", TRUE, 0));
 
 	g_assert_true (ev_document_layers_layer_is_visible (layers, visible));
 	g_assert_false (ev_document_layers_layer_is_visible (layers, hidden));
@@ -547,8 +581,6 @@ test_layers (void)
 	ev_test_assert_pixel (surface, 100, 260, RED);
 	cairo_surface_destroy (surface);
 
-	g_object_unref (visible);
-	g_object_unref (hidden);
 	g_object_unref (model);
 	g_object_unref (document);
 
@@ -1176,6 +1208,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libdocument/pdf/forms/reset", test_form_reset);
 	g_test_add_func ("/libdocument/pdf/forms/button-state", test_form_button_state);
 	g_test_add_func ("/libdocument/pdf/layers", test_layers);
+	g_test_add_func ("/libdocument/pdf/layers-tree", test_layers_tree);
 	g_test_add_func ("/libdocument/pdf/images", test_images);
 	g_test_add_func ("/libdocument/pdf/transitions", test_transitions);
 	g_test_add_func ("/libdocument/pdf/fonts", test_fonts);

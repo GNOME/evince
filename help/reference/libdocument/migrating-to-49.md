@@ -67,6 +67,72 @@ To show the fonts, use the model in a `GtkListView` or a `GtkColumnView`. The de
 
 A backend implements `get_fonts` instead of `fill_model`.
 
+## Layers
+
+[method@DocumentLayers.get_layers] returns a [iface@Gio.ListModel] of [class@LayerItem], instead of a `GtkTreeModel`. It is a tree: the items below another one are in [property@LayerItem:children].
+
+| Evince 48 | Evince 49 |
+|---|---|
+| `EV_DOCUMENT_LAYERS_COLUMN_TITLE` | [property@LayerItem:title], which is not markup |
+| `EV_DOCUMENT_LAYERS_COLUMN_LAYER` | [property@LayerItem:layer] |
+| `EV_DOCUMENT_LAYERS_COLUMN_VISIBLE` | [method@DocumentLayers.layer_is_visible] |
+| `EV_DOCUMENT_LAYERS_COLUMN_SHOWTOGGLE` | The item has a layer. Without one, it is only a title |
+| `EV_DOCUMENT_LAYERS_COLUMN_RBGROUP` | [method@Layer.get_rb_group] |
+| `EV_DOCUMENT_LAYERS_COLUMN_ENABLED` | Removed, it was always `TRUE` |
+
+The list does not change when a layer is shown or hidden. Showing a layer hides the others in its radio button group, so ask the document again for the state of all of them.
+
+In Evince 48:
+
+```c
+static void
+print_layers (GtkTreeModel *model,
+              GtkTreeIter  *parent)
+{
+        GtkTreeIter iter;
+        gboolean valid;
+
+        valid = gtk_tree_model_iter_children (model, &iter, parent);
+        while (valid) {
+                char *title;
+                gboolean visible;
+
+                gtk_tree_model_get (model, &iter,
+                                    EV_DOCUMENT_LAYERS_COLUMN_TITLE, &title,
+                                    EV_DOCUMENT_LAYERS_COLUMN_VISIBLE, &visible,
+                                    -1);
+                g_print ("%s: %d\n", title, visible);
+                g_free (title);
+
+                print_layers (model, &iter);
+                valid = gtk_tree_model_iter_next (model, &iter);
+        }
+}
+```
+
+In Evince 49:
+
+```c
+static void
+print_layers (EvDocumentLayers *layers,
+              GListModel       *model)
+{
+        for (guint i = 0; i < g_list_model_get_n_items (model); i++) {
+                EvLayerItem *item = g_list_model_get_item (model, i);
+                EvLayer *layer = ev_layer_item_get_layer (item);
+                GListModel *children = ev_layer_item_get_children (item);
+
+                g_print ("%s: %d\n", ev_layer_item_get_title (item),
+                         layer != NULL && ev_document_layers_layer_is_visible (layers, layer));
+                if (children != NULL)
+                        print_layers (layers, children);
+                g_object_unref (item);
+        }
+}
+```
+
+To show the layers, use the model in a `GtkTreeListModel`, with a function that returns a new reference to the children of an item.
+
 ## Dates
 
 The functions and fields that used `GTime` were removed. Use the ones with [struct@GLib.DateTime]:

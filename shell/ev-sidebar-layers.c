@@ -20,8 +20,6 @@
 
 #include "config.h"
 
-#include <glib/gi18n.h>
-
 #include "ev-document-layers.h"
 #include "ev-sidebar-page.h"
 #include "ev-jobs.h"
@@ -29,10 +27,12 @@
 #include "ev-sidebar-layers.h"
 
 struct _EvSidebarLayersPrivate {
-	GtkTreeView  *tree_view;
+	GtkWidget      *list_view;
+	GtkNoSelection *model;
+	GPtrArray      *rows; /* GtkTreeExpander, the rows in use */
 
-	EvDocument   *document;
-	EvJob        *job;
+	EvDocument     *document;
+	EvJob          *job;
 };
 
 enum {
@@ -81,6 +81,14 @@ ev_sidebar_layers_dispose (GObject *object)
 }
 
 static void
+ev_sidebar_layers_finalize (GObject *object)
+{
+	g_ptr_array_unref (EV_SIDEBAR_LAYERS (object)->priv->rows);
+
+	G_OBJECT_CLASS (ev_sidebar_layers_parent_class)->finalize (object);
+}
+
+static void
 ev_sidebar_layers_get_property (GObject    *object,
 				guint       prop_id,
 				GValue     *value,
@@ -92,7 +100,7 @@ ev_sidebar_layers_get_property (GObject    *object,
 
 	switch (prop_id) {
 	        case PROP_WIDGET:
-			g_value_set_object (value, ev_sidebar_layers->priv->tree_view);
+			g_value_set_object (value, ev_sidebar_layers->priv->list_view);
 			break;
 	        default:
 			G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -120,185 +128,164 @@ ev_sidebar_layers_set_property (GObject      *object,
 	}
 }
 
-static GtkTreeModel *
-ev_sidebar_layers_create_loading_model (void)
+static gboolean
+layer_is_visible (EvSidebarLayers *ev_layers,
+		  EvLayer         *layer)
 {
-	GtkTreeModel *retval;
-	GtkTreeIter   iter;
-	gchar        *markup;
-
-	/* Creates a fake model to indicate that we're loading */
-	retval = (GtkTreeModel *)gtk_list_store_new (EV_DOCUMENT_LAYERS_N_COLUMNS,
-						     G_TYPE_STRING,
-						     G_TYPE_OBJECT,
-						     G_TYPE_BOOLEAN,
-						     G_TYPE_BOOLEAN,
-						     G_TYPE_BOOLEAN,
-						     G_TYPE_INT);
-
-	gtk_list_store_append (GTK_LIST_STORE (retval), &iter);
-	markup = g_strdup_printf ("<span size=\"larger\" style=\"italic\">%s</span>", _("Loading…"));
-	gtk_list_store_set (GTK_LIST_STORE (retval), &iter,
-			    EV_DOCUMENT_LAYERS_COLUMN_TITLE, markup,
-			    EV_DOCUMENT_LAYERS_COLUMN_VISIBLE, FALSE,
-			    EV_DOCUMENT_LAYERS_COLUMN_ENABLED, TRUE,
-			    EV_DOCUMENT_LAYERS_COLUMN_SHOWTOGGLE, FALSE,
-			    EV_DOCUMENT_LAYERS_COLUMN_RBGROUP, -1,
-			    EV_DOCUMENT_LAYERS_COLUMN_LAYER, NULL,
-			    -1);
-	g_free (markup);
-
-	return retval;
+	return ev_document_layers_layer_is_visible (EV_DOCUMENT_LAYERS (ev_layers->priv->document),
+						    layer);
 }
 
+/* The layers below a hidden one cannot be changed */
 static gboolean
-update_kids (GtkTreeModel *model,
-	     GtkTreePath  *path,
-	     GtkTreeIter  *iter,
-	     GtkTreeIter  *parent)
+row_is_enabled (EvSidebarLayers *ev_layers,
+		GtkTreeListRow  *row)
 {
-	if (gtk_tree_store_is_ancestor (GTK_TREE_STORE (model), parent, iter)) {
-		gboolean visible;
+	g_autoptr (GtkTreeListRow) parent = gtk_tree_list_row_get_parent (row);
+	g_autoptr (EvLayerItem) item = NULL;
+	EvLayer *layer;
 
-		gtk_tree_model_get (model, parent,
-				    EV_DOCUMENT_LAYERS_COLUMN_VISIBLE, &visible,
-				    -1);
-		gtk_tree_store_set (GTK_TREE_STORE (model), iter,
-				    EV_DOCUMENT_LAYERS_COLUMN_ENABLED, visible,
-				    -1);
-	}
+	if (parent == NULL)
+		return TRUE;
 
-	return FALSE;
-}
+	item = gtk_tree_list_row_get_item (parent);
+	layer = ev_layer_item_get_layer (item);
+	if (layer != NULL && !layer_is_visible (ev_layers, layer))
+		return FALSE;
 
-static gboolean
-clear_rb_group (GtkTreeModel *model,
-		GtkTreePath  *path,
-		GtkTreeIter  *iter,
-		gint         *rb_group)
-{
-	gint group;
-
-	gtk_tree_model_get (model, iter,
-			    EV_DOCUMENT_LAYERS_COLUMN_RBGROUP, &group,
-			    -1);
-
-	if (group == *rb_group) {
-		gtk_tree_store_set (GTK_TREE_STORE (model), iter,
-				    EV_DOCUMENT_LAYERS_COLUMN_VISIBLE, FALSE,
-				    -1);
-	}
-
-	return FALSE;
+	return row_is_enabled (ev_layers, parent);
 }
 
 static void
-ev_sidebar_layers_visibility_toggled (GtkCellRendererToggle *cell,
-				      gchar                 *path_str,
-				      EvSidebarLayers       *ev_layers)
+update_row (GtkTreeExpander *expander,
+	    EvSidebarLayers *ev_layers)
 {
-	GtkTreeModel *model;
-	GtkTreePath  *path;
-	GtkTreeIter   iter;
-	gboolean      visible;
-	EvLayer      *layer;
+	g_autoptr (EvLayerItem) item = gtk_tree_expander_get_item (expander);
+	GtkWidget *box = gtk_tree_expander_get_child (expander);
+	GtkWidget *check = gtk_widget_get_first_child (box);
+	EvLayer   *layer = ev_layer_item_get_layer (item);
 
-	model = gtk_tree_view_get_model (ev_layers->priv->tree_view);
+	gtk_widget_set_visible (check, layer != NULL);
+	if (layer != NULL)
+		gtk_check_button_set_active (GTK_CHECK_BUTTON (check),
+					     layer_is_visible (ev_layers, layer));
+	gtk_widget_set_sensitive (box, row_is_enabled (ev_layers,
+						       gtk_tree_expander_get_list_row (expander)));
+}
 
-	path = gtk_tree_path_new_from_string (path_str);
-	gtk_tree_model_get_iter (model, &iter, path);
-	gtk_tree_model_get (model, &iter,
-			    EV_DOCUMENT_LAYERS_COLUMN_VISIBLE, &visible,
-			    EV_DOCUMENT_LAYERS_COLUMN_LAYER, &layer,
-			    -1);
+void
+ev_sidebar_layers_update_layers_state (EvSidebarLayers *sidebar_layers)
+{
+	g_ptr_array_foreach (sidebar_layers->priv->rows, (GFunc) update_row, sidebar_layers);
+}
 
-	visible = !visible;
-	if (visible) {
-		gint rb_group;
+static void
+toggle_layer (EvSidebarLayers *ev_layers,
+	      EvLayer         *layer)
+{
+	EvDocumentLayers *document_layers = EV_DOCUMENT_LAYERS (ev_layers->priv->document);
 
-		ev_document_layers_show_layer (EV_DOCUMENT_LAYERS (ev_layers->priv->document),
-					       layer);
+	if (layer_is_visible (ev_layers, layer))
+		ev_document_layers_hide_layer (document_layers, layer);
+	else
+		ev_document_layers_show_layer (document_layers, layer);
 
-		rb_group = ev_layer_get_rb_group (layer);
-		if (rb_group) {
-			gtk_tree_model_foreach (model,
-						(GtkTreeModelForeachFunc)clear_rb_group,
-						&rb_group);
-		}
-	} else {
-		ev_document_layers_hide_layer (EV_DOCUMENT_LAYERS (ev_layers->priv->document),
-					       layer);
-	}
-
-	gtk_tree_store_set (GTK_TREE_STORE (model), &iter,
-			    EV_DOCUMENT_LAYERS_COLUMN_VISIBLE, visible,
-			    -1);
-
-	if (ev_layer_is_parent (layer)) {
-		gtk_tree_model_foreach (model,
-					(GtkTreeModelForeachFunc)update_kids,
-					&iter);
-	}
-
-	gtk_tree_path_free (path);
-	g_object_unref (layer);
+	/* It can change other layers: the ones below it, and its radio group */
+	ev_sidebar_layers_update_layers_state (ev_layers);
 
 	g_signal_emit (ev_layers, signals[LAYERS_VISIBILITY_CHANGED], 0);
 }
 
-static GtkTreeView *
-ev_sidebar_layers_create_tree_view (EvSidebarLayers *ev_layers)
+static void
+check_toggled_cb (GtkCheckButton  *check,
+		  EvSidebarLayers *ev_layers)
 {
-	GtkTreeView       *tree_view;
-	GtkTreeViewColumn *column;
-	GtkCellRenderer   *renderer;
+	GtkWidget *expander = gtk_widget_get_ancestor (GTK_WIDGET (check), GTK_TYPE_TREE_EXPANDER);
+	g_autoptr (EvLayerItem) item = gtk_tree_expander_get_item (GTK_TREE_EXPANDER (expander));
+	EvLayer *layer = ev_layer_item_get_layer (item);
 
-	tree_view = GTK_TREE_VIEW (gtk_tree_view_new ());
-	gtk_tree_view_set_headers_visible (tree_view, FALSE);
-	gtk_tree_selection_set_mode (gtk_tree_view_get_selection (tree_view),
-				     GTK_SELECTION_NONE);
+	/* update_row() also changes the button */
+	if (gtk_check_button_get_active (check) != layer_is_visible (ev_layers, layer))
+		toggle_layer (ev_layers, layer);
+}
 
+static void
+row_activated_cb (GtkListView     *list_view,
+		  guint            position,
+		  EvSidebarLayers *ev_layers)
+{
+	g_autoptr (GtkTreeListRow) row = NULL;
+	g_autoptr (EvLayerItem) item = NULL;
+	EvLayer *layer;
 
-	column = gtk_tree_view_column_new ();
+	row = g_list_model_get_item (G_LIST_MODEL (ev_layers->priv->model), position);
+	item = gtk_tree_list_row_get_item (row);
+	layer = ev_layer_item_get_layer (item);
 
-	renderer = gtk_cell_renderer_toggle_new ();
-	gtk_tree_view_column_pack_start (column, renderer, FALSE);
-	gtk_tree_view_column_set_attributes (column, renderer,
-					     "active", EV_DOCUMENT_LAYERS_COLUMN_VISIBLE,
-					     "activatable", EV_DOCUMENT_LAYERS_COLUMN_ENABLED,
-					     "visible", EV_DOCUMENT_LAYERS_COLUMN_SHOWTOGGLE,
-					     "sensitive", EV_DOCUMENT_LAYERS_COLUMN_ENABLED,
-					     NULL);
-	g_object_set (G_OBJECT (renderer),
-		      "xpad", 0,
-		      "ypad", 0,
-		      NULL);
+	if (layer != NULL && row_is_enabled (ev_layers, row))
+		toggle_layer (ev_layers, layer);
+}
 
-	g_signal_connect (renderer, "toggled",
-			  G_CALLBACK (ev_sidebar_layers_visibility_toggled),
-			  (gpointer)ev_layers);
+static void
+row_setup_cb (GtkSignalListItemFactory *factory,
+	      GtkListItem              *list_item,
+	      EvSidebarLayers          *ev_layers)
+{
+	GtkWidget *expander = gtk_tree_expander_new ();
+	GtkWidget *box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 6);
+	GtkWidget *check = gtk_check_button_new ();
+	GtkWidget *label = gtk_label_new (NULL);
 
+	gtk_label_set_ellipsize (GTK_LABEL (label), PANGO_ELLIPSIZE_END);
+	gtk_label_set_xalign (GTK_LABEL (label), 0.0);
+	gtk_accessible_update_relation (GTK_ACCESSIBLE (check),
+					GTK_ACCESSIBLE_RELATION_LABELLED_BY, label, NULL,
+					-1);
+	g_signal_connect (check, "toggled",
+			  G_CALLBACK (check_toggled_cb), ev_layers);
 
-	renderer = gtk_cell_renderer_text_new ();
-	gtk_tree_view_column_pack_start (column, renderer, TRUE);
-	gtk_tree_view_column_set_attributes (column, renderer,
-					     "markup", EV_DOCUMENT_LAYERS_COLUMN_TITLE,
-					     "sensitive", EV_DOCUMENT_LAYERS_COLUMN_ENABLED,
-					     NULL);
-	g_object_set (G_OBJECT (renderer), "ellipsize", PANGO_ELLIPSIZE_END, NULL);
+	gtk_box_append (GTK_BOX (box), check);
+	gtk_box_append (GTK_BOX (box), label);
+	gtk_tree_expander_set_child (GTK_TREE_EXPANDER (expander), box);
+	gtk_list_item_set_child (list_item, expander);
+}
 
-	gtk_tree_view_append_column (tree_view, column);
+static void
+row_bind_cb (GtkSignalListItemFactory *factory,
+	     GtkListItem              *list_item,
+	     EvSidebarLayers          *ev_layers)
+{
+	GtkTreeExpander *expander = GTK_TREE_EXPANDER (gtk_list_item_get_child (list_item));
+	GtkWidget *label = gtk_widget_get_last_child (gtk_tree_expander_get_child (expander));
+	g_autoptr (EvLayerItem) item = NULL;
 
-	return tree_view;
+	gtk_tree_expander_set_list_row (expander, gtk_list_item_get_item (list_item));
+	item = gtk_tree_expander_get_item (expander);
+	gtk_label_set_text (GTK_LABEL (label), ev_layer_item_get_title (item));
+
+	update_row (expander, ev_layers);
+	g_ptr_array_add (ev_layers->priv->rows, expander);
+}
+
+static void
+row_unbind_cb (GtkSignalListItemFactory *factory,
+	       GtkListItem              *list_item,
+	       EvSidebarLayers          *ev_layers)
+{
+	GtkTreeExpander *expander = GTK_TREE_EXPANDER (gtk_list_item_get_child (list_item));
+
+	g_ptr_array_remove_fast (ev_layers->priv->rows, expander);
+	gtk_tree_expander_set_list_row (expander, NULL);
 }
 
 static void
 ev_sidebar_layers_init (EvSidebarLayers *ev_layers)
 {
-	GtkWidget    *swindow;
-	GtkTreeModel *model;
+	GtkWidget          *swindow;
+	GtkListItemFactory *factory;
 
 	ev_layers->priv = ev_sidebar_layers_get_instance_private (ev_layers);
+	ev_layers->priv->rows = g_ptr_array_new ();
 
 	swindow = gtk_scrolled_window_new ();
 	gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (swindow),
@@ -307,16 +294,20 @@ ev_sidebar_layers_init (EvSidebarLayers *ev_layers)
 	gtk_widget_set_vexpand (swindow, TRUE);
 	gtk_widget_set_hexpand (swindow, TRUE);
 
-	/* Data Model */
-	model = ev_sidebar_layers_create_loading_model ();
-
 	/* Layers list */
-	ev_layers->priv->tree_view = ev_sidebar_layers_create_tree_view (ev_layers);
-	gtk_tree_view_set_model (ev_layers->priv->tree_view, model);
-	g_object_unref (model);
+	factory = gtk_signal_list_item_factory_new ();
+	g_signal_connect (factory, "setup", G_CALLBACK (row_setup_cb), ev_layers);
+	g_signal_connect (factory, "bind", G_CALLBACK (row_bind_cb), ev_layers);
+	g_signal_connect (factory, "unbind", G_CALLBACK (row_unbind_cb), ev_layers);
+
+	ev_layers->priv->model = gtk_no_selection_new (NULL);
+	ev_layers->priv->list_view =
+		gtk_list_view_new (GTK_SELECTION_MODEL (ev_layers->priv->model), factory);
+	g_signal_connect (ev_layers->priv->list_view, "activate",
+			  G_CALLBACK (row_activated_cb), ev_layers);
 
 	gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (swindow),
-		GTK_WIDGET (ev_layers->priv->tree_view));
+				       ev_layers->priv->list_view);
 
         gtk_box_prepend (GTK_BOX (ev_layers), swindow);
 }
@@ -329,6 +320,7 @@ ev_sidebar_layers_class_init (EvSidebarLayersClass *ev_layers_class)
 	g_object_class->get_property = ev_sidebar_layers_get_property;
 	g_object_class->set_property = ev_sidebar_layers_set_property;
 	g_object_class->dispose = ev_sidebar_layers_dispose;
+	g_object_class->finalize = ev_sidebar_layers_finalize;
 
 	g_object_class_override_property (g_object_class, PROP_WIDGET, "main-widget");
 	g_object_class_override_property (g_object_class, PROP_DOCUMENT_MODEL, "document-model");
@@ -351,59 +343,30 @@ ev_sidebar_layers_new (void)
                                          NULL));
 }
 
-static void
-update_layers_state (GtkTreeModel     *model,
-		     GtkTreeIter      *iter,
-		     EvDocumentLayers *document_layers)
+static GListModel *
+create_child_model (gpointer item,
+		    gpointer user_data)
 {
-	EvLayer    *layer;
-	gboolean    visible;
-	GtkTreeIter child_iter;
+	GListModel *children = ev_layer_item_get_children (EV_LAYER_ITEM (item));
 
-	do {
-		gtk_tree_model_get (model, iter,
-				    EV_DOCUMENT_LAYERS_COLUMN_VISIBLE, &visible,
-				    EV_DOCUMENT_LAYERS_COLUMN_LAYER, &layer,
-				    -1);
-		if (layer) {
-			gboolean layer_visible;
-
-			layer_visible = ev_document_layers_layer_is_visible (document_layers, layer);
-			if (layer_visible != visible) {
-				gtk_tree_store_set (GTK_TREE_STORE (model), iter,
-						    EV_DOCUMENT_LAYERS_COLUMN_VISIBLE, layer_visible,
-						    -1);
-			}
-			g_object_unref (layer);
-		}
-
-		if (gtk_tree_model_iter_children (model, &child_iter, iter))
-			update_layers_state (model, &child_iter, document_layers);
-	} while (gtk_tree_model_iter_next (model, iter));
-}
-
-void
-ev_sidebar_layers_update_layers_state (EvSidebarLayers *sidebar_layers)
-{
-	GtkTreeModel     *model;
-	GtkTreeIter       iter;
-	EvDocumentLayers *document_layers;
-
-	document_layers = EV_DOCUMENT_LAYERS (sidebar_layers->priv->document);
-	model = gtk_tree_view_get_model (GTK_TREE_VIEW (sidebar_layers->priv->tree_view));
-	if (gtk_tree_model_get_iter_first (model, &iter))
-		update_layers_state (model, &iter, document_layers);
+	return children != NULL ? g_object_ref (children) : NULL;
 }
 
 static void
 job_finished_callback (EvJobLayers     *job,
 		       EvSidebarLayers *sidebar_layers)
 {
-	EvSidebarLayersPrivate *priv;
+	EvSidebarLayersPrivate *priv = sidebar_layers->priv;
+	GListModel *layers = ev_job_layers_get_model (job);
 
-	priv = sidebar_layers->priv;
+	if (layers != NULL) {
+		g_autoptr (GtkTreeListModel) tree = NULL;
 
-	gtk_tree_view_set_model (GTK_TREE_VIEW (priv->tree_view), job->model);
+		tree = gtk_tree_list_model_new (g_object_ref (layers),
+						FALSE, FALSE,
+						create_child_model, NULL, NULL);
+		gtk_no_selection_set_model (priv->model, G_LIST_MODEL (tree));
+	}
 
 	g_clear_object (&priv->job);
 }
@@ -420,7 +383,7 @@ ev_sidebar_layers_document_changed_cb (EvDocumentModel *model,
 		return;
 
 	if (priv->document) {
-		gtk_tree_view_set_model (GTK_TREE_VIEW (priv->tree_view), NULL);
+		gtk_no_selection_set_model (priv->model, NULL);
 		g_object_unref (priv->document);
 	}
 

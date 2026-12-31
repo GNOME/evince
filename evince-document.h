@@ -47,6 +47,7 @@
 #include <libdocument/ev-image.h>
 #include <libdocument/ev-init.h>
 #include <libdocument/ev-layer.h>
+#include <libdocument/ev-layer-item.h>
 #include <libdocument/ev-link-action.h>
 #include <libdocument/ev-link-dest.h>
 #include <libdocument/ev-link.h>

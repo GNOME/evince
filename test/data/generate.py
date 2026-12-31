@@ -603,6 +603,51 @@ def make_more_pdf():
     w.write(out('test-more.pdf'), catalog)
 
 
+def make_layers_pdf():
+    w = PDFWriter()
+    catalog = w.reserve()
+    pages = w.reserve()
+    page = w.reserve()
+    names = ['Parent', 'Child <one> & co', 'Child two', 'Option A',
+             'Option B']
+    ocgs = [w.add('<< /Type /OCG /Name (%s) >>' % name) for name in names]
+    parent, one, two, opt_a, opt_b = ocgs
+    # Squares of 30 points, top left at (20, 30), (60, 30), (100, 30),
+    # (140, 30) and (20, 90)
+    colours = ['0.5 g', '1 0 0 rg', '0 1 0 rg', '0 0 1 rg', '1 1 0 rg']
+    boxes = ['20 240', '60 240', '100 240', '140 240', '20 180']
+    content = w.stream('', '\n'.join(
+        '/OC /OC%d BDC %s %s 30 30 re f EMC' % (i, colours[i], boxes[i])
+        for i in range(len(ocgs))))
+
+    def link(rect, state):
+        return w.add('<< /Type /Annot /Subtype /Link /Border [0 0 0] '
+                     '/Rect [%s] /A << /S /SetOCGState /State [%s] >> >>'
+                     % (rect, state))
+
+    links = [
+        link('20 20 60 40', '/ON %d 0 R' % opt_b),
+        link('70 20 110 40', '/OFF %d 0 R /Toggle %d 0 R %d 0 R'
+             % (one, parent, two)),
+    ]
+    properties = ' '.join('/OC%d %d 0 R' % (i, n) for i, n in enumerate(ocgs))
+    w.set(page, '<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %d %d] '
+                '/Resources << /Properties << %s >> >> /Contents %d 0 R '
+                '/Annots [%s] >>'
+                % (pages, WIDTH, HEIGHT, properties, content,
+                   ' '.join('%d 0 R' % n for n in links)))
+    w.set(pages, '<< /Type /Pages /Kids [%d 0 R] /Count 1 >>' % page)
+    w.set(catalog, '<< /Type /Catalog /Pages %d 0 R '
+                   '/OCProperties << /OCGs [%s] '
+                   '/D << /Order [%d 0 R [%d 0 R %d 0 R] '
+                   '[(Options) %d 0 R %d 0 R]] '
+                   '/RBGroups [[%d 0 R %d 0 R]] /OFF [%d 0 R %d 0 R] >> >> >>'
+                   % (pages, ' '.join('%d 0 R' % n for n in ocgs),
+                      parent, one, two, opt_a, opt_b, opt_a, opt_b,
+                      two, opt_b))
+    w.write(out('test-layers.pdf'), catalog)
+
+
 def make_transitions_pdf():
     w = PDFWriter()
     catalog = w.reserve()
@@ -1139,6 +1184,7 @@ def main():
     make_password_pdf()
     make_features_pdf()
     make_more_pdf()
+    make_layers_pdf()
     make_transitions_pdf()
     make_bad_links_pdf()
     make_bad_xmp_pdf()
