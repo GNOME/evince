@@ -342,9 +342,14 @@ ev_annotation_get_page_index (EvAnnotation *annot)
  * @annot: an #EvAnnotation
  * @other: another #EvAnnotation
  *
- * Compare @annot and @other.
+ * Compare @annot and @other. Two annotations are equal if they have the
+ * same name, even if they are different annotations: the names come from
+ * the document, which may repeat them.
  *
  * Returns: %TRUE if @annot is equal to @other, %FALSE otherwise
+ *
+ * Deprecated: 49.0: Compare the pointers to check for the same annotation,
+ * or the result of ev_annotation_get_name() to compare the names.
  */
 gboolean
 ev_annotation_equal (EvAnnotation *annot,

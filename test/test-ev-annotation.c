@@ -104,10 +104,12 @@ test_annotation_base (void)
 	assert_notified (log, "rgba;");
 
 	/* Annotations are equal when they have the same name */
+G_GNUC_BEGIN_IGNORE_DEPRECATIONS
 	g_assert_true (ev_annotation_equal (annot, annot));
 	g_assert_false (ev_annotation_equal (annot, other));
 	ev_annotation_set_name (other, "annot-1");
 	g_assert_true (ev_annotation_equal (annot, other));
+G_GNUC_END_IGNORE_DEPRECATIONS
 
 	g_signal_handlers_disconnect_by_data (annot, log);
 	g_string_free (log, TRUE);
