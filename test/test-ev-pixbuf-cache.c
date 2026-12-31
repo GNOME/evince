@@ -456,6 +456,35 @@ test_selection_cleared_while_rendering (void)
 	selection_fixture_clear (&f);
 }
 
+/* The DjVu backend does not render selections, only tells their region:
+ * selecting raised criticals */
+static void
+test_selection_not_rendered (void)
+{
+	SelectionFixture f;
+
+	if (!EV_TEST_HAVE_DJVU) {
+		g_test_skip ("The DjVu backend is not built");
+		return;
+	}
+
+	if (!selection_fixture_init (&f, "shapes.djvu", 1))
+		return;
+
+	render_page (&f, NULL);
+	ev_pixbuf_cache_set_selection_list (f.cache, &page_selection_list);
+	g_assert_null (get_selection_texture (&f));
+	g_assert_nonnull (ev_pixbuf_cache_get_selection_region (f.cache, SELECTION_PAGE, 1.));
+
+	/* Selected when the page is rendered */
+	ev_pixbuf_cache_reload_page (f.cache, NULL, SELECTION_PAGE, 0, 1.);
+	wait_for_queued_jobs (f.document);
+	g_assert_null (get_selection_texture (&f));
+	g_assert_nonnull (ev_pixbuf_cache_get_selection_region (f.cache, SELECTION_PAGE, 1.));
+
+	selection_fixture_clear (&f);
+}
+
 int
 main (int argc,
       char *argv[])
@@ -475,6 +504,7 @@ main (int argc,
 	g_test_add_data_func ("/libview/pixbuf-cache/selection-reload/2", GINT_TO_POINTER (2), test_selection_reload);
 	g_test_add_func ("/libview/pixbuf-cache/selection-made-while-rendering", test_selection_made_while_rendering);
 	g_test_add_func ("/libview/pixbuf-cache/selection-cleared-while-rendering", test_selection_cleared_while_rendering);
+	g_test_add_func ("/libview/pixbuf-cache/selection-not-rendered", test_selection_not_rendered);
 
 	result = g_test_run ();
 

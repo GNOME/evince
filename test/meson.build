@@ -104,7 +104,7 @@ if enable_pdf
         gthread_dep,
         m_dep,
       ],
-      c_args: ['-DEVINCE_COMPILATION'],
+      c_args: test_backend_cflags + ['-DEVINCE_COMPILATION'],
     )
 
     test(
