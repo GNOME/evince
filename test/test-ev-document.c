@@ -329,6 +329,10 @@ test_password_stream (void)
 	EvDocument *document;
 
 	g_assert_nonnull (stream);
+	if (ev_test_loads_in_sandbox ("shapes.pdf")) {
+		ev_test_assert_stream_refused (G_INPUT_STREAM (stream));
+		return;
+	}
 	document = ev_document_factory_get_document_for_stream (G_INPUT_STREAM (stream),
 								"application/pdf",
 								EV_DOCUMENT_LOAD_FLAG_NONE,

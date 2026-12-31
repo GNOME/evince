@@ -988,6 +988,15 @@ test_factory_stream (void)
 
 	stream = g_file_read (file, NULL, &error);
 	g_assert_no_error (error);
+	g_assert_true (g_file_get_contents (path, &contents, &length, &error));
+	memory = g_memory_input_stream_new_from_data (contents, length, g_free);
+
+	if (ev_test_loads_in_sandbox ("shapes.pdf")) {
+		ev_test_assert_stream_refused (G_INPUT_STREAM (stream));
+		ev_test_assert_stream_refused (memory);
+		return;
+	}
+
 	document = ev_document_factory_get_document_for_stream (G_INPUT_STREAM (stream),
 								"application/pdf",
 								EV_DOCUMENT_LOAD_FLAG_NONE,
@@ -995,9 +1004,6 @@ test_factory_stream (void)
 	g_assert_no_error (error);
 	g_assert_cmpint (ev_document_get_n_pages (document), ==, 2);
 	g_object_unref (document);
-
-	g_assert_true (g_file_get_contents (path, &contents, &length, &error));
-	memory = g_memory_input_stream_new_from_data (contents, length, g_free);
 
 	/* Other streams need it */
 	g_assert_null (ev_document_factory_get_document_for_stream (memory, NULL,
@@ -1099,14 +1105,18 @@ test_factory_encrypted (void)
 
 	stream = g_file_read (file, NULL, &error);
 	g_assert_no_error (error);
-	document = ev_document_factory_get_document_for_stream (G_INPUT_STREAM (stream),
-								"application/pdf",
-								EV_DOCUMENT_LOAD_FLAG_NONE,
-								NULL, &error);
-	g_assert_error (error, EV_DOCUMENT_ERROR, EV_DOCUMENT_ERROR_ENCRYPTED);
-	g_clear_error (&error);
-	g_assert_nonnull (document);
-	g_clear_object (&document);
+	if (ev_test_loads_in_sandbox ("shapes.pdf")) {
+		ev_test_assert_stream_refused (G_INPUT_STREAM (stream));
+	} else {
+		document = ev_document_factory_get_document_for_stream (G_INPUT_STREAM (stream),
+									"application/pdf",
+									EV_DOCUMENT_LOAD_FLAG_NONE,
+									NULL, &error);
+		g_assert_error (error, EV_DOCUMENT_ERROR, EV_DOCUMENT_ERROR_ENCRYPTED);
+		g_clear_error (&error);
+		g_assert_nonnull (document);
+		g_clear_object (&document);
+	}
 
 	fd = g_open (path, O_RDONLY, 0);
 	document = ev_document_factory_get_document_for_fd (fd, "application/pdf",

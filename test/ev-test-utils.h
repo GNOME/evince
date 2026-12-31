@@ -49,6 +49,7 @@ void             ev_test_assert_pixel           (cairo_surface_t *surface,
 gboolean         ev_test_can_decode_images      (void);
 gboolean         ev_test_loads_in_sandbox       (const gchar     *filename);
 gboolean         ev_test_document_is_sandboxed  (EvDocument      *document);
+void             ev_test_assert_stream_refused  (GInputStream    *stream);
 gboolean         ev_test_init_gtk               (void);
 void             ev_test_ignore_leaks           (gboolean         ignore);
 gdouble          ev_test_change_monitor_scale   (gdouble          new_scale);

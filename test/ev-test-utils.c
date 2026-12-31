@@ -215,6 +215,19 @@ ev_test_document_is_sandboxed (EvDocument *document)
 	return g_str_has_prefix (G_OBJECT_TYPE_NAME (document), "EvSandboxDocument");
 }
 
+/* The helper gets documents as files.  An unavailable sandbox gives the
+ * same error, so check ev_test_loads_in_sandbox() before */
+void
+ev_test_assert_stream_refused (GInputStream *stream)
+{
+	g_autoptr(GError) error = NULL;
+
+	g_assert_null (ev_document_factory_get_document_for_stream (stream, "application/pdf",
+								    EV_DOCUMENT_LOAD_FLAG_NONE,
+								    NULL, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED);
+}
+
 /* gtk_init_check() returns TRUE when it is called again after it failed,
  * so the tests would go on without a display */
 gboolean

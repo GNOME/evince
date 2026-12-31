@@ -570,8 +570,14 @@ test_job_load_gfile_stream_fd (void)
 	g_assert_no_error (error);
 	job = ev_job_load_stream_new (G_INPUT_STREAM (stream), EV_DOCUMENT_LOAD_FLAG_NONE);
 	ev_job_load_stream_set_mime_type (EV_JOB_LOAD_STREAM (job), "application/pdf");
-	run_job_and_succeed (job);
-	g_assert_cmpint (ev_document_get_n_pages (job->document), ==, 2);
+	if (ev_test_loads_in_sandbox ("shapes.pdf")) {
+		/* The sandbox does not load streams */
+		g_assert_cmpint (run_job (job), ==, 1);
+		g_assert_error (job->error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED);
+	} else {
+		run_job_and_succeed (job);
+		g_assert_cmpint (ev_document_get_n_pages (job->document), ==, 2);
+	}
 	g_object_unref (job);
 
 	/* The job duplicates the descriptor, so the caller keeps its own */
