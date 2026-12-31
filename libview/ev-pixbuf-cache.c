@@ -305,7 +305,7 @@ copy_job_to_job_info (EvJobRenderTexture *job_render,
 		g_clear_pointer (&job_info->selection_region, cairo_region_destroy);
 
 		job_info->selection_points = job_render->selection_points;
-		job_info->selection_scale = job_render->scale * job_info->device_scale;
+		job_info->selection_scale = job_render->scale;
 		g_assert (job_info->selection_points.x1 >= 0);
 
 		job_info->selection_region_points = job_render->selection_points;
@@ -882,7 +882,7 @@ new_selection_surface_needed (EvPixbufCache *pixbuf_cache,
 			      gfloat         scale)
 {
 	if (job_info->selection_texture)
-		return job_info->selection_scale != scale;
+		return job_info->selection_scale != scale * job_info->device_scale;
 	return job_info->points_set;
 }
 
