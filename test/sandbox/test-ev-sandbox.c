@@ -6221,38 +6221,53 @@ test_export_xps (gconstpointer data)
 	remove_dir (dir);
 }
 
+/*
+ * A DVI document in @dir with a PostScript figure, figure.eps.  Returns
+ * its path, or %NULL if TeX is not installed.
+ */
+static gchar *
+make_figure_dvi (const gchar *dir)
+{
+	const gchar *argv[] = { "tex", "-interaction=nonstopmode", "figure.tex", NULL };
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *tex = g_find_program_in_path ("tex");
+	g_autofree gchar *source = g_build_filename (dir, "figure.tex", NULL);
+	g_autofree gchar *figure = g_build_filename (dir, "figure.eps", NULL);
+
+	if (tex == NULL || !have_tex_file ("plain.tex"))
+		return NULL;
+
+	g_file_set_contents (source, DVI_FIGURE_TEX, -1, &error);
+	g_assert_no_error (error);
+	g_file_set_contents (figure, DVI_FIGURE_EPS, -1, &error);
+	g_assert_no_error (error);
+	g_assert_true (run_in_dir (dir, argv));
+
+	return g_build_filename (dir, "figure.dvi", NULL);
+}
+
 /* Figures included with \special{psfile=...} are files next to the DVI */
 static void
 test_document_dir_dvi (gconstpointer data)
 {
 	EvSandboxMethod method = GPOINTER_TO_INT (data);
-	const gchar *argv[] = { "tex", "-interaction=nonstopmode", "figure.tex", NULL };
 	g_autoptr(GError) error = NULL;
-	g_autofree gchar *tex = g_find_program_in_path ("tex");
 	g_autofree gchar *dir = NULL;
 	g_autofree gchar *path = NULL;
 	g_autofree gchar *uri = NULL;
-	g_autofree gchar *file = NULL;
 	cairo_surface_t *surface;
 	EvDocument *reference;
 
 	if (!require_method (method) || !require_backend ("shapes.dvi"))
 		return;
-	if (tex == NULL) {
-		g_test_skip ("TeX not installed");
-		return;
-	}
 
 	dir = make_temp_dir ("ev-sandbox-dvi-XXXXXX");
-	file = g_build_filename (dir, "figure.tex", NULL);
-	g_file_set_contents (file, DVI_FIGURE_TEX, -1, &error);
-	g_assert_no_error (error);
-	g_free (file);
-	file = g_build_filename (dir, "figure.eps", NULL);
-	g_file_set_contents (file, DVI_FIGURE_EPS, -1, &error);
-	g_assert_no_error (error);
-	g_assert_true (run_in_dir (dir, argv));
-	path = g_build_filename (dir, "figure.dvi", NULL);
+	path = make_figure_dvi (dir);
+	if (path == NULL) {
+		g_test_skip ("TeX not installed");
+		remove_dir (dir);
+		return;
+	}
 	uri = g_filename_to_uri (path, NULL, NULL);
 
 	/* The control: without libspectre the figure is never drawn */
@@ -6260,15 +6275,98 @@ test_document_dir_dvi (gconstpointer data)
 	g_assert_no_error (error);
 	surface = render_page (reference, 0, 0, 1.0);
 	g_object_unref (reference);
-	if (count_red (surface) < 1000) {
-		cairo_surface_destroy (surface);
+	if (count_red (surface) < 1000)
 		g_test_skip ("The DVI backend does not draw PostScript figures");
+	else
+		assert_renders_as_in_process (method, path);
+	cairo_surface_destroy (surface);
+	remove_dir (dir);
+}
+
+/* Exports @path to @filename in-process and in the sandbox */
+static void
+assert_exports_figure (EvSandboxMethod method,
+		       const gchar    *path,
+		       const gchar    *filename)
+{
+	g_autofree gchar *uri = g_filename_to_uri (path, NULL, NULL);
+	g_autofree gchar *exported_path = g_canonicalize_filename (filename, NULL);
+	g_autofree gchar *exported_uri = g_filename_to_uri (exported_path, NULL, NULL);
+	guint i;
+
+	for (i = 0; i < 2; i++) {
+		g_autoptr(GError) error = NULL;
+		cairo_surface_t *surface;
+		EvDocument *document, *exported;
+
+		g_test_message ("%s to %s, %s", path, filename, i == 0 ? "in-process" : "in the helper");
+		document = i == 0 ? ev_document_factory_get_document (uri, &error) :
+			load_sandboxed_path (method, path, &error);
+		g_assert_no_error (error);
+		export_document (document, EV_FILE_FORMAT_PDF, filename);
+		g_object_unref (document);
+
+		exported = ev_document_factory_get_document (exported_uri, &error);
+		g_assert_no_error (error);
+		surface = render_page (exported, 0, 0, 1.0);
+		g_assert_cmpuint (count_red (surface), >, 1000);
+		cairo_surface_destroy (surface);
+		g_object_unref (exported);
+		g_unlink (exported_path);
+	}
+}
+
+/*
+ * dvipdfm finds the figures from the directory of the document too, also
+ * if the document is compressed.  It needs no libspectre for them.
+ */
+static void
+test_document_dir_dvi_export (gconstpointer data)
+{
+	EvSandboxMethod method = GPOINTER_TO_INT (data);
+	const gchar *gzip_argv[] = { "gzip", "figure.dvi", NULL };
+	g_autofree gchar *dvipdfm = g_find_program_in_path ("dvipdfm");
+	g_autofree gchar *gs = g_find_program_in_path ("gs");
+	g_autofree gchar *gzip = g_find_program_in_path ("gzip");
+	g_autofree gchar *cwd = g_get_current_dir ();
+	g_autofree gchar *dir = NULL;
+	g_autofree gchar *output_dir = NULL;
+	g_autofree gchar *output = NULL;
+	g_autofree gchar *path = NULL;
+
+	if (!require_method (method) || !require_backend ("shapes.dvi") ||
+	    !require_backend ("shapes.pdf"))
+		return;
+	if (dvipdfm == NULL || gs == NULL) {
+		g_test_skip ("dvipdfm or Ghostscript not installed");
+		return;
+	}
+
+	dir = make_temp_dir ("ev-sandbox-dvi-XXXXXX");
+	path = make_figure_dvi (dir);
+	if (path == NULL) {
+		g_test_skip ("TeX not installed");
 		remove_dir (dir);
 		return;
 	}
-	cairo_surface_destroy (surface);
 
-	assert_renders_as_in_process (method, path);
+	output_dir = make_temp_dir ("ev-sandbox-dvi-output-XXXXXX");
+	output = g_build_filename (output_dir, "exported.pdf", NULL);
+	assert_exports_figure (method, path, output);
+
+	/* A relative name is from the working directory of the caller */
+	g_assert_cmpint (g_chdir (output_dir), ==, 0);
+	assert_exports_figure (method, path, "exported.pdf");
+	g_assert_cmpint (g_chdir (cwd), ==, 0);
+
+	if (gzip != NULL) {
+		g_autofree gchar *compressed = g_strconcat (path, ".gz", NULL);
+
+		g_assert_true (run_in_dir (dir, gzip_argv));
+		assert_exports_figure (method, compressed, output);
+	}
+
+	remove_dir (output_dir);
 	remove_dir (dir);
 }
 
@@ -6597,6 +6695,7 @@ add_tests (const gchar    *prefix,
 		{ "transitions", test_transitions },
 		{ "document-dir-djvu", test_document_dir_djvu },
 		{ "document-dir-dvi", test_document_dir_dvi },
+		{ "document-dir-dvi-export", test_document_dir_dvi_export },
 		{ "document-dir-home", test_document_dir_home },
 		{ "document-dir-read-only", test_document_dir_read_only },
 	};

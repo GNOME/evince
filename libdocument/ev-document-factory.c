@@ -235,6 +235,12 @@ new_document_for_uri (const char        *uri,
 
 	*compression = get_compression_from_mime_type (mime_type);
 
+	/* The backend only loads the uncompressed copy, but the files that
+	 * the document refers to are next to the original */
+	if (*compression != EV_COMPRESSION_NONE)
+		g_object_set_data_full (G_OBJECT (document), "uri-compressed",
+					g_strdup (uri), g_free);
+
 	g_free (mime_type);
 
         return document;

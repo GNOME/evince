@@ -303,7 +303,8 @@ dvi_document_file_exporter_begin (EvFileExporter        *exporter,
 
 	if (dvi_document->exporter_filename)
 		g_free (dvi_document->exporter_filename);
-	dvi_document->exporter_filename = g_strdup (fc->filename);
+	/* Relative to the caller's directory, not to the one of dvipdfm */
+	dvi_document->exporter_filename = g_canonicalize_filename (fc->filename, NULL);
 
 	if (dvi_document->exporter_opts) {
 		g_string_free (dvi_document->exporter_opts, TRUE);
@@ -323,23 +324,25 @@ dvi_document_file_exporter_do_page (EvFileExporter  *exporter,
 static void
 dvi_document_file_exporter_end (EvFileExporter *exporter)
 {
-	DviDocument *dvi_document = DVI_DOCUMENT(exporter);
-	const gchar *filename = dvi_document->context->filename;
+	DviDocument *dvi_document = DVI_DOCUMENT (exporter);
+	const gchar *uri = g_object_get_data (G_OBJECT (exporter), "uri-compressed");
 	gchar *argv[] = {
 		"dvipdfm",
 		"-s", dvi_document->exporter_opts->str, /* 1,2,.. */
 		"-o", dvi_document->exporter_filename,
-		(gchar *) filename,
+		dvi_document->context->filename,
 		NULL
 	};
-	gchar *directory;
+	gchar *filename, *directory;
 	gchar **env;
 	gint exit_stat;
 	GError *err = NULL;
 	gboolean success;
 
 	/* dvipdfm looks for the figures in its working directory, where it
-	 * must not leave a missfont.log */
+	 * must not leave a missfont.log: the one of the original document,
+	 * not of its uncompressed copy */
+	filename = g_filename_from_uri (uri != NULL ? uri : dvi_document->uri, NULL, NULL);
 	directory = g_path_get_dirname (filename);
 	env = g_environ_setenv (g_get_environ (), "MISSFONT_LOG", "/dev/null", TRUE);
 	success = g_spawn_sync (directory, argv, env,
@@ -350,6 +353,7 @@ dvi_document_file_exporter_end (EvFileExporter *exporter)
 				&err);
 	g_strfreev (env);
 	g_free (directory);
+	g_free (filename);
 
 	if (success == FALSE) {
 		g_warning ("Error: %s", err->message);
