@@ -12,6 +12,10 @@ leak:paperinit
 # GTK 3: the print dialog's printer option widgets
 leak:gtk_printer_option_widget_set_source
 
+# GTK 3: the settings that the print dialog reads when another printer is
+# selected
+leak:gtk_print_unix_dialog_set_settings
+
 # GTK 3: a GScanner token string, parsing the key bindings of a CSS
 # provider
 leak:gtk_binding_entry_add_signal_from_string

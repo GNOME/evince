@@ -3654,13 +3654,18 @@ static void
 ev_window_print_cancel (EvWindow *ev_window)
 {
 	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
-	EvPrintOperation *op;
+	GList *l;
 
 	if (!priv->print_queue)
 		return;
 
-	while ((op = g_queue_peek_tail (priv->print_queue))) {
-		ev_print_operation_cancel (op);
+	/* The jobs leave the queue when they are done, now or later */
+	l = priv->print_queue->tail;
+	while (l != NULL) {
+		GList *prev = l->prev;
+
+		ev_print_operation_cancel (l->data);
+		l = prev;
 	}
 }
 

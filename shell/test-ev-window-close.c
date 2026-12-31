@@ -18,10 +18,15 @@
 
 #include <config.h>
 
+#include <glib/gstdio.h>
 #include <gtk/gtk.h>
+#if GTKUNIXPRINT_ENABLED
+#include <gtk/gtkunixprint.h>
+#endif
 
 #include "ev-application.h"
 #include "ev-init.h"
+#include "ev-progress-message-area.h"
 #include "ev-window.h"
 
 static gboolean
@@ -99,6 +104,147 @@ test_window_close_help_overlay (void)
 	g_object_unref (provider);
 }
 
+#if GTKUNIXPRINT_ENABLED
+static GtkWidget *
+find_widget_of_type (GtkWidget *widget,
+		     GType      type)
+{
+	GtkWidget *found = NULL;
+	GList     *children, *l;
+
+	if (G_TYPE_CHECK_INSTANCE_TYPE (widget, type))
+		return widget;
+
+	if (!GTK_IS_CONTAINER (widget))
+		return NULL;
+
+	children = gtk_container_get_children (GTK_CONTAINER (widget));
+	for (l = children; l != NULL && found == NULL; l = l->next)
+		found = find_widget_of_type (l->data, type);
+	g_list_free (children);
+
+	return found;
+}
+
+static GtkWidget *
+wait_for_widget (GtkWidget *window,
+		 GType      type)
+{
+	GtkWidget *widget = NULL;
+	guint      i;
+
+	for (i = 0; i < 1000 && widget == NULL; i++) {
+		run_main_loop (10);
+		widget = find_widget_of_type (window, type);
+	}
+	g_assert_nonnull (widget);
+
+	return widget;
+}
+
+static GtkWidget *
+wait_for_dialog (GtkWidget *window,
+		 GType      type)
+{
+	GtkWidget *dialog = NULL;
+	guint      i;
+
+	for (i = 0; i < 1000 && dialog == NULL; i++) {
+		GList *toplevels, *l;
+
+		toplevels = gtk_window_list_toplevels ();
+		for (l = toplevels; l != NULL && dialog == NULL; l = l->next) {
+			if (G_TYPE_CHECK_INSTANCE_TYPE (l->data, type) &&
+			    gtk_window_get_transient_for (l->data) == GTK_WINDOW (window))
+				dialog = l->data;
+		}
+		g_list_free (toplevels);
+		if (dialog == NULL)
+			run_main_loop (10);
+	}
+	g_assert_nonnull (dialog);
+
+	return dialog;
+}
+
+static gboolean
+select_print_to_file (GtkPrintUnixDialog *dialog,
+		      const gchar        *output_uri)
+{
+	/* The name is translated */
+	const gchar      *name = g_dgettext ("gtk30", "Print to File");
+	GtkPrintSettings *settings = gtk_print_settings_new ();
+	gboolean          selected = FALSE;
+	guint             i;
+
+	gtk_print_settings_set_printer (settings, name);
+	gtk_print_settings_set (settings, GTK_PRINT_SETTINGS_OUTPUT_URI, output_uri);
+	gtk_print_unix_dialog_set_settings (dialog, settings);
+	g_object_unref (settings);
+
+	for (i = 0; i < 1000 && !selected; i++) {
+		GtkPrinter *printer;
+
+		run_main_loop (10);
+		printer = gtk_print_unix_dialog_get_selected_printer (dialog);
+		selected = printer != NULL &&
+			g_strcmp0 (gtk_printer_get_name (printer), name) == 0;
+	}
+
+	return selected;
+}
+
+/* The window waited for the print job to be cancelled without returning to
+ * the main loop, where it is cancelled */
+static void
+test_window_close_cancel_print (gconstpointer data)
+{
+	GtkWidget *window;
+	GtkWidget *dialog;
+	GtkWidget *button;
+	GError    *error = NULL;
+	gchar     *dir, *output, *output_uri;
+	guint      i;
+
+	dir = g_dir_make_tmp ("test-ev-window-XXXXXX", &error);
+	g_assert_no_error (error);
+	output = g_build_filename (dir, "output.pdf", NULL);
+	output_uri = g_filename_to_uri (output, NULL, &error);
+	g_assert_no_error (error);
+
+	window = ev_window_new ();
+	g_object_add_weak_pointer (G_OBJECT (window), (gpointer *) &window);
+	ev_window_open_uri (EV_WINDOW (window), data, NULL,
+			    EV_WINDOW_MODE_NORMAL, NULL);
+	gtk_window_present (GTK_WINDOW (window));
+	for (i = 0; i < 1000 && !g_action_group_get_action_enabled (G_ACTION_GROUP (window), "print"); i++)
+		run_main_loop (10);
+
+	g_action_group_activate_action (G_ACTION_GROUP (window), "print", NULL);
+	dialog = wait_for_dialog (window, GTK_TYPE_PRINT_UNIX_DIALOG);
+	/* Never print on a real printer */
+	g_assert_true (select_print_to_file (GTK_PRINT_UNIX_DIALOG (dialog), output_uri));
+	gtk_dialog_response (GTK_DIALOG (dialog), GTK_RESPONSE_OK);
+	wait_for_widget (window, EV_TYPE_PROGRESS_MESSAGE_AREA);
+
+	g_action_group_activate_action (G_ACTION_GROUP (window), "close", NULL);
+	dialog = wait_for_dialog (window, GTK_TYPE_MESSAGE_DIALOG);
+	button = gtk_dialog_get_widget_for_response (GTK_DIALOG (dialog), GTK_RESPONSE_NO);
+	g_assert_nonnull (button);
+	gtk_button_clicked (GTK_BUTTON (button));
+
+	for (i = 0; i < 1000 && window != NULL; i++)
+		run_main_loop (10);
+	g_assert_null (window);
+	g_assert_false (g_file_test (output, G_FILE_TEST_EXISTS));
+
+	g_rmdir (dir);
+	g_free (output_uri);
+	g_free (output);
+	g_free (dir);
+}
+#endif /* GTKUNIXPRINT_ENABLED */
+
 int
 main (int argc, char *argv[])
 {
@@ -136,6 +282,10 @@ main (int argc, char *argv[])
 	g_test_add_data_func ("/shell/window/close-while-loading-remote",
 			      "resource:///org/gnome/evince/ui/thumbnail-frame.png",
 			      test_window_close_while_loading);
+#if GTKUNIXPRINT_ENABLED
+	g_test_add_data_func ("/shell/window/close-cancel-print",
+			      local_uri, test_window_close_cancel_print);
+#endif
 
 	result = g_test_run ();
 

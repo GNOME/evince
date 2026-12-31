@@ -120,7 +120,7 @@ test_ev_window_close = executable(
   'test-ev-window-close',
   sources: evince_sources + files('test-ev-window-close.c'),
   include_directories: top_inc,
-  dependencies: evince_deps,
+  dependencies: evince_deps + [gtk_unix_print_dep],
   c_args: evince_cflags + ['-DEV_TEST_PDF="@0@"'.format(meson.project_source_root() / 'test' / 'data' / 'shapes.pdf')],
 )
 
