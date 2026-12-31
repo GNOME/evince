@@ -27,8 +27,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: evince\n"
 "Report-Msgid-Bugs-To: https://gitlab.gnome.org/GNOME/evince/issues/\n"
-"POT-Creation-Date: 2026-12-26 18:22+0000\n"
-"PO-Revision-Date: 2026-12-27 11:36-0300\n"
+"POT-Creation-Date: 2026-12-30 12:36+0000\n"
+"PO-Revision-Date: 2026-12-31 03:22-0300\n"
 "Last-Translator: Juliano de Souza Camargo <julianosc@pm.me>\n"
 "Language-Team: Brazilian Portuguese <https://br.gnome.org/traducao/>\n"
 "Language: pt_BR\n"
@@ -86,11 +86,11 @@ msgstr "Revistas em quadrinhos"
 msgid "Adds support for reading comic books"
 msgstr "Adiciona suporte para leitura de revistas em quadrinhos"
 
-#: backend/djvu/djvu-document.c:184
+#: backend/djvu/djvu-document.c:188
 msgid "DjVu document has incorrect format"
 msgstr "O documento DjVu está num formato incorreto"
 
-#: backend/djvu/djvu-document.c:271
+#: backend/djvu/djvu-document.c:275
 msgid ""
 "The document is composed of several files. One or more of these files cannot "
 "be accessed."
@@ -107,7 +107,7 @@ msgstr "Documentos DjVu"
 msgid "Adds support for reading DjVu documents"
 msgstr "Adiciona suporte para leitura de documentos DjVu"
 
-#: backend/dvi/dvi-document.c:111
+#: backend/dvi/dvi-document.c:112
 msgid "DVI document has incorrect format"
 msgstr "O documento DVI está num formato incorreto"
 
@@ -204,7 +204,7 @@ msgstr "Sem nome"
 #. Author: None
 #. Keywords: None
 #.
-#: backend/pdf/ev-poppler.c:976 libview/ev-print-operation.c:2645
+#: backend/pdf/ev-poppler.c:976 libview/ev-print-operation.c:2652
 #: shell/ev-properties-view.c:187
 msgid "None"
 msgstr "Nenhum"
@@ -293,12 +293,12 @@ msgstr "Documentos PostScript"
 msgid "Adds support for reading PostScript documents"
 msgstr "Adiciona suporte para leitura de documentos PostScript"
 
-#: backend/ps/ev-spectre.c:96
+#: backend/ps/ev-spectre.c:109
 #, c-format
 msgid "Failed to load document “%s”"
 msgstr "Falha ao carregar o documento “%s”"
 
-#: backend/ps/ev-spectre.c:129
+#: backend/ps/ev-spectre.c:142
 #, c-format
 msgid "Failed to save document “%s”"
 msgstr "Falha ao salvar o documento “%s”"
@@ -327,7 +327,7 @@ msgstr "Adiciona suporte para leitura de documentos XPS"
 
 #: data/org.gnome.Evince.desktop.in.in:2
 #: data/org.gnome.Evince.metainfo.xml.in.in:23
-#: previewer/ev-previewer-window.c:511 shell/ev-window.c:4167
+#: previewer/ev-previewer-window.c:511 shell/ev-window.c:4172
 msgid "Evince"
 msgstr "Evince"
 
@@ -344,36 +344,36 @@ msgstr "pdf;ps;postscript;dvi;xps;djvu;tiff;documento;presentation;apresentaçã
 msgid "New Window"
 msgstr "Nova janela"
 
-#: data/org.gnome.Evince.gschema.xml:14
+#: data/org.gnome.Evince.gschema.xml:28
 msgid "Override document restrictions"
 msgstr "Sobrescrever restrições do documento"
 
-#: data/org.gnome.Evince.gschema.xml:15
+#: data/org.gnome.Evince.gschema.xml:29
 msgid "Override document restrictions, like restriction to copy or to print."
 msgstr ""
 "Ignora restrições do documento original, como restrição a cópia ou impressão."
 
-#: data/org.gnome.Evince.gschema.xml:19
+#: data/org.gnome.Evince.gschema.xml:33
 msgid "Automatically reload the document"
 msgstr "Recarregar o documento automaticamente"
 
-#: data/org.gnome.Evince.gschema.xml:20
+#: data/org.gnome.Evince.gschema.xml:34
 msgid "The document is automatically reloaded on file change."
 msgstr "O documento recarrega automaticamente quando o arquivo é modificado."
 
-#: data/org.gnome.Evince.gschema.xml:24
+#: data/org.gnome.Evince.gschema.xml:38
 msgid "The URI of the directory last used to open or save a document"
 msgstr "URI do último diretório usado para abrir ou salvar um documento"
 
-#: data/org.gnome.Evince.gschema.xml:28
+#: data/org.gnome.Evince.gschema.xml:42
 msgid "The URI of the directory last used to save a picture"
 msgstr "URI do último diretório usado para salvar uma imagem"
 
-#: data/org.gnome.Evince.gschema.xml:32
+#: data/org.gnome.Evince.gschema.xml:46
 msgid "Page cache size in MiB"
 msgstr "Tamanho do cache de página em MiB"
 
-#: data/org.gnome.Evince.gschema.xml:33
+#: data/org.gnome.Evince.gschema.xml:47
 msgid ""
 "The maximum size that will be used to cache rendered pages, limits maximum "
 "zoom level."
@@ -381,7 +381,7 @@ msgstr ""
 "O tamanho máximo que será usado para o cache de páginas renderizadas, limita "
 "o nível máximo de ampliação."
 
-#: data/org.gnome.Evince.gschema.xml:37
+#: data/org.gnome.Evince.gschema.xml:51
 msgid ""
 "Show a dialog to confirm that the user wants to activate the caret "
 "navigation."
@@ -389,27 +389,71 @@ msgstr ""
 "Mostra uma caixa de diálogo para confirmar que o usuário deseja ativar a "
 "navegação do cursor."
 
-#: data/org.gnome.Evince.gschema.xml:41
+#: data/org.gnome.Evince.gschema.xml:55
 msgid "Allow links to change the zoom level."
 msgstr "Permite que links alterem o nível de ampliação."
 
-#: data/org.gnome.Evince.gschema.xml:49
+#: data/org.gnome.Evince.gschema.xml:59
+msgid "Color of new notes"
+msgstr "Cor das novas notas"
+
+#: data/org.gnome.Evince.gschema.xml:60
+msgid "The color last applied to a note, used for the new ones."
+msgstr "A cor aplicada por último a uma nota, usada para as próximas notas."
+
+#: data/org.gnome.Evince.gschema.xml:65
+msgid "Opacity of new notes"
+msgstr "Opacidade das novas notas"
+
+#: data/org.gnome.Evince.gschema.xml:66
+msgid "The opacity last applied to a note, used for the new ones."
+msgstr ""
+"A opacidade aplicada por último a uma nota, usada para as próximas notas."
+
+#: data/org.gnome.Evince.gschema.xml:70
+msgid "Icon of new notes"
+msgstr "Ícone das novas notas"
+
+#: data/org.gnome.Evince.gschema.xml:71
+msgid "The icon last applied to a note, used for the new ones."
+msgstr "O ícone aplicado por último a uma nota, usada para as próximas notas."
+
+#: data/org.gnome.Evince.gschema.xml:75
+msgid "Color of new highlights"
+msgstr "Cor dos novos destaques"
+
+#: data/org.gnome.Evince.gschema.xml:76
+msgid "The color last applied to a highlight, used for the new ones."
+msgstr ""
+"A cor aplicada por último a um destaque, usado para os próximos destaques."
+
+#: data/org.gnome.Evince.gschema.xml:81
+msgid "Opacity of new highlights"
+msgstr "Opacidade dos novos destaques"
+
+#: data/org.gnome.Evince.gschema.xml:82
+msgid "The opacity last applied to a highlight, used for the new ones."
+msgstr ""
+"A opacidade aplicada por último a um destaque, usado para os próximos "
+"destaques."
+
+#: data/org.gnome.Evince.gschema.xml:90
 msgid "Check spelling when writing annotation notes or filling text forms."
 msgstr ""
 "Verifica a ortografia ao escrever anotações ou preencher formulários de "
 "texto."
 
-#: data/org.gnome.Evince.gschema.xml:53
+#: data/org.gnome.Evince.gschema.xml:94
 msgid "Show a side bar next to the document to help navigate the document."
 msgstr ""
 "Mostra uma barra lateral ao lado do documento para ajudar a navegador pelo "
 "documento."
 
-#: data/org.gnome.Evince.gschema.xml:63
+#: data/org.gnome.Evince.gschema.xml:104
 msgid "Set the default zoom level to display a document."
 msgstr "Define o nível de ampliação padrão para exibir um documento."
 
-#: data/org.gnome.Evince.gschema.xml:70
+#: data/org.gnome.Evince.gschema.xml:111
 msgid ""
 "Display the document as a continuous stream of pages instead of page at a "
 "time."
@@ -417,11 +461,11 @@ msgstr ""
 "Exibe o documento como um fluxo contínuo de páginas em vez de uma página por "
 "vez."
 
-#: data/org.gnome.Evince.gschema.xml:74
+#: data/org.gnome.Evince.gschema.xml:115
 msgid "Show two pages side by side."
 msgstr "Mostra duas páginas lado a lado."
 
-#: data/org.gnome.Evince.gschema.xml:78
+#: data/org.gnome.Evince.gschema.xml:119
 msgid ""
 "Show the first page (odd page) on the left (when displaying two pages side "
 "by side)"
@@ -490,17 +534,17 @@ msgstr "Não foi possível abrir o anexo “%s”"
 msgid "File type %s (%s) is not supported"
 msgstr "Não há suporte ao tipo de arquivo %s (%s)"
 
-#: libdocument/ev-document-factory.c:389 libdocument/ev-file-helpers.c:426
+#: libdocument/ev-document-factory.c:396 libdocument/ev-file-helpers.c:426
 #: libdocument/ev-file-helpers.c:472 libdocument/ev-file-helpers.c:491
 #: libdocument/ev-file-helpers.c:572 libdocument/ev-file-helpers.c:581
 msgid "Unknown MIME Type"
 msgstr "Tipo MIME desconhecido"
 
-#: libdocument/ev-document-factory.c:671
+#: libdocument/ev-document-factory.c:678
 msgid "All Documents"
 msgstr "Todos os documentos"
 
-#: libdocument/ev-document-factory.c:701 shell/ev-utils.c:86
+#: libdocument/ev-document-factory.c:708 shell/ev-utils.c:86
 msgid "All Files"
 msgstr "Todos os arquivos"
 
@@ -519,19 +563,19 @@ msgid "This work is in the Public Domain"
 msgstr "Este trabalho está em Domínio Público"
 
 #  Contexto: [Página] 15 de 100
-#: libmisc/ev-page-action-widget.c:89 libmisc/ev-page-action-widget.c:128
+#: libmisc/ev-page-action-widget.c:86 libmisc/ev-page-action-widget.c:125
 #, c-format
 msgid "(%d of %d)"
 msgstr "(%d de %d)"
 
-#: libmisc/ev-page-action-widget.c:91 libmisc/ev-page-action-widget.c:132
+#: libmisc/ev-page-action-widget.c:88 libmisc/ev-page-action-widget.c:129
 #, c-format
 msgid "of %d"
 msgstr "de %d"
 
-#: libmisc/ev-page-action-widget.c:264 shell/ev-history.c:454
+#: libmisc/ev-page-action-widget.c:261 shell/ev-history.c:454
 #: shell/ev-sidebar-annotations.c:278 shell/ev-sidebar-bookmarks.c:375
-#: shell/ev-window.c:862 shell/ev-window.c:5030
+#: shell/ev-window.c:867 shell/ev-window.c:5037
 #, c-format
 msgid "Page %s"
 msgstr "Página %s"
@@ -540,22 +584,22 @@ msgstr "Página %s"
 msgid "page-label-entry"
 msgstr "page-label-entry"
 
-#: libview/ev-jobs.c:641 libview/ev-jobs.c:852
+#: libview/ev-jobs.c:654 libview/ev-jobs.c:865
 #, c-format
 msgid "Failed to render page %d: %s"
 msgstr "Falha ao renderizar a página %d: %s"
 
-#: libview/ev-jobs.c:648 libview/ev-jobs.c:860
+#: libview/ev-jobs.c:661 libview/ev-jobs.c:873
 #, c-format
 msgid "Failed to render page %d"
 msgstr "Falha ao renderizar a página %d"
 
-#: libview/ev-jobs.c:1108 libview/ev-jobs.c:1219
+#: libview/ev-jobs.c:1121 libview/ev-jobs.c:1232
 #, c-format
 msgid "Failed to create thumbnail for page %d"
 msgstr "Falha ao criar uma miniatura para a página %d"
 
-#: libview/ev-jobs.c:2616
+#: libview/ev-jobs.c:2629
 #, c-format
 msgid "Failed to print page %d: %s"
 msgstr "Falha ao imprimir a página %d: %s"
@@ -584,41 +628,45 @@ msgstr "Preparando para imprimir…"
 msgid "Printing page %d of %d…"
 msgstr "Imprimindo página %d de %d…"
 
-#: libview/ev-print-operation.c:1512 libview/ev-print-operation.c:1973
+#: libview/ev-print-operation.c:804
+msgid "The document could not be converted for printing"
+msgstr "O documento não pôde ser convertido para impressão"
+
+#: libview/ev-print-operation.c:1519 libview/ev-print-operation.c:1980
 msgid "Your print range selection does not include any pages"
 msgstr "A sua seleção de intervalo de impressão não inclui página alguma"
 
 #. translators: Title of the print dialog
-#: libview/ev-print-operation.c:1653 libview/ev-print-operation.c:1751
-#: libview/ev-print-operation.c:2031
+#: libview/ev-print-operation.c:1660 libview/ev-print-operation.c:1758
+#: libview/ev-print-operation.c:2038
 msgid "Print"
 msgstr "Imprimir"
 
-#: libview/ev-print-operation.c:1954
+#: libview/ev-print-operation.c:1961
 msgid "Requested format is not supported by this printer."
 msgstr "Esta impressora não oferece suporte ao formato solicitado."
 
-#: libview/ev-print-operation.c:1970
+#: libview/ev-print-operation.c:1977
 msgid "Invalid page selection"
 msgstr "Seleção de página inválida"
 
-#: libview/ev-print-operation.c:1971
+#: libview/ev-print-operation.c:1978
 msgid "Warning"
 msgstr "Aviso"
 
-#: libview/ev-print-operation.c:2639
+#: libview/ev-print-operation.c:2646
 msgid "Page Scaling:"
 msgstr "Escala:"
 
-#: libview/ev-print-operation.c:2646
+#: libview/ev-print-operation.c:2653
 msgid "Shrink to Printable Area"
 msgstr "Encolher para a área de impressão"
 
-#: libview/ev-print-operation.c:2647
+#: libview/ev-print-operation.c:2654
 msgid "Fit to Printable Area"
 msgstr "Ajustar para a área de impressão"
 
-#: libview/ev-print-operation.c:2650
+#: libview/ev-print-operation.c:2657
 msgid ""
 "Scale document pages to fit the selected printer page. Select from one of "
 "the following:\n"
@@ -644,11 +692,11 @@ msgstr ""
 "reduzidas conforme necessário para ajustar a área de impressão da página da "
 "impressora.\n"
 
-#: libview/ev-print-operation.c:2662
+#: libview/ev-print-operation.c:2669
 msgid "Auto Rotate and Center"
 msgstr "Rotacionar e centralizar automaticamente"
 
-#: libview/ev-print-operation.c:2665
+#: libview/ev-print-operation.c:2672
 msgid ""
 "Rotate printer page orientation of each page to match orientation of each "
 "document page. Document pages will be centered within the printer page."
@@ -657,11 +705,11 @@ msgstr ""
 "orientação de cada página do documento. As páginas do documento serão "
 "centralizadas nos limites da página da impressora."
 
-#: libview/ev-print-operation.c:2670
+#: libview/ev-print-operation.c:2677
 msgid "Select page size using document page size"
 msgstr "Selecionar tamanho da página usando o tamanho da página do documento"
 
-#: libview/ev-print-operation.c:2673
+#: libview/ev-print-operation.c:2680
 msgid ""
 "When enabled, each page will be printed on the same size paper as the "
 "document page."
@@ -669,15 +717,15 @@ msgstr ""
 "Quando habilitado, cada página será impressa com o mesmo tamanho de papel da "
 "página do documento."
 
-#: libview/ev-print-operation.c:2678
+#: libview/ev-print-operation.c:2685
 msgid "Draw border around pages"
 msgstr "Desenhar uma borda em volta das páginas"
 
-#: libview/ev-print-operation.c:2681
+#: libview/ev-print-operation.c:2688
 msgid "When enabled, a border will be drawn around each page."
 msgstr "Quando habilitado, uma borda será desenhada em volta de cada página."
 
-#: libview/ev-print-operation.c:2781
+#: libview/ev-print-operation.c:2788
 msgid "Page Handling"
 msgstr "Manuseio de página"
 
@@ -701,60 +749,60 @@ msgstr "Rolar visualização para baixo"
 msgid "Document View"
 msgstr "Visualização do documento"
 
-#: libview/ev-view.c:2257
+#: libview/ev-view.c:2261
 msgid "Go to first page"
 msgstr "Vai para a primeira página"
 
-#: libview/ev-view.c:2259
+#: libview/ev-view.c:2263
 msgid "Go to previous page"
 msgstr "Vai para a página anterior"
 
-#: libview/ev-view.c:2261
+#: libview/ev-view.c:2265
 msgid "Go to next page"
 msgstr "Vai para a próxima página"
 
-#: libview/ev-view.c:2263
+#: libview/ev-view.c:2267
 msgid "Go to last page"
 msgstr "Vai para a última página"
 
-#: libview/ev-view.c:2265
+#: libview/ev-view.c:2269
 msgid "Go to page"
 msgstr "Vai para a página"
 
-#: libview/ev-view.c:2267
+#: libview/ev-view.c:2271
 msgid "Find"
 msgstr "Localizar"
 
-#: libview/ev-view.c:2296
+#: libview/ev-view.c:2300
 #, c-format
 msgid "Go to page %s"
 msgstr "Vai para a página %s"
 
-#: libview/ev-view.c:2302
+#: libview/ev-view.c:2306
 #, c-format
 msgid "Go to %s on file “%s”"
 msgstr "Vai para %s no arquivo “%s”"
 
-#: libview/ev-view.c:2305
+#: libview/ev-view.c:2309
 #, c-format
 msgid "Go to file “%s”"
 msgstr "Vai para o arquivo “%s”"
 
-#: libview/ev-view.c:2313
+#: libview/ev-view.c:2317
 #, c-format
 msgid "Launch %s"
 msgstr "Inicia %s"
 
-#: libview/ev-view.c:2320
+#: libview/ev-view.c:2324
 #, c-format
 msgid "Reset form"
 msgstr "Redefinir formulário"
 
-#: libview/ev-view-presentation.c:697
+#: libview/ev-view-presentation.c:700
 msgid "Jump to page:"
 msgstr "Pular para a página:"
 
-#: libview/ev-view-presentation.c:912
+#: libview/ev-view-presentation.c:915
 msgid "End of presentation. Press Esc or click to exit."
 msgstr "Fim da apresentação. Pressione Esc ou clique para sair."
 
@@ -794,7 +842,7 @@ msgstr "Descritor de arquivo do arquivo de configurações de impressão"
 msgid "GNOME Document Previewer"
 msgstr "Visualizador de documentos do GNOME"
 
-#: previewer/ev-previewer-window.c:78 shell/ev-window.c:3576
+#: previewer/ev-previewer-window.c:78 shell/ev-window.c:3581
 msgid "Failed to print document"
 msgstr "Falha ao imprimir o documento"
 
@@ -811,13 +859,11 @@ msgstr "Não foi possível localizar a impressora selecionada “%s”"
 msgid "The default printer could not be found"
 msgstr "A impressora padrão não pôde ser encontrada"
 
-#: previewer/previewer-window.ui:17 shell/evince-menus.ui:29
-#: shell/evince-window.ui:565
+#: previewer/previewer-window.ui:17
 msgid "Previous Page"
 msgstr "Página anterior"
 
-#: previewer/previewer-window.ui:24 shell/evince-menus.ui:33
-#: shell/evince-window.ui:569
+#: previewer/previewer-window.ui:24
 msgid "Next Page"
 msgstr "Próxima página"
 
@@ -1069,60 +1115,6 @@ msgstr "Texto destacado"
 msgid "Add highlight annotation"
 msgstr "Adiciona anotação com destaque"
 
-#: shell/evince-menus.ui:23 shell/evince-window.ui:559
-msgid "Navigation"
-msgstr "Navegação"
-
-#: shell/evince-menus.ui:25 shell/evince-window.ui:561
-msgid "First Page"
-msgstr "Primeira página"
-
-#: shell/evince-menus.ui:37 shell/evince-window.ui:573
-msgid "Last Page"
-msgstr "Última página"
-
-#: shell/evince-menus.ui:42 shell/evince-window.ui:578
-msgid "History"
-msgstr "Histórico"
-
-#: shell/evince-menus.ui:44 shell/evince-window.ui:580
-msgid "Back"
-msgstr "Voltar"
-
-#: shell/evince-menus.ui:48 shell/evince-window.ui:584
-msgid "Forward"
-msgstr "Avançar"
-
-#: shell/evince-menus.ui:57 shell/evince-sidebar-annotations.ui:67
-#: shell/evince-window.ui:523 shell/evince-window.ui:592
-#: shell/evince-window.ui:614
-msgid "_Open Attachment"
-msgstr "_Abrir anexo"
-
-#: shell/evince-menus.ui:61 shell/evince-sidebar-annotations.ui:72
-#: shell/evince-window.ui:528 shell/evince-window.ui:596
-#: shell/evince-window.ui:619
-msgid "_Save Attachment As…"
-msgstr "_Salvar anexo como…"
-
-#  Menu flutuante
-#: shell/evince-menus.ui:70 shell/evince-sidebar-bookmarks.ui:96
-#: shell/evince-window.ui:628
-msgid "_Open Bookmark"
-msgstr "Abrir _marcador"
-
-#  Menu flutuante
-#: shell/evince-menus.ui:76 shell/evince-sidebar-bookmarks.ui:102
-#: shell/evince-window.ui:634
-msgid "_Rename Bookmark"
-msgstr "_Renomear marcador"
-
-#  Menu flutuante
-#: shell/evince-menus.ui:80 shell/evince-sidebar-bookmarks.ui:106
-#: shell/evince-window.ui:638
-msgid "_Delete Bookmark"
-msgstr "_Excluir marcador"
-
 #: shell/evince-password-view.ui:18
 msgid ""
 "This document is locked and can only be read by entering the correct "
@@ -1156,9 +1148,19 @@ msgstr "Localiza a próxima ocorrência da expressão pesquisada"
 msgid "No Annotations"
 msgstr "Sem anotações"
 
-#: shell/evince-sidebar-annotations.ui:62 shell/evince-window.ui:609
+#: shell/evince-sidebar-annotations.ui:62
 msgid "Remove Annotation"
 msgstr "Remover anotação"
+
+#: shell/evince-sidebar-annotations.ui:67 shell/evince-window.ui:401
+#: shell/evince-window.ui:438
+msgid "_Open Attachment"
+msgstr "_Abrir anexo"
+
+#: shell/evince-sidebar-annotations.ui:72 shell/evince-window.ui:406
+#: shell/evince-window.ui:442
+msgid "_Save Attachment As…"
+msgstr "_Salvar anexo como…"
 
 #: shell/evince-sidebar-bookmarks.ui:62
 msgid "Add bookmark"
@@ -1168,6 +1170,21 @@ msgstr "Adicionar marcador"
 #: shell/evince-sidebar-bookmarks.ui:70
 msgid "Remove bookmark"
 msgstr "Remover marcador"
+
+#  Menu flutuante
+#: shell/evince-sidebar-bookmarks.ui:96
+msgid "_Open Bookmark"
+msgstr "Abrir _marcador"
+
+#  Menu flutuante
+#: shell/evince-sidebar-bookmarks.ui:102
+msgid "_Rename Bookmark"
+msgstr "_Renomear marcador"
+
+#  Menu flutuante
+#: shell/evince-sidebar-bookmarks.ui:106
+msgid "_Delete Bookmark"
+msgstr "_Excluir marcador"
 
 #: shell/evince-sidebar-links.ui:84
 msgid "Search in the Outline…"
@@ -1225,78 +1242,77 @@ msgstr "Opções do arquivo"
 msgid "Set zoom level"
 msgstr "Defina o nível de ampliação"
 
-#: shell/evince-toolbar.ui:78 shell/evince-window.ui:340
+#: shell/evince-toolbar.ui:78
 msgid "Print…"
 msgstr "Imprimir…"
 
-#: shell/evince-toolbar.ui:83 shell/evince-window.ui:345
+#: shell/evince-toolbar.ui:83
 msgid "Fullscreen"
 msgstr "Tela cheia"
 
-#: shell/evince-toolbar.ui:88 shell/evince-window.ui:350
+#: shell/evince-toolbar.ui:88
 msgid "Send To…"
 msgstr "Enviar para…"
 
-#: shell/evince-toolbar.ui:95 shell/evince-window.ui:357
+#: shell/evince-toolbar.ui:95
 msgid "New _Window"
 msgstr "Nova _janela"
 
-#: shell/evince-toolbar.ui:101 shell/evince-window.ui:363
+#: shell/evince-toolbar.ui:101
 msgid "Open a C_opy"
 msgstr "Abrir uma cóp_ia"
 
-#: shell/evince-toolbar.ui:105 shell/evince-window.ui:367
-#: shell/evince-window.ui:552
+#: shell/evince-toolbar.ui:105 shell/evince-window.ui:430
 msgid "Open Containing _Folder"
 msgstr "Abrir pasta do _documento"
 
-#: shell/evince-toolbar.ui:111 shell/evince-window.ui:373
+#: shell/evince-toolbar.ui:111
 msgid "_Save As…"
 msgstr "_Salvar como…"
 
-#: shell/evince-toolbar.ui:117 shell/evince-window.ui:379
+#: shell/evince-toolbar.ui:117
 msgid "Present as _Slideshow"
 msgstr "Exibir como apresentação de _slides"
 
-#: shell/evince-toolbar.ui:123 shell/evince-window.ui:385
+#: shell/evince-toolbar.ui:123
 msgid "_Continuous"
 msgstr "_Contínuo"
 
-#: shell/evince-toolbar.ui:127 shell/evince-window.ui:389
+#: shell/evince-toolbar.ui:127
 msgid "_Dual"
 msgstr "_Duplo"
 
-#: shell/evince-toolbar.ui:131 shell/evince-window.ui:393
+#: shell/evince-toolbar.ui:131
 msgid "_Odd Pages Left"
 msgstr "Páginas ímpares à es_querda"
 
 #  Título da janela principal
-#: shell/evince-toolbar.ui:135 shell/evince-window.ui:397
+#: shell/evince-toolbar.ui:135
 msgid "Right to Left Document"
 msgstr "Documentos de direita para esquerda"
 
-#: shell/evince-toolbar.ui:141 shell/evince-window.ui:403
+#: shell/evince-toolbar.ui:141
 msgid "Ro_tate ⤵"
 msgstr "Gi_rar ⤵"
 
-#: shell/evince-toolbar.ui:147 shell/evince-window.ui:409
+#: shell/evince-toolbar.ui:147
 msgid "Ni_ght Mode"
 msgstr "Modo no_turno"
 
 #  Título da janela
-#: shell/evince-toolbar.ui:153 shell/evince-window.ui:415
+#: shell/evince-toolbar.ui:153
 msgid "Prop_erties"
 msgstr "Propri_edades"
 
-#: shell/evince-toolbar.ui:159 shell/evince-window.ui:425
+#: shell/evince-toolbar.ui:159
 msgid "_Keyboard Shortcuts"
 msgstr "Atalho_s de teclado"
 
-#: shell/evince-toolbar.ui:163 shell/evince-window.ui:429
+#: shell/evince-toolbar.ui:163
 msgid "_Help"
 msgstr "Aj_uda"
 
-#: shell/evince-toolbar.ui:167 shell/evince-window.ui:433
+#: shell/evince-toolbar.ui:167
 msgid "_About Evince"
 msgstr "_Sobre o Evince"
 
@@ -1330,92 +1346,84 @@ msgstr "Camadas"
 msgid "Loading…"
 msgstr "Carregando…"
 
-#: shell/evince-window.ui:421
-msgid "Save Current Settings as Defa_ult"
-msgstr "Salvar config_urações atuais como padrão"
-
-#: shell/evince-window.ui:441 shell/evince-zoom-action.ui:37
-msgid "Fit Pa_ge"
-msgstr "Aj_ustar página"
-
-#: shell/evince-window.ui:446 shell/evince-zoom-action.ui:42
-msgid "Fit _Width"
-msgstr "Ajustar _largura"
-
-#: shell/evince-window.ui:451 shell/evince-zoom-action.ui:47
-msgid "_Automatic"
-msgstr "_Automático"
-
-#: shell/evince-window.ui:461
+#: shell/evince-window.ui:339
 msgid "_Open Link"
 msgstr "Abrir _link"
 
-#: shell/evince-window.ui:466
+#: shell/evince-window.ui:344
 msgid "_Copy Link Address"
 msgstr "_Copiar endereço do link"
 
-#: shell/evince-window.ui:471
+#: shell/evince-window.ui:349
 msgid "_Go To"
 msgstr "_Ir para"
 
-#: shell/evince-window.ui:476
+#: shell/evince-window.ui:354
 msgid "Open in New _Window"
 msgstr "Abrir em uma nova _janela"
 
 #  As teclas A e X são mais próximas
-#: shell/evince-window.ui:483
+#: shell/evince-window.ui:361
 msgid "_Previous Page"
 msgstr "Página _anterior"
 
 #  As teclas A e X são mais próximas
-#: shell/evince-window.ui:487
+#: shell/evince-window.ui:365
 msgid "_Next Page"
 msgstr "Pró_xima página"
 
-#: shell/evince-window.ui:491 shell/ev-window.c:3879
+#: shell/evince-window.ui:369 shell/ev-window.c:3884
 msgid "_Reload"
 msgstr "Recarre_gar"
 
-#: shell/evince-window.ui:495
+#: shell/evince-window.ui:373
 msgid "Auto_scroll"
 msgstr "Rolagem a_utomática"
 
-#: shell/evince-window.ui:501
+#: shell/evince-window.ui:379
 msgid "_Copy"
 msgstr "_Copiar"
 
-#: shell/evince-window.ui:505
+#: shell/evince-window.ui:383
 msgid "Select _All"
 msgstr "_Selecionar tudo"
 
-#: shell/evince-window.ui:511
+#: shell/evince-window.ui:389
 msgid "_Save Image As…"
 msgstr "_Salvar imagem como…"
 
-#: shell/evince-window.ui:516
+#: shell/evince-window.ui:394
 msgid "Copy _Image"
 msgstr "Copiar _imagem"
 
 #  Título da janela
-#: shell/evince-window.ui:535
+#: shell/evince-window.ui:413
 msgid "Annotation _Properties"
 msgstr "_Propriedades da anotação"
 
-#: shell/evince-window.ui:540
+#: shell/evince-window.ui:418
 msgid "R_emove Annotation"
 msgstr "R_emover anotação"
 
-#: shell/evince-window.ui:547
+#: shell/evince-window.ui:425
 msgid "_Highlight Selected Text"
 msgstr "_Destacar texto selecionado"
-
-#: shell/evince-window.ui:604
-msgid "Annotation Properties…"
-msgstr "Propriedades da anotação…"
 
 #: shell/evince-zoom-action.ui:6
 msgid "Select or set the zoom level of the document"
 msgstr "Seleciona ou define o nível de ampliação do documento"
+
+#: shell/evince-zoom-action.ui:37
+msgid "Fit Pa_ge"
+msgstr "Aj_ustar página"
+
+#: shell/evince-zoom-action.ui:42
+msgid "Fit _Width"
+msgstr "Ajustar _largura"
+
+#: shell/evince-zoom-action.ui:47
+msgid "_Automatic"
+msgstr "_Automático"
 
 #: shell/ev-keyring.c:86
 #, c-format
@@ -1434,8 +1442,8 @@ msgid "Password required"
 msgstr "Senha necessária"
 
 #: shell/ev-password-view.c:227 shell/ev-sidebar-attachments.c:211
-#: shell/ev-window.c:2821 shell/ev-window.c:3128 shell/ev-window.c:4003
-#: shell/ev-window.c:6761 shell/ev-window.c:7002
+#: shell/ev-window.c:2826 shell/ev-window.c:3133 shell/ev-window.c:4008
+#: shell/ev-window.c:6838 shell/ev-window.c:7080
 msgid "_Cancel"
 msgstr "_Cancelar"
 
@@ -1523,159 +1531,159 @@ msgstr "Pesquisa não disponível para este documento"
 msgid "Supported Image Files"
 msgstr "Arquivos de imagens com suporte"
 
-#: shell/ev-window.c:1643
+#: shell/ev-window.c:1648
 msgid "The document contains no pages"
 msgstr "O documento não contém páginas"
 
-#: shell/ev-window.c:1646
+#: shell/ev-window.c:1651
 msgid "The document contains only empty pages"
 msgstr "O documento contém apenas páginas vazias"
 
-#: shell/ev-window.c:1883 shell/ev-window.c:2056
+#: shell/ev-window.c:1888 shell/ev-window.c:2061
 #, c-format
 msgid "Unable to open document “%s”."
 msgstr "Não foi possível abrir o documento “%s”."
 
-#: shell/ev-window.c:2021
+#: shell/ev-window.c:2026
 #, c-format
 msgid "Loading document from “%s”"
 msgstr "Carregando o documento a partir de “%s”"
 
-#: shell/ev-window.c:2026 shell/ev-window.c:2544 shell/ev-window.c:2901
-#: shell/ev-window.c:3640 shell/ev-window.c:3892
+#: shell/ev-window.c:2031 shell/ev-window.c:2549 shell/ev-window.c:2906
+#: shell/ev-window.c:3645 shell/ev-window.c:3897
 msgid "C_ancel"
 msgstr "C_ancelar"
 
-#: shell/ev-window.c:2194 shell/ev-window.c:2604
+#: shell/ev-window.c:2199 shell/ev-window.c:2609
 #, c-format
 msgid "Downloading document (%d%%)"
 msgstr "Baixando o documento (%d%%)"
 
-#: shell/ev-window.c:2226
+#: shell/ev-window.c:2231
 msgid "Failed to load remote file."
 msgstr "Falha ao carregar o arquivo remoto."
 
-#: shell/ev-window.c:2539
+#: shell/ev-window.c:2544
 #, c-format
 msgid "Reloading document from %s"
 msgstr "Recarregando o documento a partir de %s"
 
-#: shell/ev-window.c:2579
+#: shell/ev-window.c:2584
 msgid "Failed to reload document."
 msgstr "Falha ao recarregar o documento."
 
 #  Título da página
-#: shell/ev-window.c:2817
+#: shell/ev-window.c:2822
 msgid "Open Document"
 msgstr "Abrir documento"
 
 #  Contexto: Estado inicial da janela
-#: shell/ev-window.c:2820
+#: shell/ev-window.c:2825
 msgid "_Open"
 msgstr "_Abrir"
 
-#: shell/ev-window.c:2887
+#: shell/ev-window.c:2892
 #, c-format
 msgid "Saving document to %s"
 msgstr "Salvando o documento em %s"
 
-#: shell/ev-window.c:2890
+#: shell/ev-window.c:2895
 #, c-format
 msgid "Saving attachment to %s"
 msgstr "Salvando o anexo em %s"
 
-#: shell/ev-window.c:2893
+#: shell/ev-window.c:2898
 #, c-format
 msgid "Saving image to %s"
 msgstr "Salvando a imagem em %s"
 
-#: shell/ev-window.c:2937 shell/ev-window.c:3043
+#: shell/ev-window.c:2942 shell/ev-window.c:3048
 #, c-format
 msgid "The file could not be saved as “%s”."
 msgstr "Não foi possível salvar o arquivo como “%s”."
 
-#: shell/ev-window.c:2969
+#: shell/ev-window.c:2974
 #, c-format
 msgid "Uploading document (%d%%)"
 msgstr "Enviando o documento (%d%%)"
 
-#: shell/ev-window.c:2973
+#: shell/ev-window.c:2978
 #, c-format
 msgid "Uploading attachment (%d%%)"
 msgstr "Enviando o anexo (%d%%)"
 
-#: shell/ev-window.c:2977
+#: shell/ev-window.c:2982
 #, c-format
 msgid "Uploading image (%d%%)"
 msgstr "Enviando a imagem (%d%%)"
 
-#: shell/ev-window.c:3125
+#: shell/ev-window.c:3130
 msgid "Save As…"
 msgstr "Salvar como…"
 
-#: shell/ev-window.c:3127 shell/ev-window.c:6760 shell/ev-window.c:7001
+#: shell/ev-window.c:3132 shell/ev-window.c:6837 shell/ev-window.c:7079
 msgid "_Save"
 msgstr "_Salvar"
 
-#: shell/ev-window.c:3204
+#: shell/ev-window.c:3209
 msgid "Could not send current document"
 msgstr "Não foi possível enviar o documento atual"
 
-#: shell/ev-window.c:3527
+#: shell/ev-window.c:3532
 #, c-format
 msgid "%d pending job in queue"
 msgid_plural "%d pending jobs in queue"
 msgstr[0] "%d trabalho pendente na fila"
 msgstr[1] "%d trabalhos pendentes na fila"
 
-#: shell/ev-window.c:3636
+#: shell/ev-window.c:3641
 #, c-format
 msgid "Printing job “%s”"
 msgstr "Imprimindo o trabalho “%s”"
 
-#: shell/ev-window.c:3858
+#: shell/ev-window.c:3863
 msgid "Document contains form fields that have been filled out."
 msgstr "O documento contém campos de formulário que foram preenchidos."
 
 #  O espaço para a barra lateral é limitado
-#: shell/ev-window.c:3861
+#: shell/ev-window.c:3866
 msgid "Document contains new or modified annotations."
 msgstr "O documento contém anotações novas ou modificadas."
 
-#: shell/ev-window.c:3873
+#: shell/ev-window.c:3878
 #, c-format
 msgid "Reload document “%s”?"
 msgstr "Recarregar o documento “%s”?"
 
-#: shell/ev-window.c:3875
+#: shell/ev-window.c:3880
 msgid "If you reload the document, changes will be permanently lost."
 msgstr ""
 "Se você recarregar o documento, as alterações serão permanentemente perdidas."
 
-#: shell/ev-window.c:3877
+#: shell/ev-window.c:3882
 msgid "_No"
 msgstr "_Não"
 
-#: shell/ev-window.c:3886
+#: shell/ev-window.c:3891
 #, c-format
 msgid "Save a copy of document “%s” before closing?"
 msgstr "Salvar uma cópia do documento “%s” antes de fechar?"
 
-#: shell/ev-window.c:3888
+#: shell/ev-window.c:3893
 msgid "If you don’t save a copy, changes will be permanently lost."
 msgstr ""
 "Se você não salvar uma cópia, as alterações serão permanentemente perdidas."
 
-#: shell/ev-window.c:3890
+#: shell/ev-window.c:3895
 msgid "Close _without Saving"
 msgstr "F_echar sem salvar"
 
 #  Concorre com o botão _Cancelar
-#: shell/ev-window.c:3894
+#: shell/ev-window.c:3899
 msgid "Save a _Copy"
 msgstr "_Salvar uma cópia"
 
-#: shell/ev-window.c:3976
+#: shell/ev-window.c:3981
 #, c-format
 msgid "Wait until print job “%s” finishes before closing?"
 msgstr "Aguardar o término da impressão do trabalho “%s” antes de fechar?"
@@ -1683,7 +1691,7 @@ msgstr "Aguardar o término da impressão do trabalho “%s” antes de fechar?"
 #. TRANS: the singular form is not really used as n_print_jobs > 1
 #. but some languages distinguish between different plurals forms,
 #. so the ngettext is needed.
-#: shell/ev-window.c:3982
+#: shell/ev-window.c:3987
 #, c-format
 msgid "There is %d print job active. Wait until print finishes before closing?"
 msgid_plural ""
@@ -1695,29 +1703,29 @@ msgstr[1] ""
 "Existem %d trabalhos de impressão ativos. Aguardar o término das impressões "
 "antes de fechar?"
 
-#: shell/ev-window.c:3997
+#: shell/ev-window.c:4002
 msgid "If you close the window, pending print jobs will not be printed."
 msgstr ""
 "Se você fechar a janela, os trabalhos de impressão pendentes não serão "
 "impressos."
 
-#: shell/ev-window.c:4001
+#: shell/ev-window.c:4006
 msgid "Cancel _print and Close"
 msgstr "Cancelar im_pressão e fechar"
 
-#: shell/ev-window.c:4005
+#: shell/ev-window.c:4010
 msgid "Close _after Printing"
 msgstr "Fechar _depois de imprimir"
 
-#: shell/ev-window.c:4169
+#: shell/ev-window.c:4174
 msgid "© 1996–2023 The Evince document viewer authors"
 msgstr "© 1996–2023 Os autores do visualizador de documentos Evince"
 
-#: shell/ev-window.c:4172
+#: shell/ev-window.c:4177
 msgid "Evince is a simple document viewer for GNOME"
 msgstr "Evince é um visualizador de documentos para o GNOME"
 
-#: shell/ev-window.c:4175
+#: shell/ev-window.c:4180
 msgid "translator-credits"
 msgstr ""
 "Raphael Higino (In memoriam) <In memoriam>\n"
@@ -1741,25 +1749,25 @@ msgstr ""
 "Leônidas Araújo <leorusvellt@hotmail.com>\n"
 "Juliano de Souza Camargo <julianosc@pm.me>"
 
-#: shell/ev-window.c:4631
+#: shell/ev-window.c:4638
 msgid "Running in presentation mode"
 msgstr "Executando em modo de apresentação"
 
-#: shell/ev-window.c:5576
+#: shell/ev-window.c:5583
 msgid "The attachment could not be saved."
 msgstr "Não foi possível salvar o anexo."
 
 #  Título da caixa de diálogo
-#: shell/ev-window.c:5881
+#: shell/ev-window.c:5888
 msgid "Enable caret navigation?"
 msgstr "Habilitar navegação do cursor?"
 
 #  Concorre com _Não
-#: shell/ev-window.c:5882
+#: shell/ev-window.c:5889
 msgid "_Enable"
 msgstr "_Habilitar"
 
-#: shell/ev-window.c:5885
+#: shell/ev-window.c:5892
 msgid ""
 "Pressing F7 turns the caret navigation on or off. This feature places a "
 "moveable cursor in text pages, allowing you to move around and select text "
@@ -1770,43 +1778,43 @@ msgstr ""
 "navegar por um texto e selecioná-lo usando o seu teclado. Você deseja "
 "habilitar a navegação com cursor?"
 
-#: shell/ev-window.c:5890
+#: shell/ev-window.c:5897
 msgid "Don’t show this message again"
 msgstr "Não mostrar esta mensagem novamente"
 
-#: shell/ev-window.c:6363
+#: shell/ev-window.c:6440
 #, c-format
 msgid ""
 "Security alert: this document has been prevented from opening the file “%s”"
 msgstr ""
 "Alerta de segurança: este documento foi impedido de abrir o arquivo “%s”"
 
-#: shell/ev-window.c:6367
+#: shell/ev-window.c:6444
 #, c-format
 msgid "Unable to open file “%s”"
 msgstr "Não foi possível abrir o arquivo “%s”"
 
-#: shell/ev-window.c:6402
+#: shell/ev-window.c:6479
 msgid "Unable to open external link"
 msgstr "Não foi possível abrir o link externo"
 
-#: shell/ev-window.c:6688
+#: shell/ev-window.c:6765
 msgid "Couldn’t find appropriate format to save image"
 msgstr "Não foi possível encontrar um formato apropriado para salvar a imagem"
 
-#: shell/ev-window.c:6721
+#: shell/ev-window.c:6798
 msgid "The image could not be saved."
 msgstr "Não foi possível salvar a imagem."
 
-#: shell/ev-window.c:6757
+#: shell/ev-window.c:6834
 msgid "Save Image"
 msgstr "Salvar imagem"
 
-#: shell/ev-window.c:6932
+#: shell/ev-window.c:7010
 msgid "Unable to open attachment"
 msgstr "Não foi possível abrir o anexo"
 
-#: shell/ev-window.c:6998
+#: shell/ev-window.c:7076
 msgid "Save Attachment"
 msgstr "Salvar anexo"
 
@@ -2237,6 +2245,30 @@ msgstr "EXPRESSÃO"
 #: shell/main.c:83
 msgid "[FILE…]"
 msgstr "[ARQUIVO…]"
+
+#~ msgid "Navigation"
+#~ msgstr "Navegação"
+
+#~ msgid "First Page"
+#~ msgstr "Primeira página"
+
+#~ msgid "Last Page"
+#~ msgstr "Última página"
+
+#~ msgid "History"
+#~ msgstr "Histórico"
+
+#~ msgid "Back"
+#~ msgstr "Voltar"
+
+#~ msgid "Forward"
+#~ msgstr "Avançar"
+
+#~ msgid "Save Current Settings as Defa_ult"
+#~ msgstr "Salvar config_urações atuais como padrão"
+
+#~ msgid "Annotation Properties…"
+#~ msgstr "Propriedades da anotação…"
 
 #, c-format
 #~ msgid "Page %d"
