@@ -1245,6 +1245,36 @@ def make_fonts_pdf():
     w.write(out('test-fonts.pdf'), catalog)
 
 
+def make_rtl_pdf():
+    w = PDFWriter()
+    catalog = w.reserve()
+    pages = w.reserve()
+    # The characters from "a" are the Hebrew letters
+    cmap = w.stream('', '/CIDInit /ProcSet findresource begin\n'
+                        '12 dict begin\nbegincmap\n'
+                        '/CMapName /Hebrew def\n/CMapType 2 def\n'
+                        '1 begincodespacerange\n<00> <ff>\n'
+                        'endcodespacerange\n'
+                        '1 beginbfrange\n<61> <7b> <05d0>\nendbfrange\n'
+                        'endcmap\nend\nend')
+    latin = w.add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica '
+                  '/Encoding /WinAnsiEncoding >>')
+    hebrew = w.add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica '
+                   '/Encoding /WinAnsiEncoding /ToUnicode %d 0 R >>' % cmap)
+    # Drawn from left to right, so the Hebrew words are backwards
+    content = w.stream('', 'BT 20 270 Td /F1 12 Tf (Some words, ) Tj '
+                           '/F2 12 Tf (nfma) Tj /F1 12 Tf ( and more) Tj ET\n'
+                           'BT 20 250 Td /F2 12 Tf (cba fed) Tj '
+                           '/F1 12 Tf ( on the last line) Tj ET')
+    kid = w.add('<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %d %d] '
+                '/Resources << /Font << /F1 %d 0 R /F2 %d 0 R >> >> '
+                '/Contents %d 0 R >>'
+                % (pages, WIDTH, HEIGHT, latin, hebrew, content))
+    w.set(pages, '<< /Type /Pages /Kids [%d 0 R] /Count 1 >>' % kid)
+    w.set(catalog, '<< /Type /Catalog /Pages %d 0 R >>' % pages)
+    w.write(out('test-rtl.pdf'), catalog)
+
+
 def make_transition_timing_pdf():
     w = PDFWriter()
     catalog = w.reserve()
@@ -1355,6 +1385,7 @@ def main():
     make_images_pdf()
     make_fonts_pdf()
     make_transition_timing_pdf()
+    make_rtl_pdf()
     make_ps()
     make_descend_no_pages_ps()
     make_tiff()

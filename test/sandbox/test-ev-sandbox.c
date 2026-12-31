@@ -1174,7 +1174,7 @@ static void
 test_text (gconstpointer data)
 {
 	EvSandboxMethod method = GPOINTER_TO_INT (data);
-	const gchar *files[G_N_ELEMENTS (backend_documents) + 2];
+	const gchar *files[G_N_ELEMENTS (backend_documents) + 3];
 	guint i, n_tested = 0;
 
 	if (!require_method (method))
@@ -1182,8 +1182,9 @@ test_text (gconstpointer data)
 
 	files[0] = "links.pdf";
 	files[1] = "4-page.pdf";
+	files[2] = "test-rtl.pdf";
 	for (i = 0; i < G_N_ELEMENTS (backend_documents); i++)
-		files[i + 2] = backend_documents[i].filename;
+		files[i + 3] = backend_documents[i].filename;
 
 	for (i = 0; i < G_N_ELEMENTS (files); i++) {
 		g_autoptr(GError) error = NULL;
