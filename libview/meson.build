@@ -164,10 +164,20 @@ if enable_pdf and cairo_pdf_dep.found()
     c_args: '-DEVINCE_COMPILATION',
   )
 
-  test(test_name, test_thumbnail_render,
-    depends: backend_modules + backend_descriptors,
-    env: {
-      'EV_BACKENDS_DIR': meson.project_build_root() / 'backend',
+  test_thumbnail_render_env = {
+    'EV_BACKENDS_DIR': meson.project_build_root() / 'backend',
+  }
+  test_thumbnail_render_depends = backend_modules + backend_descriptors
+  # With EV_SANDBOX, the helper of the build, as in test/
+  if enable_sandbox
+    test_thumbnail_render_env += {
+      'EV_DOCUMENT_HELPER': evince_document_helper.full_path(),
     }
+    test_thumbnail_render_depends += evince_document_helper
+  endif
+
+  test(test_name, test_thumbnail_render,
+    depends: test_thumbnail_render_depends,
+    env: test_thumbnail_render_env,
   )
 endif

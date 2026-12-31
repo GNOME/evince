@@ -427,8 +427,9 @@ test_comics_not_an_archive (void)
 		return;
 	}
 
-	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING,
-			       "Fatal error handling archive*");
+	if (!ev_test_loads_in_sandbox ("shapes.cbz"))
+		g_test_expect_message (NULL, G_LOG_LEVEL_WARNING,
+				       "Fatal error handling archive*");
 	document = ev_test_load_document ("not-an-archive.cbr", &error);
 	g_test_assert_expected_messages ();
 	g_assert_null (document);

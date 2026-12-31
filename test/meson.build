@@ -16,6 +16,13 @@ test_env.set('XDG_DATA_HOME', meson.current_build_dir() / 'data-home')
 # GTK aborts if GStreamer lacks an element it needs
 test_env.set('GTK_MEDIA', 'none')
 test_env.set('GSETTINGS_SCHEMA_DIR', meson.project_build_root() / 'data')
+# With EV_SANDBOX, load the documents with the helper of the build, not the
+# installed one
+test_depends = []
+if enable_sandbox
+  test_env.set('EV_DOCUMENT_HELPER', evince_document_helper.full_path())
+  test_depends += evince_document_helper
+endif
 
 test_backend_cflags = []
 foreach backend: ['comics', 'djvu', 'dvi', 'pdf', 'ps', 'tiff', 'xps']
@@ -68,6 +75,7 @@ foreach name, cflags: libdocument_tests
     env: test_env,
     protocol: 'tap',
     args: ['--tap'],
+    depends: test_depends,
     suite: 'libdocument',
   )
 endforeach
@@ -85,6 +93,7 @@ test(
   env: test_env,
   protocol: 'tap',
   args: ['--tap'],
+  depends: test_depends,
   suite: 'libdocument',
 )
 
@@ -114,6 +123,7 @@ if enable_pdf
       env: test_env,
       protocol: 'tap',
       args: ['--tap'],
+      depends: test_depends,
       suite: 'libview',
     )
   endforeach
@@ -170,6 +180,7 @@ foreach name: ['test-ev-view', 'test-ev-jobs']
     env: test_env,
     protocol: 'tap',
     args: ['--tap'],
+    depends: test_depends,
     suite: 'libview',
     timeout: 120,
     # The windows of other tests in the same display get the input
@@ -192,6 +203,7 @@ if enable_pdf and gio_unix_dep.found()
     env: test_env,
     protocol: 'tap',
     args: ['--tap'],
+    depends: test_depends,
     suite: 'libview',
   )
 endif
@@ -210,6 +222,7 @@ test(
   env: test_env,
   protocol: 'tap',
   args: ['--tap'],
+  depends: test_depends,
   suite: 'libmisc',
   # The windows of other tests in the same display get the input
   is_parallel: false,
@@ -250,6 +263,7 @@ if enable_viewer and enable_pdf
       env: test_env,
       protocol: 'tap',
       args: ['--tap'],
+      depends: test_depends,
       suite: 'shell',
       # The sidebar tests wait for frames and render thumbnails, and the
       # file dialogs have to list their folder
@@ -273,6 +287,7 @@ if enable_viewer and enable_pdf
         env: hidpi_env,
         protocol: 'tap',
         args: ['--tap'],
+        depends: test_depends,
         suite: 'shell',
         timeout: name == 'test-ev-sidebar-thumbnails' ? 120 : 30,
       )
@@ -295,6 +310,7 @@ if enable_previewer and enable_gtk_unix_print
     env: test_env,
     protocol: 'tap',
     args: ['--tap'],
+    depends: test_depends,
     suite: 'previewer',
   )
 endif
@@ -318,7 +334,7 @@ if enable_thumbnailer
     env: thumbnailer_env,
     protocol: 'tap',
     args: ['--tap'],
-    depends: thumbnailer,
+    depends: [thumbnailer] + test_depends,
     suite: 'thumbnailer',
   )
 endif

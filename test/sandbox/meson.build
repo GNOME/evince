@@ -52,7 +52,7 @@ ev_sandbox_render = executable(
 )
 
 # The environment of the other tests (backends, no desktop services),
-# plus the helper and its test programs
+# plus the test programs of the helper
 test_sandbox_env = test_env
 test_sandbox_env.set('G_TEST_SRCDIR', meson.project_source_root() / 'test')
 test_sandbox_env.set('G_TEST_BUILDDIR', meson.current_build_dir())
@@ -60,7 +60,6 @@ test_sandbox_env.set('G_TEST_BUILDDIR', meson.current_build_dir())
 # data directories; a session may leave them out of XDG_DATA_DIRS
 test_sandbox_env.append('XDG_DATA_DIRS', '/usr/local/share', '/usr/share', separator: ':')
 test_sandbox_env.set('LSAN_OPTIONS', 'suppressions=' + meson.current_source_dir() / 'lsan.supp')
-test_sandbox_env.set('EV_DOCUMENT_HELPER', evince_document_helper.full_path())
 test_sandbox_env.set('EV_SANDBOX_PROBE', test_sandbox_probe.full_path())
 test_sandbox_env.set('EV_TEST_FAKE_HELPER_PREFIX', meson.current_build_dir() / 'test-ev-sandbox-fake-helper-')
 test_sandbox_env.set('EV_TEST_BUILD_ROOT', meson.project_build_root())

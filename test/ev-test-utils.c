@@ -192,6 +192,29 @@ ev_test_can_decode_images (void)
 	return can_decode;
 }
 
+/* Whether documents are loaded with the helper: tries with @filename, as
+ * EV_SANDBOX=auto loads them in-process if the sandbox is not available.
+ * If it is required and not available, the test fails here.  With the
+ * helper, the messages of the backends go to its stderr, where
+ * g_test_expect_message() does not see them */
+gboolean
+ev_test_loads_in_sandbox (const gchar *filename)
+{
+	EvDocument *document = ev_test_load_document_or_fail (filename);
+	gboolean sandboxed = ev_test_document_is_sandboxed (document);
+
+	g_object_unref (document);
+
+	return sandboxed;
+}
+
+/* Whether @document was loaded with the helper */
+gboolean
+ev_test_document_is_sandboxed (EvDocument *document)
+{
+	return g_str_has_prefix (G_OBJECT_TYPE_NAME (document), "EvSandboxDocument");
+}
+
 /* gtk_init_check() returns TRUE when it is called again after it failed,
  * so the tests would go on without a display */
 gboolean

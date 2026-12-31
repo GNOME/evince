@@ -246,8 +246,9 @@ test_comics_huge_size (void)
 
 	/* libarchive fails the first read of p2.png: it holds less data
 	 * than it declares */
-	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING,
-			       "Fatal error reading 'p2.png'*");
+	if (!ev_test_loads_in_sandbox ("shapes.cbz"))
+		g_test_expect_message (NULL, G_LOG_LEVEL_WARNING,
+				       "Fatal error reading 'p2.png'*");
 	document = ev_test_load_document_or_fail ("test-huge-size.cbz");
 	g_test_assert_expected_messages ();
 
@@ -258,8 +259,12 @@ test_comics_huge_size (void)
 
 	page = ev_document_get_page (document, 1);
 	rc = ev_render_context_new (page, 0, 1.0);
-	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING,
-			       "Fatal error reading 'p2.png'*");
+	if (ev_test_document_is_sandboxed (document))
+		g_test_expect_message ("EvinceDocument", G_LOG_LEVEL_WARNING,
+				       "Sandboxed rendering of page 1 failed*");
+	else
+		g_test_expect_message (NULL, G_LOG_LEVEL_WARNING,
+				       "Fatal error reading 'p2.png'*");
 	ev_document_doc_mutex_lock ();
 	surface = ev_document_render (document, rc);
 	ev_document_doc_mutex_unlock ();

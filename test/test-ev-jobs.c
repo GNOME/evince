@@ -807,7 +807,7 @@ test_job_save_compressed (gconstpointer data)
 	document = ev_document_factory_get_document (source, &error);
 	g_assert_no_error (error);
 	/* The sandboxed proxy saves a copy of the original bytes instead */
-	sandboxed = g_str_has_prefix (G_OBJECT_TYPE_NAME (document), "EvSandboxDocument");
+	sandboxed = ev_test_document_is_sandboxed (document);
 	if (!sandboxed)
 		g_assert_nonnull (g_object_get_data (G_OBJECT (document), "uri-uncompressed"));
 
