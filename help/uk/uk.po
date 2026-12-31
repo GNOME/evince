@@ -8,8 +8,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: evince manual\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-07 17:20+0000\n"
-"PO-Revision-Date: 2026-10-09 20:13+0300\n"
+"POT-Creation-Date: 2026-12-31 04:59+0000\n"
+"PO-Revision-Date: 2026-12-31 18:52+0200\n"
 "Last-Translator: Yuri Chornoivan <yurchor@ukr.net>\n"
 "Language-Team: Ukrainian <trans-uk@lists.fedoraproject.org>\n"
 "Language: uk\n"
@@ -2174,8 +2174,13 @@ msgstr ""
 
 #. (itstool) path: info/desc
 #: C/default-settings.page:7
-msgid "Save current settings as default for new documents."
-msgstr "Збереження поточних параметрів як типових для нових документів."
+#| msgid "Save current settings as default for new documents."
+msgid ""
+"The settings of the last document you close are the default for new "
+"documents."
+msgstr ""
+"Параметри останнього документа, який ви закриваєте будуть типовими для нових "
+"документів."
 
 #. (itstool) path: credit/name
 #: C/default-settings.page:12
@@ -2201,19 +2206,16 @@ msgstr ""
 
 #. (itstool) path: page/p
 #: C/default-settings.page:26
+#| msgid "Save current settings as default for new documents."
 msgid ""
-"You can save the settings which you are currently using as default for all "
-"new documents by pressing the menu button in the top-right corner of the "
-"window and selecting <gui style=\"menuitem\">Save Current Settings as "
-"Default</gui>."
+"When you close a document, <app>Evince</app> saves its current settings as "
+"the default for new documents."
 msgstr ""
-"Ви можете зберегти параметри, якими користуєтеся для типового використання "
-"для усіх нових документів. Натисніть кнопку меню у верхньому правому куті "
-"вікна програми і виберіть пункт <gui style=\"menuitem\">Зберегти поточні "
-"налаштування як типові</gui>."
+"Якщо ви закриєте документ, <app>Evince</app> збереже поточні параметри як тип"
+"ові для нових документів."
 
 #. (itstool) path: note/p
-#: C/default-settings.page:31
+#: C/default-settings.page:30
 msgid ""
 "The new default settings do not override settings of previously opened "
 "documents, they are applied only to documents opened for the first time."
@@ -4173,12 +4175,6 @@ msgstr ""
 
 #. (itstool) path: page/p
 #: C/bug-filing.page:29
-#| msgid ""
-#| "Once you have an account, log in, and click on <gui>New issue</gui>. "
-#| "Before reporting a bug, please read the <link href=\"https://"
-#| "wiki.gnome.org/GettingInTouch/BugReportingGuidelines\">bug writing "
-#| "guidelines</link>, and please <link href=\"https://gitlab.gnome.org/GNOME/"
-#| "evince/issues\">browse</link> for the bug to see if it already exists."
 msgid ""
 "Once you have an account, log in, and click on <gui>New issue</gui>. Before "
 "reporting a bug, please read the <link href=\"https://handbook.gnome.org/"
@@ -4188,11 +4184,11 @@ msgid ""
 msgstr ""
 "Щойно ваш обліковий запис буде зареєстровано, увійдіть до нього і натисніть "
 "кнопку <gui>New issue</gui> («Нова вада»). Перш ніж повідомляти про ваду, "
-"будь ласка, ознайомтеся із <link href=\"https://handbook.gnome.org/issues/rep"
-"orting.html\">настановами щодо створення "
-"повідомлень про вади</link>, і, будь ласка, <link href=\"https://"
-"gitlab.gnome.org/GNOME/evince/issues\">перегляньте</link> список вад, щоб "
-"переконатися у тому, що про виявлену вами ваду ще ніхто не повідомив."
+"будь ласка, ознайомтеся із <link href=\"https://handbook.gnome.org/issues/"
+"reporting.html\">настановами щодо створення повідомлень про вади</link>, і, "
+"будь ласка, <link href=\"https://gitlab.gnome.org/GNOME/evince/"
+"issues\">перегляньте</link> список вад, щоб переконатися у тому, що про "
+"виявлену вами ваду ще ніхто не повідомив."
 
 #. (itstool) path: page/p
 #: C/bug-filing.page:33
@@ -4284,6 +4280,17 @@ msgstr ""
 "<app>LibreOffice Draw</app> або <app>Okular</app>. Крім того, "
 "перевпорядковувати і вилучати сторінки, а також об'єднувати файли може "
 "<app>pdfarranger</app>."
+
+#~ msgid ""
+#~ "You can save the settings which you are currently using as default for "
+#~ "all new documents by pressing the menu button in the top-right corner of "
+#~ "the window and selecting <gui style=\"menuitem\">Save Current Settings as "
+#~ "Default</gui>."
+#~ msgstr ""
+#~ "Ви можете зберегти параметри, якими користуєтеся для типового "
+#~ "використання для усіх нових документів. Натисніть кнопку меню у верхньому "
+#~ "правому куті вікна програми і виберіть пункт <gui "
+#~ "style=\"menuitem\">Зберегти поточні налаштування як типові</gui>."
 
 #~ msgid ""
 #~ "Click <guiseq><gui>Edit</gui><gui>Preferences</gui><gui>Plugins</gui></"
