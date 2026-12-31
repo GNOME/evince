@@ -407,8 +407,9 @@ test_job_attachments_annots (void)
 	g_object_unref (job);
 
 	job = ev_job_annots_new (document);
-	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING,
-			       "Unimplemented annotation: POPPLER_ANNOT_SQUARE*");
+	if (!ev_test_document_is_sandboxed (document))
+		g_test_expect_message (NULL, G_LOG_LEVEL_WARNING,
+				       "Unimplemented annotation: POPPLER_ANNOT_SQUARE*");
 	run_job_and_succeed (job);
 	g_test_assert_expected_messages ();
 	annots = EV_JOB_ANNOTS (job)->annots;

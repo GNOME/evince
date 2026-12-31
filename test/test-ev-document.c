@@ -627,9 +627,11 @@ test_annotations (void)
 
 	g_assert_true (EV_IS_DOCUMENT_ANNOTATIONS (document));
 
-	/* The square annotation is not implemented, see ev-poppler.c */
-	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING,
-			       "Unimplemented annotation: POPPLER_ANNOT_SQUARE*");
+	/* The square annotation is not implemented, see ev-poppler.c;
+	 * in the sandbox, the helper prints the warning */
+	if (!ev_test_document_is_sandboxed (document))
+		g_test_expect_message (NULL, G_LOG_LEVEL_WARNING,
+				       "Unimplemented annotation: POPPLER_ANNOT_SQUARE*");
 
 	page = ev_document_get_page (document, 0);
 	mapping_list = ev_document_annotations_get_annotations (EV_DOCUMENT_ANNOTATIONS (document),
@@ -670,8 +672,9 @@ test_remove_annotation (void)
 	EvMappingList *mapping_list;
 	EvAnnotation *annot;
 
-	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING,
-			       "Unimplemented annotation: POPPLER_ANNOT_SQUARE*");
+	if (!ev_test_document_is_sandboxed (document))
+		g_test_expect_message (NULL, G_LOG_LEVEL_WARNING,
+				       "Unimplemented annotation: POPPLER_ANNOT_SQUARE*");
 	page = ev_document_get_page (document, 0);
 	mapping_list = ev_document_annotations_get_annotations (annots, page);
 	g_test_assert_expected_messages ();

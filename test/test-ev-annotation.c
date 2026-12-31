@@ -459,9 +459,11 @@ get_features_annotations (EvDocument *document)
 {
 	EvMappingList *list;
 
-	/* The square annotation is not implemented, see ev-poppler.c */
-	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING,
-			       "Unimplemented annotation: POPPLER_ANNOT_SQUARE*");
+	/* The square annotation is not implemented, see ev-poppler.c;
+	 * in the sandbox, the helper prints the warning */
+	if (!ev_test_document_is_sandboxed (document))
+		g_test_expect_message (NULL, G_LOG_LEVEL_WARNING,
+				       "Unimplemented annotation: POPPLER_ANNOT_SQUARE*");
 	list = get_annotations (document, 0);
 	g_test_assert_expected_messages ();
 
@@ -659,8 +661,9 @@ test_pdf_remove_annotation (Fixture       *fixture,
 
 	save_and_reload (fixture);
 
-	g_test_expect_message (NULL, G_LOG_LEVEL_WARNING,
-			       "Unimplemented annotation: POPPLER_ANNOT_SQUARE*");
+	if (!ev_test_document_is_sandboxed (fixture->document))
+		g_test_expect_message (NULL, G_LOG_LEVEL_WARNING,
+				       "Unimplemented annotation: POPPLER_ANNOT_SQUARE*");
 	list = get_annotations (fixture->document, 0);
 	g_test_assert_expected_messages ();
 	g_assert_null (list);
