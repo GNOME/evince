@@ -927,11 +927,18 @@ static void
 test_print_page (void)
 {
 	EvDocument *document = ev_test_load_document_or_fail ("shapes.pdf");
-	EvPage *page = ev_document_get_page (document, 0);
+	EvPage *page;
 	cairo_surface_t *surface;
 	cairo_t *cr;
 
+	if (ev_test_document_is_sandboxed (document)) {
+		g_test_skip ("Documents in the sandbox are printed with the exporter");
+		g_object_unref (document);
+		return;
+	}
+
 	g_assert_true (EV_IS_DOCUMENT_PRINT (document));
+	page = ev_document_get_page (document, 0);
 
 	surface = cairo_image_surface_create (CAIRO_FORMAT_RGB24, 200, 300);
 	cr = cairo_create (surface);

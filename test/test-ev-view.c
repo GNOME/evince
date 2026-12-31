@@ -2270,6 +2270,12 @@ test_print_cancel_running_job_then_finalize (void)
 	if (!document)
 		return;
 
+	if (ev_test_document_is_sandboxed (document)) {
+		g_test_skip ("Documents in the sandbox are printed with the exporter");
+		g_object_unref (document);
+		return;
+	}
+
 	op = ev_print_operation_new (document);
 	g_assert_nonnull (op);
 
@@ -2410,6 +2416,12 @@ test_print_page_handling_not_applied (gconstpointer data)
 	}
 
 	document = ev_test_load_document_or_fail ("test-dual-sizes.pdf");
+	if (ev_test_document_is_sandboxed (document)) {
+		g_test_skip ("Documents in the sandbox are printed with the exporter");
+		g_object_unref (document);
+		return;
+	}
+
 	op = ev_print_operation_new (document);
 	settings = gtk_print_settings_new ();
 	if (saved) {

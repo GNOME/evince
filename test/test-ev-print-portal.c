@@ -198,6 +198,12 @@ test_status_after_done (void)
 	}
 
 	document = ev_test_load_document_or_fail ("shapes.pdf");
+	if (ev_test_document_is_sandboxed (document)) {
+		g_test_skip ("Documents in the sandbox are printed with the exporter");
+		g_object_unref (document);
+		return;
+	}
+
 	op = ev_print_operation_new (document);
 	g_assert_nonnull (op);
 	g_object_add_weak_pointer (G_OBJECT (op), (gpointer *) &op);

@@ -902,10 +902,18 @@ static void
 test_job_print (void)
 {
 	EvDocument *document = load_document ("shapes.pdf");
-	cairo_surface_t *surface = cairo_image_surface_create (CAIRO_FORMAT_RGB24, 200, 300);
-	cairo_t *cr = cairo_create (surface);
+	cairo_surface_t *surface;
+	cairo_t *cr;
 	EvJob *job;
 
+	if (ev_test_document_is_sandboxed (document)) {
+		g_test_skip ("Documents in the sandbox are printed with the exporter");
+		g_object_unref (document);
+		return;
+	}
+
+	surface = cairo_image_surface_create (CAIRO_FORMAT_RGB24, 200, 300);
+	cr = cairo_create (surface);
 	cairo_set_source_rgb (cr, 1, 1, 1);
 	cairo_paint (cr);
 
