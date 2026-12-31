@@ -2976,21 +2976,24 @@ test_restrictions (gconstpointer data)
 	g_object_unref (document);
 }
 
-/* bwrap is found where it is installed, also when it is not in PATH */
+/* bwrap and flatpak-spawn are found where they are installed, also
+ * when they are not in PATH */
 static void
-test_path_without_bwrap (gconstpointer data)
+test_path_without_launcher (gconstpointer data)
 {
 	EvSandboxMethod method = GPOINTER_TO_INT (data);
+	const gchar *launcher = method == EV_SANDBOX_METHOD_BWRAP ?
+				"/usr/bin/bwrap" : "/usr/bin/flatpak-spawn";
 
-	if (method != EV_SANDBOX_METHOD_BWRAP) {
-		g_test_skip ("Only with bwrap");
+	if (method == EV_SANDBOX_METHOD_NONE) {
+		g_test_skip ("Only with bwrap or flatpak-spawn");
 		return;
 	}
-	if (!g_file_test ("/usr/bin/bwrap", G_FILE_TEST_IS_EXECUTABLE)) {
-		g_test_skip ("bwrap is not in /usr/bin");
+	if (!g_file_test (launcher, G_FILE_TEST_IS_EXECUTABLE)) {
+		g_test_skip ("The launcher is not in /usr/bin");
 		return;
 	}
-	/* The check runs first in the subprocess, without bwrap in PATH */
+	/* The check runs first in the subprocess, without the launcher in PATH */
 	if (g_test_subprocess ()) {
 		g_autoptr(GError) error = NULL;
 		EvDocument *document;
@@ -6679,7 +6682,7 @@ add_tests (const gchar    *prefix,
 		{ "helper-crash", test_helper_crash },
 		{ "no-cache", test_no_cache },
 		{ "restrictions", test_restrictions },
-		{ "path-without-bwrap", test_path_without_bwrap },
+		{ "path-without-launcher", test_path_without_launcher },
 		{ "dvi-fonts", test_dvi_fonts },
 		{ "layer-links", test_layer_links },
 		{ "layer-handles", test_layer_handles },

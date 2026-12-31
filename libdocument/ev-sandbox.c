@@ -58,7 +58,7 @@
 #include "ev-sandbox-seccomp.h"
 
 #define EV_HELPER_NAME "evince-document-helper"
-#define BWRAP_PATH "/usr/bin/bwrap"
+#define LAUNCHER_DIR "/usr/bin"
 
 /* Generous: a failed check is kept, and turns the sandbox off for the
  * life of the process */
@@ -523,17 +523,15 @@ add_args (GPtrArray *argv,
 	va_end (args);
 }
 
-/* bwrap in PATH, else where distributions install it: the PATH of the
- * program must not decide whether its documents are sandboxed */
+/* bwrap or flatpak-spawn in PATH, else where distributions and Flatpak
+ * install them: the PATH of the program must not decide whether its
+ * documents are sandboxed */
 static gchar *
-find_bwrap (void)
+find_launcher (const gchar *name)
 {
-	gchar *path = g_find_program_in_path ("bwrap");
+	gchar *path = g_find_program_in_path (name);
 
-	if (path == NULL && g_file_test (BWRAP_PATH, G_FILE_TEST_IS_EXECUTABLE))
-		path = g_strdup (BWRAP_PATH);
-
-	return path;
+	return path != NULL ? path : g_build_filename (LAUNCHER_DIR, name, NULL);
 }
 
 static void
@@ -571,10 +569,10 @@ add_bwrap_args (GPtrArray           *argv,
 	const gchar *ld_library_path;
 	guint i;
 
-	bwrap = find_bwrap ();
+	bwrap = find_launcher ("bwrap");
 
 	add_args (argv,
-		  bwrap != NULL ? bwrap : BWRAP_PATH,
+		  bwrap,
 		  /* New user, pid, ipc, uts, cgroup and network namespaces;
 		   * the network namespace has only a loopback device */
 		  "--unshare-all",
@@ -654,8 +652,8 @@ add_flatpak_spawn_args (GPtrArray   *argv,
 {
 	guint i;
 
+	g_ptr_array_add (argv, find_launcher ("flatpak-spawn"));
 	add_args (argv,
-		  "flatpak-spawn",
 		  /* New sandbox: no access to host or app files beyond
 		   * /app and /usr, no display, sound or session bus */
 		  "--sandbox",
@@ -1058,14 +1056,9 @@ run_check (EvSandboxMethod   method,
 		program = "flatpak-spawn";
 
 	if (program != NULL) {
-		g_autofree gchar *path = NULL;
+		g_autofree gchar *path = find_launcher (program);
 
-		if (method == EV_SANDBOX_METHOD_BWRAP)
-			path = find_bwrap ();
-		else
-			path = g_find_program_in_path (program);
-
-		if (path == NULL) {
+		if (!g_file_test (path, G_FILE_TEST_IS_EXECUTABLE)) {
 			g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
 				     "%s not found", program);
 			return FALSE;
