@@ -2786,9 +2786,11 @@ test_view_form_field_text_multiline (void)
 }
 
 /* The view keeps the form fields of the document in its page cache. To
- * see them, the document is of a subclass of the PDF document that keeps
- * the buttons it hands out for the first page */
-static EvDocumentFormsInterface *recording_parent_forms_iface;
+ * see them, the forms interface of the document's class is patched to
+ * keep the buttons it hands out for the first page. Not a subclass: in
+ * the sandbox, the class is the proxy's, made for one helper. */
+static EvDocumentFormsInterface *recording_forms_iface;
+static EvDocumentFormsInterface  recording_parent_forms_iface;
 static GPtrArray *recording_buttons;
 /* The choice that has no text, if it is not -1 */
 static gint recording_choice_without_text = -1;
@@ -2800,7 +2802,7 @@ recording_get_form_fields (EvDocumentForms *forms,
 	EvMappingList *fields;
 	GList         *l;
 
-	fields = recording_parent_forms_iface->get_form_fields (forms, page);
+	fields = recording_parent_forms_iface.get_form_fields (forms, page);
 	if (page->index != 0)
 		return fields;
 
@@ -2823,50 +2825,28 @@ recording_choice_get_item (EvDocumentForms *forms,
 	if (index == recording_choice_without_text)
 		return NULL;
 
-	return recording_parent_forms_iface->form_field_choice_get_item (forms, field, index);
-}
-
-static void
-recording_forms_iface_init (EvDocumentFormsInterface *iface)
-{
-	recording_parent_forms_iface = g_type_interface_peek_parent (iface);
-	iface->form_field_choice_get_item = recording_choice_get_item;
-	iface->get_form_fields = recording_get_form_fields;
+	return recording_parent_forms_iface.form_field_choice_get_item (forms, field, index);
 }
 
 static EvDocument *
 load_recording_document (const gchar *filename)
 {
-	static GType type = 0;
-	EvDocument  *document;
-	GError      *error = NULL;
-	gchar       *uri;
+	EvDocument *document = ev_test_load_document_or_fail (filename);
 
-	if (type == 0) {
-		const GInterfaceInfo forms_info = {
-			(GInterfaceInitFunc) recording_forms_iface_init, NULL, NULL
-		};
-		GTypeQuery query;
-		GTypeInfo  info = { 0 };
-
-		/* Loads the PDF backend */
-		document = ev_test_load_document_or_fail (filename);
-		g_type_query (G_OBJECT_TYPE (document), &query);
-		info.class_size = query.class_size;
-		info.instance_size = query.instance_size;
-		type = g_type_register_static (G_OBJECT_TYPE (document),
-					       "TestRecordingDocument", &info, 0);
-		g_type_add_interface_static (type, EV_TYPE_DOCUMENT_FORMS, &forms_info);
-		g_object_unref (document);
-	}
-
-	document = g_object_new (type, NULL);
-	uri = ev_test_get_uri (filename);
-	ev_document_load (document, uri, &error);
-	g_assert_no_error (error);
-	g_free (uri);
+	recording_forms_iface = g_type_interface_peek (G_OBJECT_GET_CLASS (document),
+						       EV_TYPE_DOCUMENT_FORMS);
+	recording_parent_forms_iface = *recording_forms_iface;
+	recording_forms_iface->form_field_choice_get_item = recording_choice_get_item;
+	recording_forms_iface->get_form_fields = recording_get_form_fields;
 
 	return document;
+}
+
+static void
+stop_recording (void)
+{
+	*recording_forms_iface = recording_parent_forms_iface;
+	recording_forms_iface = NULL;
 }
 
 /* Checks that the view agrees with the document, and returns the button
@@ -2946,6 +2926,7 @@ test_view_form_field_radio_checked (void)
 	gtk_window_destroy (GTK_WINDOW (gtk_widget_get_root (view)));
 	g_object_unref (model);
 	g_object_unref (document);
+	stop_recording ();
 	g_clear_pointer (&recording_buttons, g_ptr_array_unref);
 #endif
 }
@@ -6839,6 +6820,7 @@ test_view_form_field_choice_without_text (void)
 	}
 
 	view_fixture_clear (&f);
+	stop_recording ();
 	recording_choice_without_text = -1;
 	g_clear_pointer (&recording_buttons, g_ptr_array_unref);
 #else
