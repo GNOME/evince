@@ -46,6 +46,7 @@
 
 /* Exported for the backends, for the alternate names of form fields */
 #define EVINCE_COMPILATION
+#include "ev-document-private.h"
 #include "ev-form-field-private.h"
 #undef EVINCE_COMPILATION
 
@@ -4730,6 +4731,40 @@ test_dvi_fonts (gconstpointer data)
 	g_object_unref (document);
 }
 
+/* The window warns about a document marked as drawn with other fonts */
+static void
+test_dvi_missing_fonts (gconstpointer data)
+{
+	const struct {
+		const gchar *filename;
+		gboolean     missing;
+	} tests[] = {
+		{ "shapes.dvi", FALSE },
+		{ "test-missing-font.dvi", TRUE },
+	};
+	EvSandboxMethod method = GPOINTER_TO_INT (data);
+	guint i;
+
+	if (!require_method (method) || !require_backend ("shapes.dvi"))
+		return;
+
+	/* A document does not load without a font to use instead */
+	if (!have_tex_file ("cmr10.tfm")) {
+		g_test_skip ("TeX fonts not installed");
+		return;
+	}
+
+	for (i = 0; i < G_N_ELEMENTS (tests); i++) {
+		EvDocument *document = load_sandboxed_or_fail (method, tests[i].filename);
+
+		g_test_message ("%s", tests[i].filename);
+		g_assert_cmpint (g_object_get_data (G_OBJECT (document),
+						    EV_DOCUMENT_MISSING_FONTS_KEY) != NULL,
+				 ==, tests[i].missing);
+		g_object_unref (document);
+	}
+}
+
 /* A helper whose attachments the viewer must refuse, until a valid reply */
 static void
 test_bad_attachments (void)
@@ -8388,6 +8423,7 @@ add_tests (const gchar    *prefix,
 		{ "restrictions", test_restrictions },
 		{ "path-without-launcher", test_path_without_launcher },
 		{ "dvi-fonts", test_dvi_fonts },
+		{ "dvi-missing-fonts", test_dvi_missing_fonts },
 		{ "layer-links", test_layer_links },
 		{ "layer-handles", test_layer_handles },
 		{ "non-utf8-name", test_non_utf8_name },
