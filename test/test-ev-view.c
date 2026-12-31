@@ -3250,13 +3250,14 @@ test_no_render_document_media_init (EvDocumentMediaInterface *iface)
 }
 
 static EvDocumentModel *
-create_no_render_model (gboolean render_last)
+create_no_render_model_of_type (GType    type,
+				gboolean render_last)
 {
 	g_autoptr(GInputStream) stream = g_memory_input_stream_new ();
 	EvDocument      *document;
 	EvDocumentModel *model;
 
-	document = g_object_new (test_no_render_document_get_type (), NULL);
+	document = g_object_new (type, NULL);
 	((TestNoRenderDocument *) document)->render_last = render_last;
 	g_assert_true (ev_document_load_stream (document, stream,
 						EV_DOCUMENT_LOAD_FLAG_NONE,
@@ -3268,6 +3269,192 @@ create_no_render_model (gboolean render_last)
 	g_object_unref (document);
 
 	return model;
+}
+
+static EvDocumentModel *
+create_no_render_model (gboolean render_last)
+{
+	return create_no_render_model_of_type (test_no_render_document_get_type (), render_last);
+}
+
+/* The first page of a TestNoRenderDocument with an image that, without a
+ * pixbuf, the document cannot give, as poppler for an image it fails to
+ * decode, or the sandbox when the helper fails */
+typedef struct {
+	TestNoRenderDocument parent;
+
+	GdkPixbuf *pixbuf; /* not owned */
+} TestNoImageDocument;
+
+typedef struct {
+	TestNoRenderDocumentClass parent_class;
+} TestNoImageDocumentClass;
+
+GType test_no_image_document_get_type (void);
+
+static void test_no_image_document_images_init (EvDocumentImagesInterface *iface);
+
+G_DEFINE_TYPE_WITH_CODE (TestNoImageDocument, test_no_image_document,
+			 test_no_render_document_get_type (),
+			 G_IMPLEMENT_INTERFACE (EV_TYPE_DOCUMENT_IMAGES,
+						test_no_image_document_images_init))
+
+static void
+test_no_image_document_init (TestNoImageDocument *self)
+{
+}
+
+static void
+test_no_image_document_class_init (TestNoImageDocumentClass *klass)
+{
+}
+
+static EvMappingList *
+test_no_image_get_image_mapping (EvDocumentImages *document_images,
+				 EvPage           *page)
+{
+	EvMapping *mapping;
+
+	if (page->index != 0)
+		return ev_mapping_list_new (page->index, NULL, g_object_unref);
+
+	mapping = g_new (EvMapping, 1);
+	mapping->area.x1 = 10;
+	mapping->area.y1 = 220;
+	mapping->area.x2 = 150;
+	mapping->area.y2 = 280;
+	mapping->data = ev_image_new (0, 0);
+
+	return ev_mapping_list_new (0, g_list_prepend (NULL, mapping), g_object_unref);
+}
+
+static GdkPixbuf *
+test_no_image_get_image (EvDocumentImages *document_images,
+			 EvImage          *image)
+{
+	GdkPixbuf *pixbuf = ((TestNoImageDocument *) document_images)->pixbuf;
+
+	return pixbuf != NULL ? g_object_ref (pixbuf) : NULL;
+}
+
+static void
+test_no_image_document_images_init (EvDocumentImagesInterface *iface)
+{
+	iface->get_image_mapping = test_no_image_get_image_mapping;
+	iface->get_image = test_no_image_get_image;
+}
+
+static GtkDragSource *
+get_drag_source (GtkWidget *widget)
+{
+	g_autoptr(GListModel) controllers = gtk_widget_observe_controllers (widget);
+	guint i;
+
+	for (i = 0; i < g_list_model_get_n_items (controllers); i++) {
+		g_autoptr(GObject) controller = g_list_model_get_item (controllers, i);
+
+		if (GTK_IS_DRAG_SOURCE (controller))
+			return GTK_DRAG_SOURCE (controller);
+	}
+
+	return NULL;
+}
+
+/* The content of dragging the image of a TestNoImageDocument */
+static GdkContentProvider *
+drag_image (GdkPixbuf *pixbuf)
+{
+	GdkContentProvider *content = NULL;
+	EvDocumentModel    *model;
+	GtkDragSource      *source;
+	GtkWidget          *window;
+	GtkWidget          *view;
+	GdkRectangle        page_area;
+	GtkBorder           border;
+
+	model = create_no_render_model_of_type (test_no_image_document_get_type (), FALSE);
+	((TestNoImageDocument *) ev_document_model_get_document (model))->pixbuf = pixbuf;
+	window = create_view_window (model, &view);
+	g_assert_true (wait_for_page_data (view));
+	g_assert_true (ev_view_get_page_extents (EV_VIEW (view), 0, &page_area, &border));
+
+	source = get_drag_source (view);
+	g_assert_nonnull (source);
+	g_signal_emit_by_name (source, "prepare",
+			       (gdouble) page_area.x + border.left + 50,
+			       (gdouble) page_area.y + border.top + 250,
+			       &content);
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	run_main_loop_for (100);
+
+	g_object_unref (model);
+
+	return content;
+}
+
+/* Dragging an image that the document cannot give starts no drag */
+static void
+test_view_drag_missing_image (void)
+{
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	g_assert_null (drag_image (NULL));
+}
+
+/* Without a temporary file for the image, the drag has only the image */
+static void
+test_view_drag_image_no_tmp_file (void)
+{
+	g_autoptr(GdkContentFormats) formats = NULL;
+	g_autoptr(GError)            error = NULL;
+	g_autofree gchar            *filename = NULL;
+	g_autofree gchar            *tmp_dir = NULL;
+	g_autofree gchar            *saved_dir = NULL;
+	GdkContentProvider          *content;
+	GdkPixbuf                   *pixbuf;
+	GValue                       value = G_VALUE_INIT;
+	int                          fd;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	/* A file in the place of the temporary directory makes creating
+	 * files there fail for any user, root included */
+	fd = ev_mkstemp ("drag.XXXXXX", &filename, &error);
+	g_assert_no_error (error);
+	close (fd);
+	g_assert_cmpint (g_unlink (filename), ==, 0);
+	tmp_dir = g_path_get_dirname (filename);
+	saved_dir = g_strconcat (tmp_dir, ".saved", NULL);
+	g_assert_cmpint (g_rename (tmp_dir, saved_dir), ==, 0);
+	g_assert_true (g_file_set_contents (tmp_dir, "", 0, &error));
+	g_assert_no_error (error);
+
+	pixbuf = gdk_pixbuf_new (GDK_COLORSPACE_RGB, FALSE, 8, 4, 3);
+	g_test_expect_message ("EvinceDocument", G_LOG_LEVEL_WARNING, "Error saving image: *");
+	content = drag_image (pixbuf);
+	g_test_assert_expected_messages ();
+
+	g_assert_cmpint (g_unlink (tmp_dir), ==, 0);
+	g_assert_cmpint (g_rename (saved_dir, tmp_dir), ==, 0);
+
+	g_assert_nonnull (content);
+	formats = gdk_content_provider_ref_formats (content);
+	g_assert_false (gdk_content_formats_contain_gtype (formats, G_TYPE_FILE));
+	g_value_init (&value, GDK_TYPE_PIXBUF);
+	g_assert_true (gdk_content_provider_get_value (content, &value, &error));
+	g_assert_no_error (error);
+	g_assert_true (g_value_get_object (&value) == pixbuf);
+
+	g_value_unset (&value);
+	g_object_unref (content);
+	g_assert_finalize_object (pixbuf);
 }
 
 /* When the thumbnail of the link preview failed, the popover was removed
@@ -7277,6 +7464,10 @@ main (int argc, char *argv[])
 			 test_view_link_preview_invalid_dest);
 	g_test_add_func ("/libview/view/link-preview-destroyed",
 			 test_view_link_preview_destroyed);
+	g_test_add_func ("/libview/view/drag-missing-image",
+			 test_view_drag_missing_image);
+	g_test_add_func ("/libview/view/drag-image-no-tmp-file",
+			 test_view_drag_image_no_tmp_file);
 	g_test_add_func ("/libview/view/link-preview-failed-thumbnail",
 			 test_view_link_preview_failed_thumbnail);
 	g_test_add_func ("/libview/view/link-preview-texture-freed",
