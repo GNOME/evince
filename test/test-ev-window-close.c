@@ -31,6 +31,7 @@
 #include "ev-file-helpers.h"
 #include "ev-init.h"
 #include "ev-job-scheduler.h"
+#include "ev-message-area.h"
 #include "ev-page-action-widget.h"
 #include "ev-progress-message-area.h"
 #include "ev-test-utils.h"
@@ -1270,6 +1271,75 @@ test_outline_menu (void)
 	g_assert_null (window);
 }
 
+static gboolean
+shows_folder (GtkFileChooser *chooser,
+	      GFile          *folder)
+{
+	g_autoptr(GFile) current = gtk_file_chooser_get_current_folder (chooser);
+
+	return current != NULL && g_file_equal (current, folder);
+}
+
+/* The image of the context menu may be one that the document cannot
+ * give: copying it crashed, saving it too */
+static void
+test_window_missing_image (void)
+{
+	g_autoptr(EvImage) image = ev_image_new (0, 99);
+	g_autoptr(GFile)   folder = NULL;
+	g_autoptr(GError)  error = NULL;
+	g_autofree gchar  *dir = NULL;
+	EvDocument        *document;
+	EvWindow          *window;
+	GtkWidget         *view;
+	GtkWindow         *dialog;
+	GList             *items;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	document = ev_test_load_document_or_fail ("shapes.pdf");
+	window = ev_window_new ();
+	g_object_add_weak_pointer (G_OBJECT (window), (gpointer *) &window);
+	ev_window_open_document (window, document, NULL, EV_WINDOW_MODE_NORMAL, NULL);
+	gtk_window_present (GTK_WINDOW (window));
+	view = wait_for_view (window);
+
+	items = g_list_prepend (NULL, image);
+	g_signal_emit_by_name (view, "popup", items, 10., 10.);
+	g_list_free (items);
+
+	g_action_group_activate_action (G_ACTION_GROUP (window), "copy-image", NULL);
+
+	dir = g_dir_make_tmp ("test-ev-window-XXXXXX", &error);
+	g_assert_no_error (error);
+	folder = g_file_new_for_path (dir);
+	/* Not the leaks of the dialog: its filters, and GTK's */
+	ev_test_ignore_leaks (TRUE);
+	g_action_group_activate_action (G_ACTION_GROUP (window), "save-image", NULL);
+	dialog = find_dialog (window);
+	g_assert_nonnull (dialog);
+	g_assert_true (gtk_file_chooser_set_current_folder (GTK_FILE_CHOOSER (dialog), folder, &error));
+	g_assert_no_error (error);
+	gtk_file_chooser_set_current_name (GTK_FILE_CHOOSER (dialog), "image.png");
+	/* The dialog refuses to respond until it shows the folder */
+	ev_test_wait_until (shows_folder (GTK_FILE_CHOOSER (dialog), folder));
+	gtk_dialog_response (GTK_DIALOG (dialog), GTK_RESPONSE_ACCEPT);
+	ev_test_wait_until (find_dialog (window) == NULL);
+	ev_test_ignore_leaks (FALSE);
+	g_assert_nonnull (find_widget_of_type (GTK_WIDGET (window), EV_TYPE_MESSAGE_AREA));
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	ev_test_wait_until (window == NULL);
+	g_assert_null (window);
+	g_object_unref (document);
+
+	/* Empty: nothing was saved */
+	g_assert_cmpint (g_rmdir (dir), ==, 0);
+}
+
 #if GTKUNIXPRINT_ENABLED
 static gboolean
 is_whole_pdf (const gchar *filename)
@@ -1562,6 +1632,8 @@ main (int argc, char *argv[])
 			 test_window_close_compressed);
 	g_test_add_func ("/shell/window/close-frees-sidebar-pages",
 			 test_window_close_frees_sidebar_pages);
+	g_test_add_func ("/shell/window/missing-image",
+			 test_window_missing_image);
 #if GTKUNIXPRINT_ENABLED
 	g_test_add_func ("/shell/window/print-settings-reverse",
 			 test_print_settings_reverse);

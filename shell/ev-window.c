@@ -6669,7 +6669,7 @@ image_save_dialog_ready_cb (GtkFileDialog *dialog,
 	GFile           *target_file;
 	gboolean         is_native;
 	GError          *error = NULL;
-	GdkPixbuf       *pixbuf;
+	g_autoptr (GdkPixbuf) pixbuf = NULL;
 	g_autofree gchar *uri = NULL;
 	gchar           *filename;
 	gchar           *file_format;
@@ -6704,6 +6704,17 @@ image_save_dialog_ready_cb (GtkFileDialog *dialog,
 
 	target_file = create_file_from_uri_for_format (uri, format);
 
+	ev_document_doc_mutex_lock ();
+	pixbuf = ev_document_images_get_image (EV_DOCUMENT_IMAGES (priv->document),
+					       priv->image);
+	ev_document_doc_mutex_unlock ();
+	if (pixbuf == NULL) {
+		ev_window_error_message (ev_window, NULL,
+					 "%s", _("The image could not be saved."));
+		g_object_unref (target_file);
+		return;
+	}
+
 	is_native = g_file_is_native (target_file);
 	if (is_native) {
 		filename = g_file_get_path (target_file);
@@ -6713,15 +6724,9 @@ image_save_dialog_ready_cb (GtkFileDialog *dialog,
                         goto has_error;
 	}
 
-	ev_document_doc_mutex_lock ();
-	pixbuf = ev_document_images_get_image (EV_DOCUMENT_IMAGES (priv->document),
-					       priv->image);
-	ev_document_doc_mutex_unlock ();
-
 	file_format = gdk_pixbuf_format_get_name (format);
 	gdk_pixbuf_save (pixbuf, filename, file_format, &error, NULL);
 	g_free (file_format);
-	g_object_unref (pixbuf);
 
     has_error:
 	if (error) {
