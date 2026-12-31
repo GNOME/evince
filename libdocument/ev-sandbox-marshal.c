@@ -28,6 +28,7 @@
 #include "ev-document-layers.h"
 #include "ev-document-links.h"
 #include "ev-font.h"
+#include "ev-form-field-private.h"
 #include "ev-image.h"
 #include "ev-sandbox-marshal.h"
 #include "ev-sandbox-protocol.h"
@@ -2393,4 +2394,251 @@ _ev_sandbox_maybe_string_parse (GVariant  *maybe,
 				GError   **error)
 {
 	return parse_maybe_text (maybe, max_length, string, error);
+}
+
+/* Form fields */
+
+#define FORM_FIELD_HANDLE_KEY "ev-sandbox-form-field-handle"
+
+/**
+ * _ev_sandbox_form_field_mapping_serialize:
+ * @mapping: the mapping of a form field
+ * @handle: the handle of the field
+ * @layers: see _ev_sandbox_link_serialize()
+ *
+ * Returns: an %EV_SANDBOX_FORM_FIELD_MAPPING_TYPE
+ */
+GVariant *
+_ev_sandbox_form_field_mapping_serialize (EvMapping           *mapping,
+					  gint32               handle,
+					  EvSandboxLayerTable *layers)
+{
+	EvFormField *field = mapping->data;
+	EvFormFieldText *text = EV_IS_FORM_FIELD_TEXT (field) ? EV_FORM_FIELD_TEXT (field) : NULL;
+	EvFormFieldButton *button = EV_IS_FORM_FIELD_BUTTON (field) ? EV_FORM_FIELD_BUTTON (field) : NULL;
+	EvFormFieldChoice *choice = EV_IS_FORM_FIELD_CHOICE (field) ? EV_FORM_FIELD_CHOICE (field) : NULL;
+	EvSandboxFormFieldKind kind = EV_SANDBOX_FORM_FIELD_SIGNATURE;
+
+	if (text != NULL)
+		kind = EV_SANDBOX_FORM_FIELD_TEXT;
+	else if (button != NULL)
+		kind = EV_SANDBOX_FORM_FIELD_BUTTON;
+	else if (choice != NULL)
+		kind = EV_SANDBOX_FORM_FIELD_CHOICE;
+
+	return g_variant_new ("((dddd)(iiubd@as@a" EV_SANDBOX_LINK_TYPE "ubbbbbi@asububbbb@as))",
+			      mapping->area.x1, mapping->area.y1, mapping->area.x2, mapping->area.y2,
+			      handle, field->id, (guint32) kind, field->is_read_only, field->font_size,
+			      new_maybe_string (ev_form_field_get_alternate_name (field)),
+			      _ev_sandbox_optional_new (EV_SANDBOX_LINK_TYPE,
+							field->activation_link != NULL ?
+							_ev_sandbox_link_serialize (field->activation_link, layers) :
+							NULL),
+			      (guint32) (text != NULL ? text->type : 0),
+			      text != NULL && text->do_spell_check,
+			      text != NULL && text->do_scroll,
+			      text != NULL && text->comb,
+			      text != NULL && text->is_rich_text,
+			      text != NULL && text->is_password,
+			      text != NULL ? CLAMP (text->max_len, 0, EV_SANDBOX_MAX_FIELD_LENGTH) : 0,
+			      new_maybe_string (text != NULL ? text->text : NULL),
+			      (guint32) (button != NULL ? button->type : 0),
+			      button != NULL && button->state,
+			      (guint32) (choice != NULL ? choice->type : 0),
+			      choice != NULL && choice->multi_select,
+			      choice != NULL && choice->is_editable,
+			      choice != NULL && choice->do_spell_check,
+			      choice != NULL && choice->commit_on_sel_change,
+			      new_maybe_string (choice != NULL ? choice->text : NULL));
+}
+
+/* A link that is not valid is left out, as in the links of a page.  The
+ * helper sends the maximum length clamped as GTK does in process. */
+static EvFormField *
+form_field_parse (GVariant  *value,
+		  gint       n_pages,
+		  gboolean   with_layers,
+		  GError   **error)
+{
+	g_autoptr(GVariant) alt_name_value = NULL;
+	g_autoptr(GVariant) link_value = NULL;
+	g_autoptr(GVariant) link_child = NULL;
+	g_autoptr(GVariant) text_value = NULL;
+	g_autoptr(GVariant) choice_text_value = NULL;
+	g_autoptr(GError) link_error = NULL;
+	g_autofree gchar *alt_name = NULL;
+	g_autofree gchar *text = NULL;
+	g_autofree gchar *choice_text = NULL;
+	gboolean is_read_only, spell_check, scroll, comb, rich_text, password, state;
+	gboolean multi_select, editable, choice_spell_check, commit_on_change;
+	guint32 kind, text_type, button_type, choice_type;
+	gint32 handle, id, max_len;
+	gdouble font_size;
+	EvFormField *field;
+
+	g_variant_get (value, "(iiubd@as@a" EV_SANDBOX_LINK_TYPE "ubbbbbi@asububbbb@as)",
+		       &handle, &id, &kind, &is_read_only, &font_size, &alt_name_value, &link_value,
+		       &text_type, &spell_check, &scroll, &comb, &rich_text, &password, &max_len,
+		       &text_value, &button_type, &state, &choice_type, &multi_select, &editable,
+		       &choice_spell_check, &commit_on_change, &choice_text_value);
+
+	if (handle < 0 || handle >= EV_SANDBOX_MAX_FORM_FIELDS || id < 0 ||
+	    kind > EV_SANDBOX_FORM_FIELD_SIGNATURE ||
+	    !isfinite (font_size) || font_size < 0 || font_size > EV_SANDBOX_MAX_COORDINATE ||
+	    text_type > EV_FORM_FIELD_TEXT_FILE_SELECT ||
+	    max_len < 0 || max_len > EV_SANDBOX_MAX_FIELD_LENGTH ||
+	    button_type > EV_FORM_FIELD_BUTTON_RADIO || choice_type > EV_FORM_FIELD_CHOICE_LIST) {
+		set_invalid (error, "form field");
+		return NULL;
+	}
+
+	if (!parse_maybe_string (alt_name_value, &alt_name, error) ||
+	    !parse_maybe_text (text_value, EV_SANDBOX_MAX_CONTENTS_LENGTH, &text, error) ||
+	    !parse_maybe_text (choice_text_value, EV_SANDBOX_MAX_CONTENTS_LENGTH, &choice_text, error) ||
+	    !_ev_sandbox_optional_get (link_value, &link_child, error))
+		return NULL;
+
+	switch (kind) {
+	case EV_SANDBOX_FORM_FIELD_TEXT: {
+		EvFormFieldText *field_text;
+
+		field = ev_form_field_text_new (id, text_type);
+		field_text = EV_FORM_FIELD_TEXT (field);
+		field_text->do_spell_check = spell_check;
+		field_text->do_scroll = scroll;
+		field_text->comb = comb;
+		field_text->is_rich_text = rich_text;
+		field_text->is_password = password;
+		field_text->max_len = max_len;
+		field_text->text = g_steal_pointer (&text);
+		break;
+	}
+	case EV_SANDBOX_FORM_FIELD_BUTTON:
+		field = ev_form_field_button_new (id, button_type);
+		EV_FORM_FIELD_BUTTON (field)->state = state;
+		break;
+	case EV_SANDBOX_FORM_FIELD_CHOICE: {
+		EvFormFieldChoice *field_choice;
+
+		field = ev_form_field_choice_new (id, choice_type);
+		field_choice = EV_FORM_FIELD_CHOICE (field);
+		field_choice->multi_select = multi_select;
+		field_choice->is_editable = editable;
+		field_choice->do_spell_check = choice_spell_check;
+		field_choice->commit_on_sel_change = commit_on_change;
+		field_choice->text = g_steal_pointer (&choice_text);
+		break;
+	}
+	default:
+		field = ev_form_field_signature_new (id);
+		break;
+	}
+
+	field->is_read_only = is_read_only;
+	field->font_size = font_size;
+	ev_form_field_set_alternate_name (field, g_steal_pointer (&alt_name));
+	if (link_child != NULL) {
+		field->activation_link = _ev_sandbox_link_parse (link_child, n_pages, with_layers,
+								 &link_error);
+		if (field->activation_link == NULL)
+			g_debug ("Link of form field %d left out: %s", id, link_error->message);
+	}
+	g_object_set_data (G_OBJECT (field), FORM_FIELD_HANDLE_KEY, GINT_TO_POINTER (handle + 1));
+
+	return field;
+}
+
+/**
+ * _ev_sandbox_form_field_mapping_is_valid:
+ * @value: an %EV_SANDBOX_FORM_FIELD_MAPPING_TYPE
+ *
+ * Helper side: whether the viewer takes @value.  It refuses all the
+ * fields of a page if one is not valid.
+ */
+gboolean
+_ev_sandbox_form_field_mapping_is_valid (GVariant *value)
+{
+	g_autoptr(GVariant) area = NULL;
+	g_autoptr(GVariant) field_value = NULL;
+	EvFormField *field;
+	EvRectangle rectangle;
+
+	g_variant_get (value, "(@(dddd)@" EV_SANDBOX_FORM_FIELD_TYPE ")", &area, &field_value);
+	if (!_ev_sandbox_rectangle_parse (area, &rectangle, NULL))
+		return FALSE;
+
+	field = form_field_parse (field_value, EV_SANDBOX_MAX_PAGES, TRUE, NULL);
+	if (field == NULL)
+		return FALSE;
+
+	g_object_unref (field);
+
+	return TRUE;
+}
+
+/**
+ * _ev_sandbox_form_fields_parse:
+ * @value: an array of %EV_SANDBOX_FORM_FIELD_MAPPING_TYPE
+ * @page: the page of the fields
+ * @n_pages: see _ev_sandbox_link_parse()
+ * @with_layers: see _ev_sandbox_link_parse()
+ *
+ * Viewer side.
+ *
+ * Returns: (nullable): the fields, %NULL if there are none or on error
+ */
+EvMappingList *
+_ev_sandbox_form_fields_parse (GVariant  *value,
+			       EvPage    *page,
+			       gint       n_pages,
+			       gboolean   with_layers,
+			       GError   **error)
+{
+	GList *list = NULL;
+	gsize i, n;
+
+	n = g_variant_n_children (value);
+	if (n > EV_SANDBOX_MAX_LIST_LENGTH) {
+		set_invalid (error, "form field list");
+		return NULL;
+	}
+
+	for (i = 0; i < n; i++) {
+		g_autoptr(GVariant) child = g_variant_get_child_value (value, i);
+		g_autoptr(GVariant) area = NULL;
+		g_autoptr(GVariant) field_value = NULL;
+		EvRectangle rectangle;
+		EvFormField *field;
+		EvMapping *mapping;
+
+		g_variant_get (child, "(@(dddd)@" EV_SANDBOX_FORM_FIELD_TYPE ")", &area, &field_value);
+		if (!_ev_sandbox_rectangle_parse (area, &rectangle, error) ||
+		    (field = form_field_parse (field_value, n_pages, with_layers, error)) == NULL) {
+			/* Frees the mappings and their fields */
+			if (list != NULL)
+				ev_mapping_list_unref (ev_mapping_list_new (page->index, list, g_object_unref));
+			return NULL;
+		}
+
+		field->page = g_object_ref (page);
+		mapping = g_new (EvMapping, 1);
+		mapping->area = rectangle;
+		mapping->data = field;
+		list = g_list_prepend (list, mapping);
+	}
+
+	return list != NULL ? ev_mapping_list_new (page->index, g_list_reverse (list), g_object_unref) : NULL;
+}
+
+/**
+ * _ev_sandbox_form_field_get_handle:
+ *
+ * Viewer side: the handle that the helper gave to @field.
+ *
+ * Returns: the handle, or -1 if @field did not come from the helper
+ */
+gint32
+_ev_sandbox_form_field_get_handle (EvFormField *field)
+{
+	return GPOINTER_TO_INT (g_object_get_data (G_OBJECT (field), FORM_FIELD_HANDLE_KEY)) - 1;
 }

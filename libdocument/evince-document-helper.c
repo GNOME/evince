@@ -75,11 +75,16 @@ typedef struct {
 	/* The annotations sent to the viewer or added by it, by handle;
 	 * %NULL once removed */
 	GPtrArray  *annotations;
+	/* The latest form field of each handle, and the handles by page
+	 * and id of the field */
+	GPtrArray  *form_fields;
+	GHashTable *form_field_handles;
 } Helper;
 
 /* Keys of Helper.layer_ranges besides the pages of GetLinks() */
 #define OUTLINE_LAYERS -1
 #define TREE_LAYERS    -2
+#define FORM_LAYERS(page) (-3 - (page))
 
 typedef struct {
 	guint first;
@@ -652,6 +657,8 @@ handle_load (Helper                *helper,
 	helper->loaded = FALSE;
 	discard_export (helper);
 	g_ptr_array_set_size (helper->annotations, 0);
+	g_ptr_array_set_size (helper->form_fields, 0);
+	g_hash_table_remove_all (helper->form_field_handles);
 	g_clear_object (&helper->page);
 	g_ptr_array_set_size (helper->layers.layers, 0);
 	g_hash_table_remove_all (helper->layer_ranges);
@@ -2094,6 +2101,287 @@ handle_over_markup (Helper                *helper,
 													     annot, x, y)));
 }
 
+/* Form fields */
+
+/* The backend makes new fields every time: the field takes the handle
+ * that its page and id got first, or -1 when the table is full */
+static gint32
+add_form_field_handle (Helper      *helper,
+		       EvFormField *field)
+{
+	gint64 key = ((gint64) field->page->index << 32) | (guint32) field->id;
+	gpointer value;
+	gint32 handle;
+
+	if (g_hash_table_lookup_extended (helper->form_field_handles, &key, NULL, &value)) {
+		handle = GPOINTER_TO_INT (value);
+		g_object_unref (helper->form_fields->pdata[handle]);
+	} else {
+		if (helper->form_fields->len >= EV_SANDBOX_MAX_FORM_FIELDS)
+			return -1;
+		handle = helper->form_fields->len;
+		g_ptr_array_add (helper->form_fields, NULL);
+		g_hash_table_insert (helper->form_field_handles, g_memdup2 (&key, sizeof (key)),
+				     GINT_TO_POINTER (handle));
+	}
+	helper->form_fields->pdata[handle] = g_object_ref (field);
+
+	return handle;
+}
+
+/* Replies "(a((dddd)" EV_SANDBOX_FORM_FIELD_TYPE "))" */
+static void
+handle_get_form_fields (Helper                *helper,
+			GVariant              *parameters,
+			GDBusMethodInvocation *invocation)
+{
+	EvMappingList *mapping_list;
+	GVariantBuilder builder;
+	EvPage *page;
+	GList *l;
+	guint n = 0;
+	gint32 index;
+
+	g_variant_get (parameters, "(i)", &index);
+
+	if (!require_interface (helper, EV_TYPE_DOCUMENT_FORMS, invocation) ||
+	    !get_page_arg (helper, index, invocation))
+		return;
+
+	page = get_page (helper, index);
+	mapping_list = ev_document_forms_get_form_fields (EV_DOCUMENT_FORMS (helper->document), page);
+	g_object_unref (page);
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_FORM_FIELD_MAPPING_TYPE));
+	begin_layers (helper, FORM_LAYERS (index));
+	for (l = mapping_list != NULL ? ev_mapping_list_get_list (mapping_list) : NULL;
+	     l != NULL && n < EV_SANDBOX_MAX_LIST_LENGTH;
+	     l = l->next) {
+		EvMapping *mapping = l->data;
+		gint32 handle = add_form_field_handle (helper, mapping->data);
+		g_autoptr(GVariant) value = NULL;
+
+		if (handle == -1)
+			continue;
+
+		value = g_variant_ref_sink (_ev_sandbox_form_field_mapping_serialize (mapping, handle,
+										      &helper->layers));
+		/* Too long a text, for instance */
+		if (!_ev_sandbox_form_field_mapping_is_valid (value)) {
+			g_warning ("Form field of page %d left out", index);
+			continue;
+		}
+		n++;
+		g_variant_builder_add_value (&builder, value);
+	}
+	end_layers (helper, FORM_LAYERS (index));
+	if (mapping_list != NULL)
+		ev_mapping_list_unref (mapping_list);
+
+	g_dbus_method_invocation_return_value (invocation, g_variant_new ("(a" EV_SANDBOX_FORM_FIELD_MAPPING_TYPE ")",
+									  &builder));
+}
+
+static void
+handle_forms_is_modified (Helper                *helper,
+			  GVariant              *parameters,
+			  GDBusMethodInvocation *invocation)
+{
+	if (!require_interface (helper, EV_TYPE_DOCUMENT_FORMS, invocation))
+		return;
+
+	g_dbus_method_invocation_return_value (invocation,
+					       g_variant_new ("(b)",
+							      ev_document_forms_document_is_modified (EV_DOCUMENT_FORMS (helper->document))));
+}
+
+/* The field of @handle, if it is a @type */
+static EvFormField *
+get_form_field_arg (Helper                *helper,
+		    gint32                 handle,
+		    GType                  type,
+		    GDBusMethodInvocation *invocation)
+{
+	EvFormField *field;
+
+	if (!require_interface (helper, EV_TYPE_DOCUMENT_FORMS, invocation))
+		return NULL;
+
+	field = handle >= 0 && (guint) handle < helper->form_fields->len ?
+		helper->form_fields->pdata[handle] : NULL;
+	if (field == NULL || !G_TYPE_CHECK_INSTANCE_TYPE (field, type)) {
+		g_dbus_method_invocation_return_error (invocation, G_IO_ERROR,
+						       G_IO_ERROR_INVALID_ARGUMENT,
+						       "Invalid form field %d", handle);
+		return NULL;
+	}
+
+	return field;
+}
+
+/* The field of the first parameter, and the item of the second if
+ * there is one */
+static EvFormField *
+get_choice_arg (Helper                *helper,
+		GVariant              *parameters,
+		gint32                *index,
+		GDBusMethodInvocation *invocation)
+{
+	EvFormField *field;
+	gint32 handle;
+
+	g_variant_get_child (parameters, 0, "i", &handle);
+	field = get_form_field_arg (helper, handle, EV_TYPE_FORM_FIELD_CHOICE, invocation);
+	if (field == NULL || index == NULL)
+		return field;
+
+	g_variant_get_child (parameters, 1, "i", index);
+	if (*index < 0 ||
+	    *index >= ev_document_forms_form_field_choice_get_n_items (EV_DOCUMENT_FORMS (helper->document), field)) {
+		g_dbus_method_invocation_return_error (invocation, G_IO_ERROR,
+						       G_IO_ERROR_INVALID_ARGUMENT,
+						       "Invalid item %d", *index);
+		return NULL;
+	}
+
+	return field;
+}
+
+static void
+return_text (GDBusMethodInvocation *invocation,
+	     gchar                 *text)
+{
+	g_dbus_method_invocation_return_value (invocation,
+					       g_variant_new ("(@as)", _ev_sandbox_maybe_string_new (text)));
+	g_free (text);
+}
+
+static void
+return_modified (GDBusMethodInvocation *invocation,
+		 Helper                *helper)
+{
+	g_dbus_method_invocation_return_value (invocation, g_variant_new ("(b)", is_modified (helper)));
+}
+
+static void
+handle_form_field_text (Helper                *helper,
+			const gchar           *method_name,
+			GVariant              *parameters,
+			GDBusMethodInvocation *invocation)
+{
+	EvDocumentForms *forms = EV_DOCUMENT_FORMS (helper->document);
+	EvFormField *field;
+	const gchar *text;
+	gint32 handle;
+
+	g_variant_get_child (parameters, 0, "i", &handle);
+	field = get_form_field_arg (helper, handle, EV_TYPE_FORM_FIELD_TEXT, invocation);
+	if (field == NULL)
+		return;
+
+	if (g_str_equal (method_name, "FormFieldTextGetText")) {
+		return_text (invocation, ev_document_forms_form_field_text_get_text (forms, field));
+	} else {
+		g_variant_get_child (parameters, 1, "&s", &text);
+		ev_document_forms_form_field_text_set_text (forms, field, text);
+		return_modified (invocation, helper);
+	}
+}
+
+static void
+handle_form_field_button (Helper                *helper,
+			  const gchar           *method_name,
+			  GVariant              *parameters,
+			  GDBusMethodInvocation *invocation)
+{
+	EvDocumentForms *forms = EV_DOCUMENT_FORMS (helper->document);
+	EvFormField *field;
+	gboolean state;
+	gint32 handle;
+
+	g_variant_get_child (parameters, 0, "i", &handle);
+	field = get_form_field_arg (helper, handle, EV_TYPE_FORM_FIELD_BUTTON, invocation);
+	if (field == NULL)
+		return;
+
+	if (g_str_equal (method_name, "FormFieldButtonGetState")) {
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new ("(b)",
+								      ev_document_forms_form_field_button_get_state (forms, field)));
+	} else {
+		g_variant_get_child (parameters, 1, "b", &state);
+		ev_document_forms_form_field_button_set_state (forms, field, state);
+		return_modified (invocation, helper);
+	}
+}
+
+static void
+handle_form_field_choice (Helper                *helper,
+			  const gchar           *method_name,
+			  GVariant              *parameters,
+			  GDBusMethodInvocation *invocation)
+{
+	EvDocumentForms *forms = EV_DOCUMENT_FORMS (helper->document);
+	gboolean with_index = g_variant_is_of_type (parameters, G_VARIANT_TYPE ("(ii)"));
+	EvFormField *field;
+	const gchar *text;
+	gint32 index = 0;
+
+	field = get_choice_arg (helper, parameters, with_index ? &index : NULL, invocation);
+	if (field == NULL)
+		return;
+
+	if (g_str_equal (method_name, "FormFieldChoiceGetItem")) {
+		return_text (invocation, ev_document_forms_form_field_choice_get_item (forms, field, index));
+	} else if (g_str_equal (method_name, "FormFieldChoiceGetNItems")) {
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new ("(i)",
+								      ev_document_forms_form_field_choice_get_n_items (forms, field)));
+	} else if (g_str_equal (method_name, "FormFieldChoiceIsItemSelected")) {
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new ("(b)",
+								      ev_document_forms_form_field_choice_is_item_selected (forms, field, index)));
+	} else if (g_str_equal (method_name, "FormFieldChoiceGetText")) {
+		return_text (invocation, ev_document_forms_form_field_choice_get_text (forms, field));
+	} else {
+		if (g_str_equal (method_name, "FormFieldChoiceSelectItem")) {
+			ev_document_forms_form_field_choice_select_item (forms, field, index);
+		} else if (g_str_equal (method_name, "FormFieldChoiceToggleItem")) {
+			ev_document_forms_form_field_choice_toggle_item (forms, field, index);
+		} else if (g_str_equal (method_name, "FormFieldChoiceUnselectAll")) {
+			ev_document_forms_form_field_choice_unselect_all (forms, field);
+		} else {
+			g_variant_get_child (parameters, 1, "&s", &text);
+			ev_document_forms_form_field_choice_set_text (forms, field, text);
+		}
+		return_modified (invocation, helper);
+	}
+}
+
+static void
+handle_reset_form (Helper                *helper,
+		   GVariant              *parameters,
+		   GDBusMethodInvocation *invocation)
+{
+	g_autoptr(GVariantIter) iter = NULL;
+	g_autoptr(EvLinkAction) action = NULL;
+	GList *fields = NULL;
+	gboolean exclude;
+	gchar *field;
+
+	if (!require_interface (helper, EV_TYPE_DOCUMENT_FORMS, invocation))
+		return;
+
+	g_variant_get (parameters, "(asb)", &iter, &exclude);
+	while (g_variant_iter_next (iter, "s", &field))
+		fields = g_list_prepend (fields, field);
+
+	/* The action takes the list */
+	action = ev_link_action_new_reset_form (g_list_reverse (fields), exclude);
+	ev_document_forms_reset_form (EV_DOCUMENT_FORMS (helper->document), action);
+	return_modified (invocation, helper);
+}
+
 /* Saves in the helper's temporary directory, compressed if the document
  * was: the viewer copies the file as it is.  Returns the path. */
 static gchar *
@@ -2284,6 +2572,18 @@ method_call (GDBusConnection       *connection,
 		handle_remove_annotation (helper, parameters, invocation);
 	else if (g_str_equal (method_name, "OverMarkup"))
 		handle_over_markup (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "GetFormFields"))
+		handle_get_form_fields (helper, parameters, invocation);
+	else if (g_str_equal (method_name, "FormsIsModified"))
+		handle_forms_is_modified (helper, parameters, invocation);
+	else if (g_str_has_prefix (method_name, "FormFieldText"))
+		handle_form_field_text (helper, method_name, parameters, invocation);
+	else if (g_str_has_prefix (method_name, "FormFieldButton"))
+		handle_form_field_button (helper, method_name, parameters, invocation);
+	else if (g_str_has_prefix (method_name, "FormFieldChoice"))
+		handle_form_field_choice (helper, method_name, parameters, invocation);
+	else if (g_str_equal (method_name, "ResetForm"))
+		handle_reset_form (helper, parameters, invocation);
 	else if (g_str_equal (method_name, "Save"))
 		handle_save (helper, parameters, invocation);
 	else if (g_str_equal (method_name, "DiscardSave"))
@@ -2382,6 +2682,8 @@ main (int argc, char **argv)
 	helper.layers.layers = g_ptr_array_new_with_free_func (g_object_unref);
 	helper.layer_ranges = g_hash_table_new_full (NULL, NULL, NULL, g_free);
 	helper.annotations = g_ptr_array_new_with_free_func (clear_object);
+	helper.form_fields = g_ptr_array_new_with_free_func (clear_object);
+	helper.form_field_handles = g_hash_table_new_full (g_int64_hash, g_int64_equal, g_free, NULL);
 	if (!g_dbus_connection_register_object (connection, EV_SANDBOX_OBJECT_PATH,
 						node->interfaces[0], &vtable,
 						&helper, NULL, &error)) {
@@ -2401,6 +2703,8 @@ main (int argc, char **argv)
 	g_ptr_array_unref (helper.layers.layers);
 	g_hash_table_unref (helper.layer_ranges);
 	g_ptr_array_unref (helper.annotations);
+	g_ptr_array_unref (helper.form_fields);
+	g_hash_table_unref (helper.form_field_handles);
 	g_clear_object (&helper.document);
 	g_free (helper.uri);
 	g_free (helper.mime_type);

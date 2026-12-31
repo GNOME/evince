@@ -111,6 +111,13 @@ G_BEGIN_DECLS
  * the document return whether it is modified, as
  * ev_document_get_modified().
  *
+ * GetFormFields() returns the form fields of a page.  The backend makes
+ * new fields every time, so the helper gives a field the handle that
+ * the field with the same page and id got the first time, and keeps
+ * the latest one; the other methods of EvDocumentForms take that
+ * handle.  Those that change a field return whether the document is
+ * modified.
+ *
  * Save() saves the document, with its changes, in the helper's own
  * temporary directory, and returns it as a read-only file descriptor
  * that the viewer copies, as ExportEnd(); DiscardSave() undoes the
@@ -157,7 +164,9 @@ typedef enum {
 	EV_SANDBOX_CAP_ANNOTATIONS             = 1 << 20,
 	EV_SANDBOX_CAP_ANNOTATIONS_ADD         = 1 << 21,
 	EV_SANDBOX_CAP_ANNOTATIONS_REMOVE      = 1 << 22,
-	EV_SANDBOX_CAP_ANNOTATIONS_OVER_MARKUP = 1 << 23
+	EV_SANDBOX_CAP_ANNOTATIONS_OVER_MARKUP = 1 << 23,
+	EV_SANDBOX_CAP_FORMS                   = 1 << 24,
+	EV_SANDBOX_CAP_FORMS_RESET             = 1 << 25
 } EvSandboxCaps;
 
 /* FindText() calls one of these; only EV_SANDBOX_FIND_TEXT_EXTENDED
@@ -194,8 +203,13 @@ typedef enum {
 /* The annotations of a document that the viewer keeps, with their
  * attachments */
 #define EV_SANDBOX_MAX_ANNOTATIONS_SIZE ((guint64) 1 << 30)
-/* The contents of an annotation */
+/* Form fields the helper keeps, by handle, for the life of a document */
+#define EV_SANDBOX_MAX_FORM_FIELDS      (1 << 20)
+/* The contents of an annotation, the text of a form field */
 #define EV_SANDBOX_MAX_CONTENTS_LENGTH  (1024 * 1024)
+/* The maximum length of a text field: GTK clamps it to this
+ * (GTK_ENTRY_BUFFER_MAX_SIZE), 0 for no maximum */
+#define EV_SANDBOX_MAX_FIELD_LENGTH     G_MAXUINT16
 
 #define EV_SANDBOX_INTROSPECTION_XML \
 	"<node>" \
@@ -387,6 +401,73 @@ typedef enum {
 	"      <arg type='d' name='x' direction='in'/>" \
 	"      <arg type='d' name='y' direction='in'/>" \
 	"      <arg type='u' name='result' direction='out'/>" \
+	"    </method>" \
+	"    <method name='GetFormFields'>" \
+	"      <arg type='i' name='page' direction='in'/>" \
+	"      <arg type='a" EV_SANDBOX_FORM_FIELD_MAPPING_TYPE "' name='fields' direction='out'/>" \
+	"    </method>" \
+	"    <method name='FormsIsModified'>" \
+	"      <arg type='b' name='modified' direction='out'/>" \
+	"    </method>" \
+	"    <method name='FormFieldTextGetText'>" \
+	"      <arg type='i' name='field' direction='in'/>" \
+	"      <arg type='as' name='text' direction='out'/>" \
+	"    </method>" \
+	"    <method name='FormFieldTextSetText'>" \
+	"      <arg type='i' name='field' direction='in'/>" \
+	"      <arg type='s' name='text' direction='in'/>" \
+	"      <arg type='b' name='modified' direction='out'/>" \
+	"    </method>" \
+	"    <method name='FormFieldButtonGetState'>" \
+	"      <arg type='i' name='field' direction='in'/>" \
+	"      <arg type='b' name='state' direction='out'/>" \
+	"    </method>" \
+	"    <method name='FormFieldButtonSetState'>" \
+	"      <arg type='i' name='field' direction='in'/>" \
+	"      <arg type='b' name='state' direction='in'/>" \
+	"      <arg type='b' name='modified' direction='out'/>" \
+	"    </method>" \
+	"    <method name='FormFieldChoiceGetItem'>" \
+	"      <arg type='i' name='field' direction='in'/>" \
+	"      <arg type='i' name='index' direction='in'/>" \
+	"      <arg type='as' name='item' direction='out'/>" \
+	"    </method>" \
+	"    <method name='FormFieldChoiceGetNItems'>" \
+	"      <arg type='i' name='field' direction='in'/>" \
+	"      <arg type='i' name='n_items' direction='out'/>" \
+	"    </method>" \
+	"    <method name='FormFieldChoiceIsItemSelected'>" \
+	"      <arg type='i' name='field' direction='in'/>" \
+	"      <arg type='i' name='index' direction='in'/>" \
+	"      <arg type='b' name='selected' direction='out'/>" \
+	"    </method>" \
+	"    <method name='FormFieldChoiceSelectItem'>" \
+	"      <arg type='i' name='field' direction='in'/>" \
+	"      <arg type='i' name='index' direction='in'/>" \
+	"      <arg type='b' name='modified' direction='out'/>" \
+	"    </method>" \
+	"    <method name='FormFieldChoiceToggleItem'>" \
+	"      <arg type='i' name='field' direction='in'/>" \
+	"      <arg type='i' name='index' direction='in'/>" \
+	"      <arg type='b' name='modified' direction='out'/>" \
+	"    </method>" \
+	"    <method name='FormFieldChoiceUnselectAll'>" \
+	"      <arg type='i' name='field' direction='in'/>" \
+	"      <arg type='b' name='modified' direction='out'/>" \
+	"    </method>" \
+	"    <method name='FormFieldChoiceSetText'>" \
+	"      <arg type='i' name='field' direction='in'/>" \
+	"      <arg type='s' name='text' direction='in'/>" \
+	"      <arg type='b' name='modified' direction='out'/>" \
+	"    </method>" \
+	"    <method name='FormFieldChoiceGetText'>" \
+	"      <arg type='i' name='field' direction='in'/>" \
+	"      <arg type='as' name='text' direction='out'/>" \
+	"    </method>" \
+	"    <method name='ResetForm'>" \
+	"      <arg type='as' name='fields' direction='in'/>" \
+	"      <arg type='b' name='exclude' direction='in'/>" \
+	"      <arg type='b' name='modified' direction='out'/>" \
 	"    </method>" \
 	"    <method name='Save'>" \
 	"      <arg type='h' name='file' direction='out'/>" \

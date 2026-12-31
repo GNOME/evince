@@ -26,6 +26,7 @@
 #include "ev-attachment.h"
 #include "ev-document.h"
 #include "ev-document-info.h"
+#include "ev-form-field.h"
 #include "ev-layer.h"
 #include "ev-link.h"
 #include "ev-link-action.h"
@@ -100,6 +101,24 @@ G_BEGIN_DECLS
 /* What the backend sets in an annotation added or saved: its handle,
  * area and name */
 #define EV_SANDBOX_ANNOTATION_RESULT_TYPE "(i(dddd)as)"
+
+/* The subtype of an EvFormField */
+typedef enum {
+	EV_SANDBOX_FORM_FIELD_TEXT,
+	EV_SANDBOX_FORM_FIELD_BUTTON,
+	EV_SANDBOX_FORM_FIELD_CHOICE,
+	EV_SANDBOX_FORM_FIELD_SIGNATURE
+} EvSandboxFormFieldKind;
+
+/* An EvFormField: handle, id, EvSandboxFormFieldKind, read only, font
+ * size, alternate name, activation link; of EvFormFieldText: type, do
+ * spell check, do scroll, comb, rich text, password, maximum length,
+ * text; of EvFormFieldButton: type, state; of EvFormFieldChoice: type,
+ * multiple selection, editable, do spell check, commit on change, text.
+ * The selected items of choices are left out: the backends do not set
+ * them. */
+#define EV_SANDBOX_FORM_FIELD_TYPE "(iiubdasa" EV_SANDBOX_LINK_TYPE "ubbbbbiasububbbbas)"
+#define EV_SANDBOX_FORM_FIELD_MAPPING_TYPE "(" EV_SANDBOX_RECTANGLE_TYPE EV_SANDBOX_FORM_FIELD_TYPE ")"
 
 /* Upper bounds the viewer accepts from the helper */
 #define EV_SANDBOX_MAX_STRING_LENGTH   (64 * 1024)
@@ -253,5 +272,16 @@ gboolean       _ev_sandbox_maybe_string_parse       (GVariant              *mayb
 						     gsize                  max_length,
 						     gchar                **string,
 						     GError               **error);
+
+GVariant      *_ev_sandbox_form_field_mapping_serialize (EvMapping          *mapping,
+							gint32              handle,
+							EvSandboxLayerTable *layers);
+gboolean       _ev_sandbox_form_field_mapping_is_valid (GVariant           *value);
+EvMappingList *_ev_sandbox_form_fields_parse        (GVariant              *value,
+						     EvPage                *page,
+						     gint                   n_pages,
+						     gboolean               with_layers,
+						     GError               **error);
+gint32         _ev_sandbox_form_field_get_handle    (EvFormField           *field);
 
 G_END_DECLS

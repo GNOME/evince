@@ -45,6 +45,7 @@
 #include "ev-document-attachments.h"
 #include "ev-document-find.h"
 #include "ev-document-fonts.h"
+#include "ev-document-forms.h"
 #include "ev-document-images.h"
 #include "ev-document-layers.h"
 #include "ev-document-info.h"
@@ -96,7 +97,8 @@ typedef struct {
 
 /* What was changed in a document */
 typedef enum {
-	CHANGED_ANNOTATIONS = 1 << 0
+	CHANGED_ANNOTATIONS = 1 << 0,
+	CHANGED_FORMS       = 1 << 1
 } ChangeFlags;
 
 /* Moved to the typed proxy by transfer_state(): keep both in sync */
@@ -3220,6 +3222,323 @@ ev_sandbox_document_annotations_iface_init (gpointer g_iface,
 		iface->over_markup = ev_sandbox_document_annotations_over_markup;
 }
 
+static EvMappingList *
+ev_sandbox_document_forms_get_form_fields (EvDocumentForms *document_forms,
+					   EvPage          *page)
+{
+	EvSandboxDocument *self = EV_SANDBOX_DOCUMENT (document_forms);
+	g_autoptr(GVariant) reply = NULL;
+	g_autoptr(GVariant) fields = NULL;
+	g_autoptr(GError) error = NULL;
+	EvMappingList *mapping_list;
+
+	reply = call_helper (self, "GetFormFields", g_variant_new ("(i)", page->index),
+			     "(a" EV_SANDBOX_FORM_FIELD_MAPPING_TYPE ")", get_query_timeout (), &error);
+	if (reply == NULL) {
+		report_failure (self, "Sandboxed form fields of page %d failed: %s",
+				page->index, error->message);
+		return NULL;
+	}
+
+	g_variant_get (reply, "(@a" EV_SANDBOX_FORM_FIELD_MAPPING_TYPE ")", &fields);
+	mapping_list = _ev_sandbox_form_fields_parse (fields, page, self->n_pages,
+						      (self->caps & EV_SANDBOX_CAP_LAYERS) != 0,
+						      &error);
+	if (error != NULL)
+		report_failure (self, "Sandboxed form fields of page %d refused: %s",
+				page->index, error->message);
+
+	return mapping_list;
+}
+
+static gboolean
+ev_sandbox_document_forms_document_is_modified (EvDocumentForms *document_forms)
+{
+	return get_is_modified (EV_SANDBOX_DOCUMENT (document_forms), "FormsIsModified", CHANGED_FORMS);
+}
+
+static gint32
+get_form_field_handle (EvFormField *field)
+{
+	gint32 handle = _ev_sandbox_form_field_get_handle (field);
+
+	if (handle == -1)
+		g_warning ("Form field not from the document helper");
+
+	return handle;
+}
+
+/* Calls @method on a form field, whose handle @parameters start with */
+static GVariant *
+call_form_field (EvSandboxDocument *self,
+		 const gchar       *method,
+		 GVariant          *parameters,
+		 const gchar       *reply_type)
+{
+	g_autoptr(GError) error = NULL;
+	GVariant *reply;
+
+	reply = call_helper (self, method, parameters, reply_type, get_query_timeout (), &error);
+	if (reply == NULL)
+		report_failure (self, "Sandboxed %s failed: %s", method, error->message);
+
+	return reply;
+}
+
+/* Calls @method, which changes the document */
+static void
+change_form_field (EvSandboxDocument *self,
+		   const gchar       *method,
+		   GVariant          *parameters)
+{
+	g_autoptr(GVariant) reply = NULL;
+
+	self->changed |= CHANGED_FORMS;
+	reply = call_form_field (self, method, parameters, "(b)");
+	if (reply != NULL)
+		set_modified_from_reply (self, reply);
+	else
+		set_change_lost (self, CHANGED_FORMS);
+}
+
+/* The text of a field or item, for @method */
+static gchar *
+get_form_field_text (EvSandboxDocument *self,
+		     const gchar       *method,
+		     GVariant          *parameters)
+{
+	g_autoptr(GVariant) reply = NULL;
+	g_autoptr(GVariant) maybe = NULL;
+	g_autoptr(GError) error = NULL;
+	gchar *text = NULL;
+
+	reply = call_form_field (self, method, parameters, "(as)");
+	if (reply == NULL)
+		return NULL;
+
+	maybe = g_variant_get_child_value (reply, 0);
+	if (!_ev_sandbox_maybe_string_parse (maybe, EV_SANDBOX_MAX_CONTENTS_LENGTH, &text, &error))
+		report_failure (self, "Sandboxed %s refused: %s", method, error->message);
+
+	return text;
+}
+
+static gchar *
+ev_sandbox_document_forms_form_field_text_get_text (EvDocumentForms *document_forms,
+						    EvFormField     *field)
+{
+	gint32 handle = get_form_field_handle (field);
+
+	if (handle == -1)
+		return NULL;
+
+	return get_form_field_text (EV_SANDBOX_DOCUMENT (document_forms), "FormFieldTextGetText",
+				    g_variant_new ("(i)", handle));
+}
+
+static void
+ev_sandbox_document_forms_form_field_text_set_text (EvDocumentForms *document_forms,
+						    EvFormField     *field,
+						    const gchar     *text)
+{
+	gint32 handle = get_form_field_handle (field);
+
+	if (handle != -1)
+		change_form_field (EV_SANDBOX_DOCUMENT (document_forms), "FormFieldTextSetText",
+				   g_variant_new ("(is)", handle, text != NULL ? text : ""));
+}
+
+static gboolean
+ev_sandbox_document_forms_form_field_button_get_state (EvDocumentForms *document_forms,
+						       EvFormField     *field)
+{
+	g_autoptr(GVariant) reply = NULL;
+	gint32 handle = get_form_field_handle (field);
+	gboolean state = FALSE;
+
+	if (handle == -1)
+		return FALSE;
+
+	reply = call_form_field (EV_SANDBOX_DOCUMENT (document_forms), "FormFieldButtonGetState",
+				 g_variant_new ("(i)", handle), "(b)");
+	if (reply != NULL)
+		g_variant_get (reply, "(b)", &state);
+
+	return state;
+}
+
+static void
+ev_sandbox_document_forms_form_field_button_set_state (EvDocumentForms *document_forms,
+						       EvFormField     *field,
+						       gboolean         state)
+{
+	gint32 handle = get_form_field_handle (field);
+
+	if (handle != -1)
+		change_form_field (EV_SANDBOX_DOCUMENT (document_forms), "FormFieldButtonSetState",
+				   g_variant_new ("(ib)", handle, state));
+}
+
+static gchar *
+ev_sandbox_document_forms_form_field_choice_get_item (EvDocumentForms *document_forms,
+						      EvFormField     *field,
+						      gint             index)
+{
+	gint32 handle = get_form_field_handle (field);
+
+	if (handle == -1)
+		return NULL;
+
+	return get_form_field_text (EV_SANDBOX_DOCUMENT (document_forms), "FormFieldChoiceGetItem",
+				    g_variant_new ("(ii)", handle, index));
+}
+
+static gint
+ev_sandbox_document_forms_form_field_choice_get_n_items (EvDocumentForms *document_forms,
+							 EvFormField     *field)
+{
+	EvSandboxDocument *self = EV_SANDBOX_DOCUMENT (document_forms);
+	g_autoptr(GVariant) reply = NULL;
+	gint32 handle = get_form_field_handle (field);
+	gint32 n_items = 0;
+
+	if (handle == -1)
+		return 0;
+
+	reply = call_form_field (self, "FormFieldChoiceGetNItems", g_variant_new ("(i)", handle), "(i)");
+	if (reply == NULL)
+		return 0;
+
+	g_variant_get (reply, "(i)", &n_items);
+	if (n_items < 0 || n_items > EV_SANDBOX_MAX_LIST_LENGTH) {
+		report_failure (self, "Sandboxed number of items refused: %d", n_items);
+		return 0;
+	}
+
+	return n_items;
+}
+
+static gboolean
+ev_sandbox_document_forms_form_field_choice_is_item_selected (EvDocumentForms *document_forms,
+							      EvFormField     *field,
+							      gint             index)
+{
+	g_autoptr(GVariant) reply = NULL;
+	gint32 handle = get_form_field_handle (field);
+	gboolean selected = FALSE;
+
+	if (handle == -1)
+		return FALSE;
+
+	reply = call_form_field (EV_SANDBOX_DOCUMENT (document_forms), "FormFieldChoiceIsItemSelected",
+				 g_variant_new ("(ii)", handle, index), "(b)");
+	if (reply != NULL)
+		g_variant_get (reply, "(b)", &selected);
+
+	return selected;
+}
+
+static void
+ev_sandbox_document_forms_form_field_choice_select_item (EvDocumentForms *document_forms,
+							 EvFormField     *field,
+							 gint             index)
+{
+	gint32 handle = get_form_field_handle (field);
+
+	if (handle != -1)
+		change_form_field (EV_SANDBOX_DOCUMENT (document_forms), "FormFieldChoiceSelectItem",
+				   g_variant_new ("(ii)", handle, index));
+}
+
+static void
+ev_sandbox_document_forms_form_field_choice_toggle_item (EvDocumentForms *document_forms,
+							 EvFormField     *field,
+							 gint             index)
+{
+	gint32 handle = get_form_field_handle (field);
+
+	if (handle != -1)
+		change_form_field (EV_SANDBOX_DOCUMENT (document_forms), "FormFieldChoiceToggleItem",
+				   g_variant_new ("(ii)", handle, index));
+}
+
+static void
+ev_sandbox_document_forms_form_field_choice_unselect_all (EvDocumentForms *document_forms,
+							  EvFormField     *field)
+{
+	gint32 handle = get_form_field_handle (field);
+
+	if (handle != -1)
+		change_form_field (EV_SANDBOX_DOCUMENT (document_forms), "FormFieldChoiceUnselectAll",
+				   g_variant_new ("(i)", handle));
+}
+
+static void
+ev_sandbox_document_forms_form_field_choice_set_text (EvDocumentForms *document_forms,
+						      EvFormField     *field,
+						      const gchar     *text)
+{
+	gint32 handle = get_form_field_handle (field);
+
+	if (handle != -1)
+		change_form_field (EV_SANDBOX_DOCUMENT (document_forms), "FormFieldChoiceSetText",
+				   g_variant_new ("(is)", handle, text != NULL ? text : ""));
+}
+
+static gchar *
+ev_sandbox_document_forms_form_field_choice_get_text (EvDocumentForms *document_forms,
+						      EvFormField     *field)
+{
+	gint32 handle = get_form_field_handle (field);
+
+	if (handle == -1)
+		return NULL;
+
+	return get_form_field_text (EV_SANDBOX_DOCUMENT (document_forms), "FormFieldChoiceGetText",
+				    g_variant_new ("(i)", handle));
+}
+
+static void
+ev_sandbox_document_forms_reset_form (EvDocumentForms *document_forms,
+				      EvLinkAction    *action)
+{
+	GVariantBuilder fields;
+	GList *l;
+
+	g_variant_builder_init (&fields, G_VARIANT_TYPE_STRING_ARRAY);
+	for (l = ev_link_action_get_reset_fields (action); l != NULL; l = l->next)
+		g_variant_builder_add (&fields, "s", l->data);
+
+	change_form_field (EV_SANDBOX_DOCUMENT (document_forms), "ResetForm",
+			   g_variant_new ("(asb)", &fields,
+					  ev_link_action_get_exclude_reset_fields (action)));
+}
+
+static void
+ev_sandbox_document_forms_iface_init (gpointer g_iface,
+				      gpointer data)
+{
+	EvDocumentFormsInterface *iface = g_iface;
+	EvSandboxCaps caps = GPOINTER_TO_UINT (data);
+
+	iface->get_form_fields = ev_sandbox_document_forms_get_form_fields;
+	iface->document_is_modified = ev_sandbox_document_forms_document_is_modified;
+	iface->form_field_text_get_text = ev_sandbox_document_forms_form_field_text_get_text;
+	iface->form_field_text_set_text = ev_sandbox_document_forms_form_field_text_set_text;
+	iface->form_field_button_get_state = ev_sandbox_document_forms_form_field_button_get_state;
+	iface->form_field_button_set_state = ev_sandbox_document_forms_form_field_button_set_state;
+	iface->form_field_choice_get_item = ev_sandbox_document_forms_form_field_choice_get_item;
+	iface->form_field_choice_get_n_items = ev_sandbox_document_forms_form_field_choice_get_n_items;
+	iface->form_field_choice_is_item_selected = ev_sandbox_document_forms_form_field_choice_is_item_selected;
+	iface->form_field_choice_select_item = ev_sandbox_document_forms_form_field_choice_select_item;
+	iface->form_field_choice_toggle_item = ev_sandbox_document_forms_form_field_choice_toggle_item;
+	iface->form_field_choice_unselect_all = ev_sandbox_document_forms_form_field_choice_unselect_all;
+	iface->form_field_choice_set_text = ev_sandbox_document_forms_form_field_choice_set_text;
+	iface->form_field_choice_get_text = ev_sandbox_document_forms_form_field_choice_get_text;
+	if (caps & EV_SANDBOX_CAP_FORMS_RESET)
+		iface->reset_form = ev_sandbox_document_forms_reset_form;
+}
+
 static const struct {
 	EvSandboxCaps      cap;
 	GType            (*get_type) (void);
@@ -3237,6 +3556,7 @@ static const struct {
 	{ EV_SANDBOX_CAP_TRANSITION, ev_document_transition_get_type, ev_sandbox_document_transition_iface_init },
 	{ EV_SANDBOX_CAP_FILE_EXPORTER, ev_file_exporter_get_type, ev_sandbox_document_file_exporter_iface_init },
 	{ EV_SANDBOX_CAP_ANNOTATIONS, ev_document_annotations_get_type, ev_sandbox_document_annotations_iface_init },
+	{ EV_SANDBOX_CAP_FORMS, ev_document_forms_get_type, ev_sandbox_document_forms_iface_init },
 };
 
 /*

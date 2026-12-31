@@ -29,6 +29,7 @@
 #include "ev-document-attachments.h"
 #include "ev-document-find.h"
 #include "ev-document-fonts.h"
+#include "ev-document-forms.h"
 #include "ev-document-images.h"
 #include "ev-document-layers.h"
 #include "ev-document-links.h"
@@ -120,6 +121,9 @@ static const CapEntry cap_entries[] = {
 	VFUNC ("EvDocumentAnnotations.over_markup", EV_SANDBOX_CAP_ANNOTATIONS_OVER_MARKUP,
 	       EV_SANDBOX_CAP_ANNOTATIONS, ev_document_annotations_get_type,
 	       EvDocumentAnnotationsInterface, over_markup),
+	IFACE ("EvDocumentForms", EV_SANDBOX_CAP_FORMS, ev_document_forms_get_type),
+	VFUNC ("EvDocumentForms.reset_form", EV_SANDBOX_CAP_FORMS_RESET, EV_SANDBOX_CAP_FORMS,
+	       ev_document_forms_get_type, EvDocumentFormsInterface, reset_form),
 };
 
 /**
