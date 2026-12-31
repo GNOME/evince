@@ -19,6 +19,7 @@
 #include <gtk/gtk.h>
 
 #include "ev-test-utils.h"
+#include "ev-job-scheduler.h"
 #include "ev-pixbuf-cache.h"
 #include "ev-view.h"
 
@@ -75,6 +76,136 @@ test_preload_first_page (void)
 	g_object_unref (document);
 }
 
+static void
+job_finished_cb (EvJob    *job,
+		 gboolean *finished)
+{
+	*finished = TRUE;
+}
+
+/* Waits until the jobs queued so far finish: jobs run one at a time, and
+ * preloading a page has a low priority */
+static void
+wait_for_queued_jobs (EvDocument *document)
+{
+	EvJob   *job = ev_job_render_new (document, 0, 0, 1., 10, 10);
+	gboolean finished = FALSE;
+
+	g_signal_connect (job, "finished", G_CALLBACK (job_finished_cb), &finished);
+	ev_job_scheduler_push_job (job, EV_JOB_PRIORITY_LOW);
+	while (!finished)
+		g_main_context_iteration (NULL, TRUE);
+	g_object_unref (job);
+}
+
+/* The PDF backend caches the text layout on the page: a new page for each
+ * update of a selection made it slow in complex pages (#2198) */
+static EvPage *(*real_get_page) (EvDocument *document, gint index);
+static guint n_pages_got;
+static guint n_pages_alive;
+
+static void
+page_gone (gpointer data,
+	   GObject *page)
+{
+	n_pages_alive--;
+}
+
+static EvPage *
+counting_get_page (EvDocument *document,
+		   gint        index)
+{
+	EvPage *page = real_get_page (document, index);
+
+	n_pages_got++;
+	n_pages_alive++;
+	g_object_weak_ref (G_OBJECT (page), page_gone, NULL);
+
+	return page;
+}
+
+static void
+select_to (EvPixbufCache *cache,
+	   gint           page,
+	   gdouble        x2)
+{
+	EvViewSelection selection = {
+		page, { 0., 0., x2, 200. }, NULL, EV_SELECTION_STYLE_GLYPH
+	};
+	GList list = { &selection, NULL, NULL };
+
+	ev_pixbuf_cache_set_selection_list (cache, &list);
+	ev_pixbuf_cache_get_selection_region (cache, page, 1.);
+	g_assert_nonnull (ev_pixbuf_cache_get_selection_surface (cache, page, 1.));
+}
+
+static void
+test_selection_page (void)
+{
+	EvDocument *document;
+	EvDocumentModel *model;
+	EvDocumentClass *klass;
+	EvPixbufCache *cache;
+	GtkWidget *view;
+	EvViewSelection selection = {
+		1, { 0., 0., 140., 200. }, NULL, EV_SELECTION_STYLE_GLYPH
+	};
+	GList list = { &selection, NULL, NULL };
+	gint i;
+
+	if (!gtk_init_check (NULL, NULL)) {
+		g_test_skip ("No display");
+		return;
+	}
+
+	document = ev_test_load_document_or_fail ("4-page.pdf");
+	model = ev_document_model_new_with_document (document);
+	ev_document_model_set_scale (model, 1.);
+	view = ev_view_new ();
+	g_object_ref_sink (view);
+	cache = ev_pixbuf_cache_new (view, model, CACHE_SIZE);
+	ev_pixbuf_cache_set_page_range (cache, 1, 1, NULL);
+	g_assert_true (wait_for_surface (cache, 1));
+	wait_for_queued_jobs (document);
+
+	klass = EV_DOCUMENT_GET_CLASS (document);
+	real_get_page = klass->get_page;
+	klass->get_page = counting_get_page;
+
+	for (i = 0; i < 10; i++)
+		select_to (cache, 1, 50. + 10 * i);
+	g_assert_cmpuint (n_pages_got, ==, 1);
+	g_assert_cmpuint (n_pages_alive, ==, 1);
+
+	/* Kept when the page moves in the cache */
+	ev_pixbuf_cache_set_page_range (cache, 2, 2, &list);
+	wait_for_queued_jobs (document);
+	n_pages_got = 0;
+	select_to (cache, 1, 70.);
+	g_assert_cmpuint (n_pages_got, ==, 0);
+
+	/* Released with the selection */
+	ev_pixbuf_cache_set_selection_list (cache, NULL);
+	g_assert_cmpuint (n_pages_alive, ==, 0);
+
+	/* Released when the page is reloaded */
+	select_to (cache, 2, 70.);
+	g_assert_cmpuint (n_pages_alive, ==, 1);
+	ev_pixbuf_cache_reload_page (cache, NULL, 2, 0, 1.);
+	wait_for_queued_jobs (document);
+	g_assert_cmpuint (n_pages_alive, ==, 0);
+
+	/* And with the cache */
+	select_to (cache, 2, 80.);
+	g_object_unref (cache);
+	g_assert_cmpuint (n_pages_alive, ==, 0);
+
+	klass->get_page = real_get_page;
+	g_object_unref (view);
+	g_object_unref (model);
+	g_object_unref (document);
+}
+
 int
 main (int argc,
       char *argv[])
@@ -87,6 +218,7 @@ main (int argc,
 		g_error ("No document backends found");
 
 	g_test_add_func ("/libview/pixbuf-cache/preload-first-page", test_preload_first_page);
+	g_test_add_func ("/libview/pixbuf-cache/selection-page", test_selection_page);
 
 	result = g_test_run ();
 
