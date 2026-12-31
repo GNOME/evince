@@ -20,6 +20,7 @@ foreach mode: [['hang-handshake', 'FAKE_HANG_HANDSHAKE'],
                ['bad-layers', 'FAKE_BAD_LAYERS'],
                ['bad-fonts', 'FAKE_BAD_FONTS'],
                ['bad-transitions', 'FAKE_BAD_TRANSITIONS'],
+               ['bad-annotations', 'FAKE_BAD_ANNOTATIONS'],
                ['seek-document', 'FAKE_SEEK_DOCUMENT'],
                ['no-fds', 'FAKE_NO_FDS']]
   test_sandbox_fake_helpers += executable(

@@ -62,6 +62,12 @@
  *                        which the viewer must refuse
  *   FAKE_SEEK_DOCUMENT   as FAKE_LARGE_PAGE, after moving the offset of
  *                        the document's descriptor to its end
+ *   FAKE_BAD_ANNOTATIONS loads any document as a 1-page PDF with
+ *                        annotations, then answers each GetAnnotations()
+ *                        with another reply that the viewer must refuse,
+ *                        and finally with a valid one; the replies to the
+ *                        other methods of annotations, and the first to
+ *                        Save(), must be refused too
  */
 
 #include "config.h"
@@ -98,6 +104,7 @@
 #define FAKE_BAD_TRANSITIONS 14
 #define FAKE_SEEK_DOCUMENT  15
 #define FAKE_NO_FDS         16
+#define FAKE_BAD_ANNOTATIONS 17
 
 #if FAKE_HELPER_MODE == FAKE_BAD_ERRORS
 static guint n_calls;
@@ -946,6 +953,156 @@ bad_transitions_reply (const gchar           *method_name,
 }
 #endif
 
+#if FAKE_HELPER_MODE == FAKE_BAD_ANNOTATIONS
+static guint n_annotations_calls;
+static guint n_add_calls;
+static guint n_save_annotation_calls;
+static guint n_save_calls;
+
+static GVariant *
+maybe_string (const gchar *string)
+{
+	return g_variant_new_strv (&string, string != NULL ? 1 : 0);
+}
+
+static GVariant *
+fake_annotation (gint32       handle,
+		 guint32      type,
+		 gdouble      red,
+		 const gchar *contents,
+		 const gchar *name,
+		 gint32       attachment)
+{
+	return g_variant_new ("(iu(dddd)@as@as@as(dddd)@asdbb(dddd)bubui)",
+			      handle, type, 10., 10., 34., 34.,
+			      maybe_string (contents), maybe_string (name), maybe_string (NULL),
+			      red, 1., 0., 1., maybe_string ("Fake"), 1., TRUE, FALSE,
+			      0., 0., 0., 0., FALSE, (guint32) EV_ANNOTATION_TEXT_ICON_NOTE, FALSE,
+			      (guint32) EV_ANNOTATION_TEXT_MARKUP_HIGHLIGHT, attachment);
+}
+
+/* Replies with a sealed memfd of @data */
+static void
+return_with_memfd (GDBusMethodInvocation *invocation,
+		   GVariant              *value,
+		   const gchar           *data)
+{
+	g_autoptr(GUnixFDList) fd_list = NULL;
+	gint fd = _ev_sandbox_memfd_new ("fake", NULL);
+
+	g_assert_true (_ev_sandbox_memfd_write (fd, data, strlen (data), NULL));
+	g_assert_true (_ev_sandbox_memfd_seal (fd, NULL));
+	fd_list = g_unix_fd_list_new_from_array (&fd, 1);
+	g_dbus_method_invocation_return_value_with_unix_fd_list (invocation, value, fd_list);
+}
+
+/* What the backend sets in an annotation added or saved */
+static void
+return_annotation_result (GDBusMethodInvocation *invocation,
+			  gint32                 handle,
+			  const gchar           *name)
+{
+	g_dbus_method_invocation_return_value (invocation,
+					       g_variant_new ("((i(dddd)@as)b)", handle,
+							      20., 20., 44., 44.,
+							      maybe_string (name), TRUE));
+}
+
+static void
+bad_annotations_list_reply (GDBusMethodInvocation *invocation)
+{
+	GVariantBuilder annots, attachments;
+	guint i;
+
+	g_variant_builder_init (&annots, G_VARIANT_TYPE ("a" EV_SANDBOX_ANNOTATION_TYPE));
+	g_variant_builder_init (&attachments, G_VARIANT_TYPE ("a" EV_SANDBOX_ATTACHMENT_TYPE));
+	switch (n_annotations_calls++) {
+	case 0:
+		for (i = 0; i <= EV_SANDBOX_MAX_PAGE_ANNOTATIONS; i++)
+			g_variant_builder_add_value (&annots, fake_annotation (i, EV_ANNOTATION_TYPE_TEXT,
+									       1, NULL, NULL, -1));
+		break;
+	case 1:
+		g_variant_builder_add_value (&annots, fake_annotation (-1, EV_ANNOTATION_TYPE_TEXT,
+								       1, NULL, NULL, -1));
+		break;
+	case 2:
+		g_variant_builder_add_value (&annots, fake_annotation (0, EV_ANNOTATION_TYPE_TEXT,
+								       NAN, NULL, NULL, -1));
+		break;
+	case 3:
+		g_variant_builder_add_value (&annots, fake_annotation (0, EV_ANNOTATION_TYPE_ATTACHMENT,
+								       1, NULL, NULL, 0));
+		break;
+	case 4:
+		/* No memfd */
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new ("(a" EV_SANDBOX_ANNOTATION_TYPE
+								      "a" EV_SANDBOX_ATTACHMENT_TYPE "h)",
+								      &annots, &attachments, 0));
+		return;
+	default:
+		g_variant_builder_add_value (&annots, fake_annotation (3, EV_ANNOTATION_TYPE_TEXT,
+								       1, "Fake", NULL, -1));
+		g_variant_builder_add_value (&annots, fake_annotation (4, EV_ANNOTATION_TYPE_ATTACHMENT,
+								       1, NULL, NULL, 0));
+		g_variant_builder_add (&attachments, "(s@as@as@ast)", "a.txt",
+				       maybe_string (NULL), maybe_string (NULL), maybe_string (NULL),
+				       (guint64) 3);
+		return_with_memfd (invocation,
+				   g_variant_new ("(a" EV_SANDBOX_ANNOTATION_TYPE
+						  "a" EV_SANDBOX_ATTACHMENT_TYPE "h)",
+						  &annots, &attachments, 0),
+				   "abc");
+		return;
+	}
+
+	return_with_memfd (invocation,
+			   g_variant_new ("(a" EV_SANDBOX_ANNOTATION_TYPE
+					  "a" EV_SANDBOX_ATTACHMENT_TYPE "h)",
+					  &annots, &attachments, 0),
+			   "");
+}
+
+static void
+bad_annotations_reply (const gchar           *method_name,
+		       GDBusMethodInvocation *invocation)
+{
+	if (g_str_equal (method_name, "Load")) {
+		g_dbus_method_invocation_return_value (invocation,
+						       g_variant_new_parsed ("({'n-pages': <2>, "
+									     "'page-sizes': <[(100.0, 100.0), (100.0, 100.0)]>, "
+									     "'backend': <'PdfDocument'>, "
+									     "'module': <'pdfdocument'>, "
+									     "'capabilities': <['EvDocumentAnnotations', "
+									     "'EvDocumentAnnotations.add_annotation', "
+									     "'EvDocumentAnnotations.remove_annotation', "
+									     "'EvDocumentAnnotations.over_markup']>},)"));
+	} else if (g_str_equal (method_name, "GetAnnotations")) {
+		bad_annotations_list_reply (invocation);
+	} else if (g_str_equal (method_name, "AddAnnotation")) {
+		/* With a handle, then without one */
+		return_annotation_result (invocation, n_add_calls++ == 0 ? 9 : -1, "fake");
+	} else if (g_str_equal (method_name, "SaveAnnotation")) {
+		/* The annotation, then another one */
+		return_annotation_result (invocation, n_save_annotation_calls++ == 0 ? 3 : 4, "saved");
+	} else if (g_str_equal (method_name, "OverMarkup")) {
+		g_dbus_method_invocation_return_value (invocation, g_variant_new ("(u)", 99));
+	} else if (g_str_equal (method_name, "Save")) {
+		/* An empty file, then a valid one */
+		if (n_save_calls++ == 0)
+			return_with_memfd (invocation, g_variant_new ("(hb)", 0, FALSE), "");
+		else
+			return_with_memfd (invocation, g_variant_new ("(hb)", 0, FALSE), "%PDF-fake");
+	} else if (g_str_equal (method_name, "DiscardSave")) {
+		g_dbus_method_invocation_return_value (invocation, g_variant_new ("(b)", TRUE));
+	} else {
+		g_dbus_method_invocation_return_error_literal (invocation, G_IO_ERROR,
+							       G_IO_ERROR_FAILED, "fake");
+	}
+}
+#endif
+
 static void
 method_call (GDBusConnection       *connection,
 	     const gchar           *sender,
@@ -984,6 +1141,8 @@ method_call (GDBusConnection       *connection,
 	bad_fonts_reply (method_name, invocation);
 #elif FAKE_HELPER_MODE == FAKE_BAD_TRANSITIONS
 	bad_transitions_reply (method_name, parameters, invocation);
+#elif FAKE_HELPER_MODE == FAKE_BAD_ANNOTATIONS
+	bad_annotations_reply (method_name, invocation);
 #elif FAKE_HELPER_MODE == FAKE_NO_BACKEND
 	if (g_str_equal (method_name, "Load"))
 		g_dbus_method_invocation_return_error_literal (invocation, EV_DOCUMENT_ERROR,

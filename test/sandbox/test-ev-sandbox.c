@@ -605,11 +605,11 @@ static GType (* const proxied_interfaces[]) (void) = {
 	ev_document_fonts_get_type,
 	ev_document_transition_get_type,
 	ev_file_exporter_get_type,
+	ev_document_annotations_get_type,
 };
 
 /* Not yet: the proxy must not claim them */
 static GType (* const unproxied_interfaces[]) (void) = {
-	ev_document_annotations_get_type,
 	ev_document_forms_get_type,
 	ev_document_media_get_type,
 	ev_document_print_get_type,
@@ -631,6 +631,9 @@ static const struct {
 	{ ev_document_find_get_type, G_STRUCT_OFFSET (EvDocumentFindInterface, get_supported_options), "get_supported_options", TRUE },
 	{ ev_selection_get_type, G_STRUCT_OFFSET (EvSelectionInterface, render_selection), "render_selection", TRUE },
 	{ ev_selection_get_type, G_STRUCT_OFFSET (EvSelectionInterface, get_selection_region), "get_selection_region", TRUE },
+	{ ev_document_annotations_get_type, G_STRUCT_OFFSET (EvDocumentAnnotationsInterface, add_annotation), "add_annotation", TRUE },
+	{ ev_document_annotations_get_type, G_STRUCT_OFFSET (EvDocumentAnnotationsInterface, remove_annotation), "remove_annotation", TRUE },
+	{ ev_document_annotations_get_type, G_STRUCT_OFFSET (EvDocumentAnnotationsInterface, over_markup), "over_markup", TRUE },
 };
 
 static gboolean
@@ -3147,6 +3150,38 @@ test_save (gconstpointer data)
 	g_object_unref (document);
 }
 
+static const struct {
+	const gchar *command;
+	const gchar *extension;
+} compressors[] = {
+	{ "gzip", ".gz" },
+	{ "bzip2", ".bz2" },
+	{ "xz", ".xz" },
+};
+
+/* Replaces the file with a compressed one, whose path it returns; %NULL
+ * without the command */
+static gchar *
+compress_file (const gchar *path,
+	       guint        compressor)
+{
+	g_autofree gchar *command = g_find_program_in_path (compressors[compressor].command);
+	g_autoptr(GError) error = NULL;
+	const gchar *argv[] = { command, "-f", path, NULL };
+	gint status;
+
+	if (command == NULL)
+		return NULL;
+
+	g_test_message ("%s", compressors[compressor].command);
+	g_assert_true (g_spawn_sync (NULL, (gchar **) argv, NULL, G_SPAWN_DEFAULT,
+				     NULL, NULL, NULL, NULL, &status, &error));
+	g_assert_no_error (error);
+	g_assert_true (g_spawn_check_wait_status (status, NULL));
+
+	return g_strconcat (path, compressors[compressor].extension, NULL);
+}
+
 /*
  * The helper decompresses compressed documents itself, and a saved copy
  * is the compressed file, as in-process
@@ -3154,14 +3189,6 @@ test_save (gconstpointer data)
 static void
 test_compressed (gconstpointer data)
 {
-	static const struct {
-		const gchar *command;
-		const gchar *extension;
-	} compressors[] = {
-		{ "gzip", ".gz" },
-		{ "bzip2", ".bz2" },
-		{ "xz", ".xz" },
-	};
 	EvSandboxMethod method = GPOINTER_TO_INT (data);
 	g_autoptr(GError) error = NULL;
 	g_autofree gchar *source = get_data_path ("4-page.pdf");
@@ -3180,25 +3207,16 @@ test_compressed (gconstpointer data)
 	g_assert_true (g_file_get_contents (source, &contents, &length, NULL));
 
 	for (i = 0; i < G_N_ELEMENTS (compressors); i++) {
-		g_autofree gchar *command = g_find_program_in_path (compressors[i].command);
 		g_autofree gchar *compressed = NULL;
 		g_autofree gchar *uri = NULL;
-		const gchar *argv[] = { command, "-f", path, NULL };
 		cairo_surface_t *surface;
 		EvDocument *document;
-		gint status;
 
-		if (command == NULL)
+		g_assert_true (g_file_set_contents (path, contents, length, NULL));
+		compressed = compress_file (path, i);
+		if (compressed == NULL)
 			continue;
 
-		g_test_message ("%s", compressors[i].command);
-		g_assert_true (g_file_set_contents (path, contents, length, NULL));
-		g_assert_true (g_spawn_sync (NULL, (gchar **) argv, NULL, G_SPAWN_DEFAULT,
-					     NULL, NULL, NULL, NULL, &status, &error));
-		g_assert_no_error (error);
-		g_assert_true (g_spawn_check_wait_status (status, NULL));
-
-		compressed = g_strconcat (path, compressors[i].extension, NULL);
 		uri = g_filename_to_uri (compressed, NULL, NULL);
 		document = _ev_sandbox_document_new (method, get_test_flags (), NULL, &error);
 		g_assert_no_error (error);
@@ -3217,6 +3235,7 @@ test_compressed (gconstpointer data)
 		n_tested++;
 	}
 
+	g_unlink (path);
 	g_rmdir (tmp_dir);
 	if (n_tested == 0)
 		g_test_skip ("No gzip, bzip2 or xz");
@@ -6665,6 +6684,946 @@ test_helper_temp_dir (void)
 	g_assert_cmpstr (left, ==, NULL);
 }
 
+/* Annotations */
+
+static void
+assert_rectangles_equal (const EvRectangle *expected,
+			 const EvRectangle *actual)
+{
+	g_assert_cmpfloat (actual->x1, ==, expected->x1);
+	g_assert_cmpfloat (actual->y1, ==, expected->y1);
+	g_assert_cmpfloat (actual->x2, ==, expected->x2);
+	g_assert_cmpfloat (actual->y2, ==, expected->y2);
+}
+
+/* Names and dates are only compared if @dates: the backend names new
+ * annotations after the time, and poppler dates every change */
+static void
+assert_annotations_equal (EvAnnotation *expected,
+			  EvAnnotation *actual,
+			  gboolean      dates)
+{
+	EvRectangle expected_area, actual_area;
+	GdkRGBA expected_rgba, actual_rgba;
+
+	g_assert_cmpint (ev_annotation_get_annotation_type (actual), ==,
+			 ev_annotation_get_annotation_type (expected));
+	g_assert_cmpuint (ev_annotation_get_page_index (actual), ==,
+			  ev_annotation_get_page_index (expected));
+	g_assert_cmpstr (ev_annotation_get_contents (actual), ==, ev_annotation_get_contents (expected));
+	if (dates) {
+		g_assert_cmpstr (ev_annotation_get_name (actual), ==, ev_annotation_get_name (expected));
+		g_assert_cmpstr (ev_annotation_get_modified (actual), ==,
+				 ev_annotation_get_modified (expected));
+	}
+	ev_annotation_get_area (expected, &expected_area);
+	ev_annotation_get_area (actual, &actual_area);
+	assert_rectangles_equal (&expected_area, &actual_area);
+	ev_annotation_get_rgba (expected, &expected_rgba);
+	ev_annotation_get_rgba (actual, &actual_rgba);
+	g_assert_true (gdk_rgba_equal (&actual_rgba, &expected_rgba));
+
+	if (EV_IS_ANNOTATION_MARKUP (expected)) {
+		EvAnnotationMarkup *expected_markup = EV_ANNOTATION_MARKUP (expected);
+		EvAnnotationMarkup *actual_markup = EV_ANNOTATION_MARKUP (actual);
+
+		g_assert_cmpstr (ev_annotation_markup_get_label (actual_markup), ==,
+				 ev_annotation_markup_get_label (expected_markup));
+		g_assert_cmpfloat (ev_annotation_markup_get_opacity (actual_markup), ==,
+				   ev_annotation_markup_get_opacity (expected_markup));
+		g_assert_cmpint (ev_annotation_markup_can_have_popup (actual_markup), ==,
+				 ev_annotation_markup_can_have_popup (expected_markup));
+		g_assert_cmpint (ev_annotation_markup_has_popup (actual_markup), ==,
+				 ev_annotation_markup_has_popup (expected_markup));
+		g_assert_cmpint (ev_annotation_markup_get_popup_is_open (actual_markup), ==,
+				 ev_annotation_markup_get_popup_is_open (expected_markup));
+		ev_annotation_markup_get_rectangle (expected_markup, &expected_area);
+		ev_annotation_markup_get_rectangle (actual_markup, &actual_area);
+		assert_rectangles_equal (&expected_area, &actual_area);
+	}
+
+	if (EV_IS_ANNOTATION_TEXT (expected)) {
+		g_assert_cmpint (ev_annotation_text_get_icon (EV_ANNOTATION_TEXT (actual)), ==,
+				 ev_annotation_text_get_icon (EV_ANNOTATION_TEXT (expected)));
+		g_assert_cmpint (ev_annotation_text_get_is_open (EV_ANNOTATION_TEXT (actual)), ==,
+				 ev_annotation_text_get_is_open (EV_ANNOTATION_TEXT (expected)));
+	}
+
+	if (EV_IS_ANNOTATION_TEXT_MARKUP (expected))
+		g_assert_cmpint (ev_annotation_text_markup_get_markup_type (EV_ANNOTATION_TEXT_MARKUP (actual)), ==,
+				 ev_annotation_text_markup_get_markup_type (EV_ANNOTATION_TEXT_MARKUP (expected)));
+
+	if (EV_IS_ANNOTATION_ATTACHMENT (expected)) {
+		EvAttachment *expected_attachment = ev_annotation_attachment_get_attachment (EV_ANNOTATION_ATTACHMENT (expected));
+		EvAttachment *actual_attachment = ev_annotation_attachment_get_attachment (EV_ANNOTATION_ATTACHMENT (actual));
+		g_autofree gchar *expected_data = NULL;
+		g_autofree gchar *actual_data = NULL;
+		gsize expected_length, actual_length;
+
+		g_assert_cmpstr (ev_attachment_get_name (actual_attachment), ==,
+				 ev_attachment_get_name (expected_attachment));
+		g_assert_cmpstr (ev_attachment_get_description (actual_attachment), ==,
+				 ev_attachment_get_description (expected_attachment));
+		expected_data = get_attachment_data (expected_attachment, &expected_length);
+		actual_data = get_attachment_data (actual_attachment, &actual_length);
+		g_assert_cmpmem (actual_data, actual_length, expected_data, expected_length);
+	}
+}
+
+static void
+assert_annotation_lists_equal (EvMappingList *expected,
+			       EvMappingList *actual,
+			       gboolean       dates)
+{
+	guint i;
+
+	g_assert_nonnull (actual);
+	g_assert_cmpuint (ev_mapping_list_length (actual), ==, ev_mapping_list_length (expected));
+	for (i = 0; i < ev_mapping_list_length (expected); i++) {
+		EvMapping *expected_mapping = ev_mapping_list_nth (expected, i);
+		EvMapping *actual_mapping = ev_mapping_list_nth (actual, i);
+
+		assert_rectangles_equal (&expected_mapping->area, &actual_mapping->area);
+		assert_annotations_equal (expected_mapping->data, actual_mapping->data, dates);
+	}
+}
+
+static EvMappingList *
+get_page_annotations (EvDocument *document,
+		      gint        index)
+{
+	EvPage *page = ev_document_get_page (document, index);
+	EvMappingList *list;
+
+	list = ev_document_annotations_get_annotations (EV_DOCUMENT_ANNOTATIONS (document), page);
+	g_object_unref (page);
+
+	return list;
+}
+
+/* The proxy gives the annotations of the backend, every time the same */
+static void
+test_annotations (gconstpointer data)
+{
+	EvSandboxMethod method = GPOINTER_TO_INT (data);
+	EvDocument *documents[2];
+	EvMappingList *lists[2];
+	EvMappingList *again;
+	guint i;
+
+	if (!require_method (method) || !require_backend ("test-annots.pdf"))
+		return;
+
+	documents[0] = load_in_process ("test-annots.pdf", NULL);
+	documents[1] = load_sandboxed_or_fail (method, "test-annots.pdf");
+	g_assert_true (EV_IS_DOCUMENT_ANNOTATIONS (documents[1]));
+
+	for (i = 0; i < 2; i++) {
+		EvDocumentAnnotations *annots = EV_DOCUMENT_ANNOTATIONS (documents[i]);
+		EvAnnotation *highlight, *note;
+		EvRectangle area;
+
+		g_assert_true (ev_document_annotations_can_add_annotation (annots));
+		g_assert_true (ev_document_annotations_can_remove_annotation (annots));
+		g_assert_false (ev_document_annotations_document_is_modified (annots));
+		g_assert_false (ev_document_get_modified (documents[i]));
+
+		lists[i] = get_page_annotations (documents[i], 0);
+		g_assert_nonnull (lists[i]);
+		g_assert_cmpuint (ev_mapping_list_length (lists[i]), ==, 3);
+		g_assert_true (EV_IS_ANNOTATION_ATTACHMENT (ev_mapping_list_nth (lists[i], 0)->data));
+
+		highlight = ev_mapping_list_nth (lists[i], 1)->data;
+		note = ev_mapping_list_nth (lists[i], 2)->data;
+		ev_annotation_get_area (highlight, &area);
+		g_assert_cmpint (ev_document_annotations_over_markup (annots, highlight,
+								      (area.x1 + area.x2) / 2,
+								      (area.y1 + area.y2) / 2),
+				 ==, EV_ANNOTATION_OVER_MARKUP_YES);
+		g_assert_cmpint (ev_document_annotations_over_markup (annots, highlight, 190, 290),
+				 ==, EV_ANNOTATION_OVER_MARKUP_NOT);
+		g_assert_cmpint (ev_document_annotations_over_markup (annots, note, 155, 35),
+				 ==, EV_ANNOTATION_OVER_MARKUP_UNKNOWN);
+
+		again = get_page_annotations (documents[i], 0);
+		g_assert_true (again == lists[i]);
+		ev_mapping_list_unref (again);
+	}
+	assert_annotation_lists_equal (lists[0], lists[1], TRUE);
+
+	for (i = 0; i < 2; i++) {
+		ev_mapping_list_unref (lists[i]);
+		g_object_unref (documents[i]);
+	}
+}
+
+static gchar *
+copy_to_temp (const gchar *filename)
+{
+	g_autofree gchar *source = get_data_path (filename);
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *contents = NULL;
+	gchar *path = NULL;
+	gsize length;
+	gint fd;
+
+	g_assert_true (g_file_get_contents (source, &contents, &length, &error));
+	fd = g_file_open_tmp ("ev-sandbox-annots-XXXXXX.pdf", &path, &error);
+	g_assert_no_error (error);
+	close (fd);
+	g_assert_true (g_file_set_contents (path, contents, length, &error));
+	g_assert_no_error (error);
+
+	return path;
+}
+
+#define assert_modified(document, expected) \
+	G_STMT_START { \
+		g_assert_cmpint (ev_document_annotations_document_is_modified (EV_DOCUMENT_ANNOTATIONS (document)), ==, expected); \
+		g_assert_cmpint (ev_document_get_modified (document), ==, expected); \
+	} G_STMT_END
+
+static void
+save_document (EvDocument  *document,
+	       const gchar *path)
+{
+	g_autofree gchar *uri = g_filename_to_uri (path, NULL, NULL);
+	g_autoptr(GError) error = NULL;
+
+	g_assert_true (ev_document_save (document, uri, &error));
+	g_assert_no_error (error);
+}
+
+/*
+ * What EvView and the annotations sidebar do, on a document in process
+ * and in the sandbox: both end with the same document, also after a
+ * save.  Returns the area that the backend gave to a new highlight.
+ */
+static void
+change_annotations (EvDocument  *document,
+		    const gchar *saved,
+		    EvRectangle *highlight_area)
+{
+	EvDocumentAnnotations *annots = EV_DOCUMENT_ANNOTATIONS (document);
+	EvRectangle area = { 20, 100, 44, 124 };
+	/* Around "Evince page one", at the baseline y = 150 */
+	EvRectangle text_area = { 15, 135, 120, 155 };
+	GdkRGBA red = { 1, 0, 0, 1 };
+	g_autoptr(GError) error = NULL;
+	EvMappingList *list;
+	EvAnnotation *note, *added, *highlight;
+	EvPage *page;
+
+	list = get_page_annotations (document, 0);
+	note = ev_mapping_list_nth (list, 2)->data;
+	ev_annotation_set_contents (note, "Changed");
+	ev_annotation_set_rgba (note, &red);
+	ev_annotation_markup_set_popup_is_open (EV_ANNOTATION_MARKUP (note), FALSE);
+	ev_annotation_text_set_is_open (EV_ANNOTATION_TEXT (note), FALSE);
+	ev_annotation_text_set_icon (EV_ANNOTATION_TEXT (note), EV_ANNOTATION_TEXT_ICON_HELP);
+	ev_document_annotations_save_annotation (annots, note,
+						 EV_ANNOTATIONS_SAVE_CONTENTS |
+						 EV_ANNOTATIONS_SAVE_COLOR |
+						 EV_ANNOTATIONS_SAVE_POPUP_IS_OPEN |
+						 EV_ANNOTATIONS_SAVE_TEXT_IS_OPEN |
+						 EV_ANNOTATIONS_SAVE_TEXT_ICON);
+	assert_modified (document, TRUE);
+
+	page = ev_document_get_page (document, 0);
+	added = ev_annotation_text_new (page);
+	ev_annotation_set_area (added, &area);
+	ev_annotation_set_rgba (added, &red);
+	g_object_set (added, "label", "Tester", "has-popup", TRUE, "rectangle", &area, NULL);
+	/* The document takes the reference */
+	ev_document_annotations_add_annotation (annots, added, &area);
+	g_assert_nonnull (ev_annotation_get_name (added));
+	g_assert_cmpuint (ev_mapping_list_length (list), ==, 4);
+	g_assert_true (ev_mapping_list_get_data (list, 30, 110) == added);
+	ev_annotation_set_contents (added, "Added");
+	ev_document_annotations_save_annotation (annots, added, EV_ANNOTATIONS_SAVE_CONTENTS);
+
+	highlight = ev_annotation_text_markup_highlight_new (page);
+	g_object_unref (page);
+	ev_annotation_set_area (highlight, &text_area);
+	ev_document_annotations_add_annotation (annots, highlight, &text_area);
+	ev_annotation_get_area (highlight, highlight_area);
+	g_assert_cmpfloat (highlight_area->x1, >=, text_area.x1);
+	g_assert_cmpfloat (highlight_area->x2, <=, text_area.x2);
+	g_assert_cmpint (ev_document_annotations_over_markup (annots, highlight,
+							      (highlight_area->x1 + highlight_area->x2) / 2,
+							      (highlight_area->y1 + highlight_area->y2) / 2),
+			 ==, EV_ANNOTATION_OVER_MARKUP_YES);
+	ev_annotation_text_markup_set_markup_type (EV_ANNOTATION_TEXT_MARKUP (highlight),
+						   EV_ANNOTATION_TEXT_MARKUP_UNDERLINE);
+	ev_document_annotations_save_annotation (annots, highlight,
+						 EV_ANNOTATIONS_SAVE_TEXT_MARKUP_TYPE);
+
+	/* The attachment */
+	ev_document_annotations_remove_annotation (annots, ev_mapping_list_nth (list, 0)->data);
+	g_assert_cmpuint (ev_mapping_list_length (list), ==, 4);
+
+	/* The mapping follows the area */
+	area.x1 += 100;
+	area.x2 += 100;
+	ev_annotation_set_area (added, &area);
+	g_assert_true (ev_mapping_list_get_data (list, 130, 110) == added);
+	g_assert_null (ev_mapping_list_get_data (list, 30, 110));
+	ev_document_annotations_save_annotation (annots, added, EV_ANNOTATIONS_SAVE_AREA);
+	assert_modified (document, TRUE);
+
+	/* A failed save changes nothing */
+	g_assert_false (ev_document_save (document, "file:///nonexistent-evince-test-dir/a.pdf",
+					  &error));
+	g_assert_nonnull (error);
+	assert_modified (document, TRUE);
+
+	save_document (document, saved);
+	assert_modified (document, FALSE);
+	ev_document_discard_save (document);
+	assert_modified (document, TRUE);
+	save_document (document, saved);
+	assert_modified (document, FALSE);
+
+	ev_mapping_list_unref (list);
+}
+
+/* Changes of annotations reach the document saved from the sandbox */
+static void
+test_annotation_changes (gconstpointer data)
+{
+	EvSandboxMethod method = GPOINTER_TO_INT (data);
+	gchar *paths[2];
+	gchar *saved[2];
+	EvRectangle highlight_areas[2];
+	EvMappingList *lists[2];
+	guint i;
+
+	if (!require_method (method) || !require_backend ("test-annots.pdf"))
+		return;
+
+	for (i = 0; i < 2; i++) {
+		g_autoptr(GError) error = NULL;
+		g_autofree gchar *uri = NULL;
+		EvDocument *document;
+		gint fd;
+
+		paths[i] = copy_to_temp ("test-annots.pdf");
+		fd = g_file_open_tmp ("ev-sandbox-saved-XXXXXX.pdf", &saved[i], &error);
+		g_assert_no_error (error);
+		close (fd);
+
+		uri = g_filename_to_uri (paths[i], NULL, NULL);
+		if (i == 0)
+			document = ev_document_factory_get_document (uri, &error);
+		else
+			document = load_sandboxed_path (method, paths[i], &error);
+		g_assert_no_error (error);
+
+		change_annotations (document, saved[i], &highlight_areas[i]);
+		g_object_unref (document);
+	}
+	assert_rectangles_equal (&highlight_areas[0], &highlight_areas[1]);
+
+	for (i = 0; i < 2; i++) {
+		g_autofree gchar *uri = g_filename_to_uri (saved[i], NULL, NULL);
+		g_autoptr(GError) error = NULL;
+		EvDocument *document = ev_document_factory_get_document (uri, &error);
+
+		g_assert_no_error (error);
+		lists[i] = get_page_annotations (document, 0);
+		g_assert_cmpuint (ev_mapping_list_length (lists[i]), ==, 4);
+		g_object_unref (document);
+	}
+	assert_annotation_lists_equal (lists[0], lists[1], FALSE);
+
+	for (i = 0; i < 2; i++) {
+		ev_mapping_list_unref (lists[i]);
+		g_unlink (paths[i]);
+		g_unlink (saved[i]);
+		g_free (paths[i]);
+		g_free (saved[i]);
+	}
+}
+
+/* A compressed document that was changed is saved compressed */
+static void
+test_compressed_changes (gconstpointer data)
+{
+	EvSandboxMethod method = GPOINTER_TO_INT (data);
+	guint i, n_tested = 0;
+
+	if (!require_method (method) || !require_backend ("test-annots.pdf"))
+		return;
+
+	for (i = 0; i < G_N_ELEMENTS (compressors); i++) {
+		g_autofree gchar *path = copy_to_temp ("test-annots.pdf");
+		g_autofree gchar *compressed = compress_file (path, i);
+		g_autofree gchar *original = NULL;
+		g_autofree gchar *saved = NULL;
+		g_autofree gchar *uri = NULL;
+		g_autoptr(GError) error = NULL;
+		EvMappingList *list;
+		EvAnnotation *note;
+		EvDocument *document;
+
+		if (compressed == NULL) {
+			g_unlink (path);
+			continue;
+		}
+
+		document = load_sandboxed_path (method, compressed, &error);
+		g_assert_no_error (error);
+		list = get_page_annotations (document, 0);
+		note = ev_mapping_list_nth (list, 2)->data;
+		ev_annotation_set_contents (note, "Changed");
+		ev_document_annotations_save_annotation (EV_DOCUMENT_ANNOTATIONS (document), note,
+							 EV_ANNOTATIONS_SAVE_CONTENTS);
+		ev_mapping_list_unref (list);
+
+		g_assert_true (g_file_get_contents (compressed, &original, NULL, NULL));
+		save_document (document, compressed);
+		assert_modified (document, FALSE);
+		g_object_unref (document);
+
+		/* The magic number */
+		g_assert_true (g_file_get_contents (compressed, &saved, NULL, NULL));
+		g_assert_cmpmem (saved, 2, original, 2);
+
+		uri = g_filename_to_uri (compressed, NULL, NULL);
+		document = ev_document_factory_get_document (uri, &error);
+		g_assert_no_error (error);
+		list = get_page_annotations (document, 0);
+		g_assert_cmpstr (ev_annotation_get_contents (ev_mapping_list_nth (list, 2)->data), ==,
+				 "Changed");
+		ev_mapping_list_unref (list);
+		g_object_unref (document);
+		g_unlink (compressed);
+		n_tested++;
+	}
+
+	if (n_tested == 0)
+		g_test_skip ("No gzip, bzip2 or xz");
+}
+
+/* The user can write more than the viewer takes from a document: the
+ * text is saved, and only that annotation is missing in the sandbox */
+static void
+test_annotation_long_contents (gconstpointer data)
+{
+	EvSandboxMethod method = GPOINTER_TO_INT (data);
+	g_autofree gchar *contents = g_strnfill (EV_SANDBOX_MAX_CONTENTS_LENGTH + 1, 'x');
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *uri = NULL;
+	g_autoptr(GError) error = NULL;
+	EvMappingList *list;
+	EvAnnotation *note;
+	EvDocument *document;
+
+	if (!require_method (method) || !require_backend ("test-annots.pdf"))
+		return;
+
+	path = copy_to_temp ("test-annots.pdf");
+	document = load_sandboxed_path (method, path, &error);
+	g_assert_no_error (error);
+	list = get_page_annotations (document, 0);
+	note = ev_mapping_list_nth (list, 2)->data;
+	ev_annotation_set_contents (note, contents);
+	ev_document_annotations_save_annotation (EV_DOCUMENT_ANNOTATIONS (document), note,
+						 EV_ANNOTATIONS_SAVE_CONTENTS);
+	assert_modified (document, TRUE);
+	save_document (document, path);
+	ev_mapping_list_unref (list);
+	g_object_unref (document);
+
+	uri = g_filename_to_uri (path, NULL, NULL);
+	document = ev_document_factory_get_document (uri, &error);
+	g_assert_no_error (error);
+	list = get_page_annotations (document, 0);
+	g_assert_cmpuint (ev_mapping_list_length (list), ==, 3);
+	g_assert_true (g_str_equal (ev_annotation_get_contents (ev_mapping_list_nth (list, 2)->data),
+				    contents));
+	ev_mapping_list_unref (list);
+	g_object_unref (document);
+
+	document = load_sandboxed_path (method, path, &error);
+	g_assert_no_error (error);
+	list = get_page_annotations (document, 0);
+	g_assert_nonnull (list);
+	g_assert_cmpuint (ev_mapping_list_length (list), ==, 2);
+	ev_mapping_list_unref (list);
+	g_object_unref (document);
+	g_unlink (path);
+}
+
+/* A document loaded again starts anew, also in the helper */
+static void
+test_annotations_reload (gconstpointer data)
+{
+	EvSandboxMethod method = GPOINTER_TO_INT (data);
+	g_autofree gchar *uri = NULL;
+	g_autoptr(GError) error = NULL;
+	EvDocument *document;
+	guint i;
+
+	if (!require_method (method) || !require_backend ("test-annots.pdf"))
+		return;
+
+	uri = get_data_uri ("test-annots.pdf");
+	document = load_sandboxed_or_fail (method, "test-annots.pdf");
+
+	for (i = 0; i < 2; i++) {
+		EvMappingList *list;
+
+		/* Not ev_document_load(), which leaks what it cached */
+		g_assert_true (EV_DOCUMENT_GET_CLASS (document)->load (document, uri, &error));
+		g_assert_no_error (error);
+		list = get_page_annotations (document, 0);
+		g_assert_cmpuint (ev_mapping_list_length (list), ==, 3);
+		g_assert_cmpint (_ev_sandbox_annotation_get_handle (ev_mapping_list_nth (list, 0)->data), ==, 0);
+		ev_mapping_list_unref (list);
+	}
+	g_object_unref (document);
+}
+
+/* An unchanged document is saved as it was loaded, also with
+ * annotations */
+static void
+test_annotations_unchanged_save (gconstpointer data)
+{
+	EvSandboxMethod method = GPOINTER_TO_INT (data);
+	g_autofree gchar *source = NULL;
+	EvMappingList *list;
+	EvDocument *document;
+
+	if (!require_method (method) || !require_backend ("test-annots.pdf"))
+		return;
+
+	source = get_data_path ("test-annots.pdf");
+	document = load_sandboxed_or_fail (method, "test-annots.pdf");
+	list = get_page_annotations (document, 0);
+	ev_mapping_list_unref (list);
+	assert_saved_copy (document, source);
+	g_object_unref (document);
+}
+
+/* Saved from the helper, a document is unmodified but no longer the
+ * file that was loaded: a later save, as Save a Copy, still has the
+ * changes, as in process */
+static void
+test_annotations_save_twice (gconstpointer data)
+{
+	EvSandboxMethod method = GPOINTER_TO_INT (data);
+	g_autofree gchar *path = NULL;
+	g_autofree gchar *saved = NULL;
+	g_autofree gchar *copy = NULL;
+	g_autofree gchar *uri = NULL;
+	g_autoptr(GError) error = NULL;
+	EvMappingList *list;
+	EvAnnotation *note;
+	EvDocument *document;
+
+	if (!require_method (method) || !require_backend ("test-annots.pdf"))
+		return;
+
+	path = copy_to_temp ("test-annots.pdf");
+	saved = copy_to_temp ("test-annots.pdf");
+	copy = copy_to_temp ("test-annots.pdf");
+	document = load_sandboxed_path (method, path, &error);
+	g_assert_no_error (error);
+	list = get_page_annotations (document, 0);
+	note = ev_mapping_list_nth (list, 2)->data;
+	ev_annotation_set_contents (note, "Changed");
+	ev_document_annotations_save_annotation (EV_DOCUMENT_ANNOTATIONS (document), note,
+						 EV_ANNOTATIONS_SAVE_CONTENTS);
+	ev_mapping_list_unref (list);
+	save_document (document, saved);
+	assert_modified (document, FALSE);
+	save_document (document, copy);
+	g_object_unref (document);
+
+	uri = g_filename_to_uri (copy, NULL, NULL);
+	document = ev_document_factory_get_document (uri, &error);
+	g_assert_no_error (error);
+	list = get_page_annotations (document, 0);
+	g_assert_cmpstr (ev_annotation_get_contents (ev_mapping_list_nth (list, 2)->data), ==,
+			 "Changed");
+	ev_mapping_list_unref (list);
+	g_object_unref (document);
+	g_unlink (path);
+	g_unlink (saved);
+	g_unlink (copy);
+}
+
+/* No backend adds attachment annotations, and the PDF backend aborts:
+ * the proxy refuses them, and a save does not lose them silently */
+static void
+test_annotation_add_attachment (gconstpointer data)
+{
+	EvSandboxMethod method = GPOINTER_TO_INT (data);
+	g_autoptr(EvAttachment) attachment = NULL;
+	g_autoptr(GError) error = NULL;
+	EvRectangle area = { 20, 100, 44, 124 };
+	EvMappingList *list;
+	EvAnnotation *annot;
+	EvDocument *document;
+	EvPage *page;
+
+	if (!require_method (method) || !require_backend ("test-annots.pdf"))
+		return;
+
+	document = load_sandboxed_or_fail (method, "test-annots.pdf");
+	list = get_page_annotations (document, 0);
+	page = ev_document_get_page (document, 0);
+	attachment = ev_attachment_new ("a.txt", NULL, NULL, NULL, 3, g_strdup ("abc"));
+	annot = ev_annotation_attachment_new (page, attachment);
+	g_object_unref (page);
+	ev_annotation_set_area (annot, &area);
+
+	g_test_expect_message ("EvinceDocument", G_LOG_LEVEL_WARNING,
+			       "Sandboxed attachment annotations cannot be added");
+	/* The document takes the reference */
+	ev_document_annotations_add_annotation (EV_DOCUMENT_ANNOTATIONS (document), annot, &area);
+	g_test_assert_expected_messages ();
+	g_assert_cmpuint (ev_mapping_list_length (list), ==, 4);
+	assert_modified (document, TRUE);
+	g_assert_false (ev_document_save (document, "file:///nonexistent-evince-test-dir/a.pdf",
+					  &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_FAILED);
+	g_clear_error (&error);
+
+	/* The helper goes on */
+	g_assert_cmpint (ev_document_annotations_over_markup (EV_DOCUMENT_ANNOTATIONS (document),
+							      ev_mapping_list_nth (list, 1)->data, 190, 290),
+			 ==, EV_ANNOTATION_OVER_MARKUP_NOT);
+	ev_mapping_list_unref (list);
+	g_object_unref (document);
+}
+
+static GVariant *
+maybe_string (const gchar *string)
+{
+	return g_variant_new_strv (&string, string != NULL ? 1 : 0);
+}
+
+static GVariant *
+annotation_value (gint32       handle,
+		  guint32      type,
+		  gdouble      x1,
+		  const gchar *contents,
+		  const gchar *label,
+		  gdouble      red,
+		  gdouble      opacity,
+		  guint32      icon,
+		  guint32      markup_type,
+		  gint32       attachment)
+{
+	return g_variant_ref_sink (g_variant_new ("(iu(dddd)@as@as@as(dddd)@asdbb(dddd)bubui)",
+						  handle, type, x1, 0., 10., 10.,
+						  maybe_string (contents), maybe_string (NULL),
+						  maybe_string (NULL), red, 0., 0., 1.,
+						  maybe_string (label), opacity, TRUE, FALSE,
+						  0., 0., 0., 0., FALSE, icon, FALSE,
+						  markup_type, attachment));
+}
+
+static void
+assert_annotation_refused (GVariant    *value,
+			   const gchar *what)
+{
+	g_autoptr(GError) error = NULL;
+	g_autoptr(EvPage) page = ev_page_new (0);
+	g_autofree gchar *message = g_strdup_printf ("Invalid %s from the document helper", what);
+
+	g_assert_null (_ev_sandbox_annotation_new (value, page, NULL, FALSE, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+	g_assert_cmpstr (error->message, ==, message);
+	g_variant_unref (value);
+}
+
+/* Annotations keep their values and handle; the viewer refuses values
+ * out of range */
+static void
+test_marshal_annotations (void)
+{
+	g_autoptr(EvPage) page = ev_page_new (0);
+	EvAnnotation *text = ev_annotation_text_new (page);
+	EvAnnotation *markup = ev_annotation_text_markup_squiggly_new (page);
+	EvAnnotation *parsed;
+	g_autoptr(EvAttachment) attachment = ev_attachment_new ("a.txt", NULL, NULL, NULL, 3,
+								g_strdup ("abc"));
+	g_autoptr(GPtrArray) attachments = g_ptr_array_new ();
+	g_autoptr(GVariant) value = NULL;
+	g_autoptr(GVariant) list = NULL;
+	g_autoptr(GVariant) no_attachments = NULL;
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *long_contents = g_strnfill (EV_SANDBOX_MAX_CONTENTS_LENGTH + 1, 'x');
+	g_autofree gchar *long_label = g_strnfill (EV_SANDBOX_MAX_STRING_LENGTH + 1, 'x');
+	EvRectangle area = { 1, 2, 30, 40 };
+	EvRectangle rectangle = { 30, 40, 130, 140 };
+	GdkRGBA rgba = { 0.5, 0.25, 1, 1 };
+	GVariantBuilder builder;
+	gint fd;
+	guint i;
+
+	ev_annotation_set_area (text, &area);
+	ev_annotation_set_rgba (text, &rgba);
+	ev_annotation_set_contents (text, "Contents");
+	ev_annotation_set_name (text, "name-1");
+	ev_annotation_set_modified (text, "D:20260101000000Z");
+	ev_annotation_text_set_icon (EV_ANNOTATION_TEXT (text), EV_ANNOTATION_TEXT_ICON_CROSS);
+	ev_annotation_text_set_is_open (EV_ANNOTATION_TEXT (text), TRUE);
+	g_object_set (text, "label", "Label", "opacity", 0.75, "can-have-popup", TRUE,
+		      "has-popup", TRUE, "rectangle", &rectangle, "popup-is-open", TRUE, NULL);
+
+	value = g_variant_ref_sink (_ev_sandbox_annotation_serialize (text, 5, -1));
+	parsed = _ev_sandbox_annotation_new (value, page, NULL, FALSE, &error);
+	g_assert_no_error (error);
+	assert_annotations_equal (text, parsed, TRUE);
+	g_assert_cmpint (_ev_sandbox_annotation_get_handle (parsed), ==, 5);
+	g_clear_object (&parsed);
+	g_clear_pointer (&value, g_variant_unref);
+
+	/* The type of text markups, and updates of the same type only */
+	value = g_variant_ref_sink (_ev_sandbox_annotation_serialize (markup, 0, -1));
+	parsed = _ev_sandbox_annotation_new (value, page, NULL, FALSE, &error);
+	g_assert_no_error (error);
+	assert_annotations_equal (markup, parsed, TRUE);
+	g_assert_true (_ev_sandbox_annotation_update (parsed, value, &error));
+	g_assert_no_error (error);
+	g_assert_false (_ev_sandbox_annotation_update (text, value, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+	g_clear_error (&error);
+	g_clear_object (&parsed);
+	g_clear_pointer (&value, g_variant_unref);
+
+	/* Attachments by index in the reply */
+	g_ptr_array_add (attachments, attachment);
+	value = annotation_value (0, EV_ANNOTATION_TYPE_ATTACHMENT, 0, NULL, NULL, 0, 1, 0, 0, 0);
+	parsed = _ev_sandbox_annotation_new (value, page, attachments, FALSE, &error);
+	g_assert_no_error (error);
+	g_assert_true (ev_annotation_attachment_get_attachment (EV_ANNOTATION_ATTACHMENT (parsed)) ==
+		       attachment);
+	g_clear_object (&parsed);
+	g_assert_null (_ev_sandbox_annotation_new (value, page, NULL, FALSE, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+	g_clear_error (&error);
+	g_clear_pointer (&value, g_variant_unref);
+	value = annotation_value (0, EV_ANNOTATION_TYPE_ATTACHMENT, 0, NULL, NULL, 0, 1, 0, 0, 1);
+	g_assert_null (_ev_sandbox_annotation_new (value, page, attachments, FALSE, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+	g_clear_error (&error);
+	g_clear_pointer (&value, g_variant_unref);
+
+	assert_annotation_refused (annotation_value (-2, EV_ANNOTATION_TYPE_TEXT, 0, NULL, NULL, 0, 1, 0, 0, -1),
+				   "annotation");
+	assert_annotation_refused (annotation_value (EV_SANDBOX_MAX_ANNOTATIONS, EV_ANNOTATION_TYPE_TEXT, 0,
+						     NULL, NULL, 0, 1, 0, 0, -1),
+				   "annotation");
+	assert_annotation_refused (annotation_value (0, EV_ANNOTATION_TYPE_UNKNOWN, 0, NULL, NULL, 0, 1, 0, 0, -1),
+				   "annotation");
+	assert_annotation_refused (annotation_value (0, EV_ANNOTATION_TYPE_TEXT_MARKUP + 1, 0, NULL, NULL,
+						     0, 1, 0, 0, -1),
+				   "annotation");
+	assert_annotation_refused (annotation_value (0, EV_ANNOTATION_TYPE_TEXT, 0, NULL, NULL, NAN, 1, 0, 0, -1),
+				   "annotation");
+	assert_annotation_refused (annotation_value (0, EV_ANNOTATION_TYPE_TEXT, 0, NULL, NULL, 2, 1, 0, 0, -1),
+				   "annotation");
+	assert_annotation_refused (annotation_value (0, EV_ANNOTATION_TYPE_TEXT, 0, NULL, NULL, 0, -1, 0, 0, -1),
+				   "annotation");
+	assert_annotation_refused (annotation_value (0, EV_ANNOTATION_TYPE_TEXT, 0, NULL, NULL, 0, 1,
+						     EV_ANNOTATION_TEXT_ICON_UNKNOWN + 1, 0, -1),
+				   "annotation");
+	assert_annotation_refused (annotation_value (0, EV_ANNOTATION_TYPE_TEXT_MARKUP, 0, NULL, NULL, 0, 1, 0,
+						     EV_ANNOTATION_TEXT_MARKUP_SQUIGGLY + 1, -1),
+				   "annotation");
+	assert_annotation_refused (annotation_value (0, EV_ANNOTATION_TYPE_TEXT, 0, NULL, NULL, 0, 1, 0, 0, -2),
+				   "annotation");
+	assert_annotation_refused (annotation_value (0, EV_ANNOTATION_TYPE_TEXT, INFINITY, NULL, NULL,
+						     0, 1, 0, 0, -1),
+				   "rectangle");
+	assert_annotation_refused (annotation_value (0, EV_ANNOTATION_TYPE_TEXT, 0, long_contents, NULL,
+						     0, 1, 0, 0, -1),
+				   "string");
+	assert_annotation_refused (annotation_value (0, EV_ANNOTATION_TYPE_TEXT, 0, NULL, long_label,
+						     0, 1, 0, 0, -1),
+				   "string");
+
+	/* Lists: too long, or with an annotation without a handle */
+	no_attachments = g_variant_ref_sink (g_variant_new_array (G_VARIANT_TYPE (EV_SANDBOX_ATTACHMENT_TYPE),
+								  NULL, 0));
+	fd = _ev_sandbox_memfd_new ("test", NULL);
+	g_assert_true (_ev_sandbox_memfd_seal (fd, NULL));
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_ANNOTATION_TYPE));
+	for (i = 0; i <= EV_SANDBOX_MAX_PAGE_ANNOTATIONS; i++)
+		g_variant_builder_add_value (&builder, _ev_sandbox_annotation_serialize (text, i, -1));
+	list = g_variant_ref_sink (g_variant_builder_end (&builder));
+	g_assert_null (_ev_sandbox_annotations_parse (list, no_attachments, fd, page, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+	g_clear_error (&error);
+	g_clear_pointer (&list, g_variant_unref);
+
+	g_variant_builder_init (&builder, G_VARIANT_TYPE ("a" EV_SANDBOX_ANNOTATION_TYPE));
+	g_variant_builder_add_value (&builder, _ev_sandbox_annotation_serialize (text, -1, -1));
+	list = g_variant_ref_sink (g_variant_builder_end (&builder));
+	g_assert_null (_ev_sandbox_annotations_parse (list, no_attachments, fd, page, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+	g_clear_error (&error);
+	g_clear_pointer (&list, g_variant_unref);
+
+	close (fd);
+	g_object_unref (text);
+	g_object_unref (markup);
+}
+
+static void
+count_notify_cb (GObject    *object,
+		 GParamSpec *pspec,
+		 guint      *count)
+{
+	(*count)++;
+}
+
+/* A helper whose annotations the viewer must refuse */
+static void
+test_bad_annotations (void)
+{
+	static const gchar *refused[] = {
+		"*Invalid annotation list*",
+		"*Invalid annotation handle*",
+		"*Invalid annotation from*",
+		"*Invalid annotation attachment*",
+		"*No file descriptor in the reply",
+	};
+	g_autofree gchar *uri = get_data_uri ("4-page.pdf");
+	g_autoptr(GError) error = NULL;
+	g_autofree gchar *saved = NULL;
+	g_autofree gchar *saved_uri = NULL;
+	g_autofree gchar *contents = NULL;
+	gchar *real = use_fake_helper ("bad-annotations");
+	EvDocumentAnnotations *annots;
+	EvMappingList *list;
+	EvAnnotation *added, *note;
+	EvDocument *document;
+	EvPage *page;
+	EvRectangle area = { 1, 1, 10, 10 };
+	guint i, n_notify = 0;
+	gint fd;
+
+	/* The over-long list takes longer than the short timeout under ASan */
+	_ev_sandbox_document_set_timeouts (SHORT_TIMEOUT_MS, SHORT_TIMEOUT_MS, 0);
+
+	document = _ev_sandbox_document_new (EV_SANDBOX_METHOD_NONE, EV_SANDBOX_FLAGS_NONE,
+					     NULL, &error);
+	g_assert_no_error (error);
+	document = _ev_sandbox_document_load_typed (document, uri, NULL, -1, NULL,
+						    EV_DOCUMENT_LOAD_FLAG_NONE, NULL, &error);
+	g_assert_no_error (error);
+	g_assert_true (EV_IS_DOCUMENT_ANNOTATIONS (document));
+	annots = EV_DOCUMENT_ANNOTATIONS (document);
+
+	for (i = 0; i < G_N_ELEMENTS (refused); i++) {
+		expect_refused (refused[i]);
+		g_assert_null (get_page_annotations (document, 0));
+		g_test_assert_expected_messages ();
+	}
+
+	list = get_page_annotations (document, 0);
+	g_assert_nonnull (list);
+	g_assert_cmpuint (ev_mapping_list_length (list), ==, 2);
+	note = ev_mapping_list_nth (list, 0)->data;
+	g_assert_cmpstr (ev_annotation_get_contents (note), ==, "Fake");
+	g_assert_true (EV_IS_ANNOTATION_ATTACHMENT (ev_mapping_list_nth (list, 1)->data));
+
+	/* An answer out of range */
+	expect_refused ("*markup refused: 99");
+	g_assert_cmpint (ev_document_annotations_over_markup (annots, note, 0, 0), ==,
+			 EV_ANNOTATION_OVER_MARKUP_UNKNOWN);
+	g_test_assert_expected_messages ();
+
+	/* Valid for the page, but too much for the document */
+	_ev_sandbox_document_set_max_annotations_size (1);
+	expect_refused ("*page 1 refused: too many in the document");
+	g_assert_null (get_page_annotations (document, 1));
+	g_test_assert_expected_messages ();
+	_ev_sandbox_document_set_max_annotations_size (0);
+
+	page = ev_document_get_page (document, 0);
+	added = ev_annotation_text_new (page);
+	ev_annotation_set_area (added, &area);
+	ev_document_annotations_add_annotation (annots, added, &area);
+	g_assert_cmpint (_ev_sandbox_annotation_get_handle (added), ==, 9);
+	g_assert_cmpstr (ev_annotation_get_name (added), ==, "fake");
+
+	/* Only what the backend sets is changed */
+	g_signal_connect (note, "notify::contents", G_CALLBACK (count_notify_cb), &n_notify);
+	ev_document_annotations_save_annotation (annots, note, EV_ANNOTATIONS_SAVE_COLOR);
+	g_assert_cmpuint (n_notify, ==, 0);
+	g_assert_cmpstr (ev_annotation_get_name (note), ==, "saved");
+	g_assert_cmpstr (ev_annotation_get_contents (note), ==, "Fake");
+
+	/* An empty saved file is refused, and the save discarded */
+	fd = g_file_open_tmp ("ev-sandbox-saved-XXXXXX.pdf", &saved, &error);
+	g_assert_no_error (error);
+	close (fd);
+	saved_uri = g_filename_to_uri (saved, NULL, NULL);
+	g_assert_false (ev_document_save (document, saved_uri, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA);
+	g_clear_error (&error);
+	g_assert_true (ev_document_get_modified (document));
+
+	/* The helper does not say whether there are changes */
+	expect_refused ("*AnnotationsIsModified failed*");
+	g_assert_true (ev_document_annotations_document_is_modified (annots));
+	g_test_assert_expected_messages ();
+
+	g_assert_true (ev_document_save (document, saved_uri, &error));
+	g_assert_no_error (error);
+	g_assert_false (ev_document_get_modified (document));
+	g_assert_true (g_file_get_contents (saved, &contents, NULL, NULL));
+	g_assert_cmpstr (contents, ==, "%PDF-fake");
+
+	expect_refused ("*AnnotationsIsModified failed*");
+	g_assert_false (ev_document_annotations_document_is_modified (annots));
+	g_test_assert_expected_messages ();
+
+	/* A saved annotation must keep its handle */
+	expect_refused ("*Invalid annotation handle*");
+	ev_document_annotations_save_annotation (annots, note, EV_ANNOTATIONS_SAVE_CONTENTS);
+	g_test_assert_expected_messages ();
+	g_assert_cmpstr (ev_annotation_get_contents (note), ==, "Fake");
+	g_assert_cmpint (_ev_sandbox_annotation_get_handle (note), ==, 3);
+
+	/* An added annotation stays in the document, without a handle if
+	 * the helper gives none */
+	added = ev_annotation_text_new (page);
+	g_object_unref (page);
+	ev_annotation_set_area (added, &area);
+	expect_refused ("*Invalid annotation handle*");
+	ev_document_annotations_add_annotation (annots, added, &area);
+	g_test_assert_expected_messages ();
+	g_assert_cmpuint (ev_mapping_list_length (list), ==, 4);
+	g_assert_cmpint (_ev_sandbox_annotation_get_handle (added), ==, -1);
+	g_test_expect_message ("EvinceDocument", G_LOG_LEVEL_WARNING,
+			       "Annotation not from the document helper");
+	ev_document_annotations_save_annotation (annots, added, EV_ANNOTATIONS_SAVE_CONTENTS);
+	g_test_assert_expected_messages ();
+	ev_document_annotations_remove_annotation (annots, added);
+	g_assert_cmpuint (ev_mapping_list_length (list), ==, 3);
+
+	/* Saving would lose those changes */
+	g_assert_true (ev_document_get_modified (document));
+	g_assert_true (ev_document_annotations_document_is_modified (annots));
+	g_assert_false (ev_document_save (document, saved_uri, &error));
+	g_assert_error (error, G_IO_ERROR, G_IO_ERROR_FAILED);
+	g_assert_true (ev_document_get_modified (document));
+	g_unlink (saved);
+
+	ev_mapping_list_unref (list);
+	g_object_unref (document);
+	restore_helper (real);
+}
+
 static void
 add_tests (const gchar    *prefix,
 	   EvSandboxMethod method)
@@ -6718,6 +7677,14 @@ add_tests (const gchar    *prefix,
 		{ "document-dir-dvi-export", test_document_dir_dvi_export },
 		{ "document-dir-home", test_document_dir_home },
 		{ "document-dir-read-only", test_document_dir_read_only },
+		{ "annotations", test_annotations },
+		{ "annotation-changes", test_annotation_changes },
+		{ "annotation-long-contents", test_annotation_long_contents },
+		{ "annotations-reload", test_annotations_reload },
+		{ "compressed-changes", test_compressed_changes },
+		{ "annotations-unchanged-save", test_annotations_unchanged_save },
+		{ "annotations-save-twice", test_annotations_save_twice },
+		{ "annotation-add-attachment", test_annotation_add_attachment },
 	};
 	guint i;
 
@@ -6772,6 +7739,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/sandbox/marshal/layers", test_marshal_layers);
 	g_test_add_func ("/sandbox/marshal/fonts", test_marshal_fonts);
 	g_test_add_func ("/sandbox/marshal/transition", test_marshal_transition);
+	g_test_add_func ("/sandbox/marshal/annotations", test_marshal_annotations);
 	g_test_add_func ("/sandbox/helper/hung-handshake", test_hung_handshake);
 	g_test_add_func ("/sandbox/helper/hung-load", test_hung_load);
 	g_test_add_func ("/sandbox/helper/remote-errors", test_remote_errors);
@@ -6782,6 +7750,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/sandbox/helper/bad-layers", test_bad_layers);
 	g_test_add_func ("/sandbox/helper/bad-fonts", test_bad_fonts);
 	g_test_add_func ("/sandbox/helper/bad-transitions", test_bad_transitions);
+	g_test_add_func ("/sandbox/helper/bad-annotations", test_bad_annotations);
 	g_test_add_func ("/sandbox/helper/large-page", test_large_page);
 	g_test_add_func ("/sandbox/helper/fd-offset", test_fd_offset);
 	g_test_add_func ("/sandbox/helper/encrypted-no-backend", test_encrypted_no_backend);

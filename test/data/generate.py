@@ -1222,6 +1222,49 @@ def make_attachments_pdf():
     w.write(out('test-attachments.pdf'), catalog)
 
 
+def make_annots_pdf():
+    w = PDFWriter()
+    catalog = w.reserve()
+    pages = w.reserve()
+    page = w.reserve()
+    font = w.add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica '
+                 '/Encoding /WinAnsiEncoding >>')
+    content = w.stream('', 'BT /F1 12 Tf 20 150 Td (Evince page one) Tj ET')
+
+    file_data = 'Hello, Evince!\n'
+    embedded = w.stream('/Type /EmbeddedFile /Subtype /text#2Fplain '
+                        '/Params << /Size %d >>' % len(file_data), file_data)
+    filespec = w.add('<< /Type /Filespec /F (hello.txt) /UF (hello.txt) '
+                     '/Desc (A text attachment) /EF << /F %d 0 R >> >>'
+                     % embedded)
+    attachment = w.add('<< /Type /Annot /Subtype /FileAttachment '
+                       '/Rect [20 250 40 270] /Contents (An attached file) '
+                       '/T (Evince) /NM (attachment-1) /C [0 0 1] '
+                       '/Name /PushPin /FS %d 0 R /F 4 /P %d 0 R >>'
+                       % (filespec, page))
+    highlight = w.add('<< /Type /Annot /Subtype /Highlight '
+                      '/Rect [18 146 110 162] /QuadPoints [18 162 110 162 18 146 110 146] '
+                      '/Contents (A highlight) /T (Evince) /NM (highlight-1) '
+                      '/C [1 1 0] /CA 0.5 /F 4 /P %d 0 R >>' % page)
+    # The popup is not in /Annots: the backend has no popup annotations
+    popup = w.reserve()
+    note = w.add('<< /Type /Annot /Subtype /Text /Rect [150 250 170 270] '
+                 '/Contents (An open note) /T (Evince) /NM (note-1) '
+                 '/C [0 1 0] /Name /Key /Open true /Popup %d 0 R /F 4 '
+                 '/P %d 0 R >>' % (popup, page))
+    w.set(popup, '<< /Type /Annot /Subtype /Popup /Rect [100 150 190 240] '
+                 '/Open true /Parent %d 0 R /P %d 0 R >>' % (note, page))
+
+    w.set(page, '<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %d %d] '
+                '/Resources << /Font << /F1 %d 0 R >> >> /Contents %d 0 R '
+                '/Annots [%d 0 R %d 0 R %d 0 R] >>'
+                % (pages, WIDTH, HEIGHT, font, content,
+                   attachment, highlight, note))
+    w.set(pages, '<< /Type /Pages /Kids [%d 0 R] /Count 1 >>' % page)
+    w.set(catalog, '<< /Type /Catalog /Pages %d 0 R >>' % pages)
+    w.write(out('test-annots.pdf'), catalog)
+
+
 def make_images_pdf():
     w = PDFWriter()
     catalog = w.reserve()
@@ -1410,6 +1453,7 @@ def main():
     make_a11y_pdf()
     make_many_pages_pdf()
     make_attachments_pdf()
+    make_annots_pdf()
     make_images_pdf()
     make_fonts_pdf()
     make_transition_timing_pdf()
