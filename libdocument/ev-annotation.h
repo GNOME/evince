@@ -122,7 +122,7 @@ EV_PUBLIC
 EvPage              *ev_annotation_get_page                  (EvAnnotation           *annot);
 EV_PUBLIC
 guint                ev_annotation_get_page_index            (EvAnnotation           *annot);
-EV_PUBLIC
+EV_DEPRECATED EV_PUBLIC
 gboolean             ev_annotation_equal                     (EvAnnotation           *annot,
 							      EvAnnotation           *other);
 EV_PUBLIC
