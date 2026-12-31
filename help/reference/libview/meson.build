@@ -1,4 +1,5 @@
 expand_content_md_files = [
+  'migrating-to-49.md',
   'profiling.md',
 ]
 

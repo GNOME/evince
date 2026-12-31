@@ -1,3 +1,7 @@
+expand_content_md_files = [
+  'migrating-to-49.md',
+]
+
 libevdocument_toml = configure_file(
   input: 'libevdocument.toml.in',
   output: 'libevdocument-' + ev_api_version + '.toml',
@@ -21,6 +25,7 @@ custom_target('libevdocument-doc',
     '@INPUT1@',
   ],
   build_by_default: true,
+  depend_files: [ expand_content_md_files ],
   install: true,
   install_dir: docs_dir,
 )
