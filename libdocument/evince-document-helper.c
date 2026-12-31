@@ -1465,7 +1465,7 @@ handle_get_image (Helper                *helper,
 	image = ev_image_new (index, id);
 	pixbuf = ev_document_images_get_image (EV_DOCUMENT_IMAGES (helper->document), image);
 	if (pixbuf == NULL) {
-		g_dbus_method_invocation_return_error (invocation, G_IO_ERROR, G_IO_ERROR_FAILED,
+		g_dbus_method_invocation_return_error (invocation, G_IO_ERROR, G_IO_ERROR_NOT_FOUND,
 						       "No image %d in page %d", id, index);
 		return;
 	}

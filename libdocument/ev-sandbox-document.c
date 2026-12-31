@@ -291,6 +291,7 @@ is_allowed_remote_error (const GError *error)
 	if (error->domain == G_IO_ERROR)
 		return error->code == G_IO_ERROR_FAILED ||
 			error->code == G_IO_ERROR_NOT_SUPPORTED ||
+			error->code == G_IO_ERROR_NOT_FOUND ||
 			error->code == G_IO_ERROR_INVALID_DATA ||
 			error->code == G_IO_ERROR_INVALID_ARGUMENT;
 
@@ -2065,8 +2066,10 @@ ev_sandbox_document_images_get_image (EvDocumentImages *document_images,
 	reply = call_helper_full (self, "GetImage",
 				  g_variant_new ("(ii)", ev_image_get_page (image), ev_image_get_id (image)),
 				  "(hbiii)", render_timeout_ms, &fd_list, &error);
+	/* As the backends, silent for an image they do not have */
 	if (reply == NULL) {
-		report_failure (self, "Sandboxed image failed: %s", error->message);
+		if (!g_error_matches (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND))
+			report_failure (self, "Sandboxed image failed: %s", error->message);
 		return NULL;
 	}
 

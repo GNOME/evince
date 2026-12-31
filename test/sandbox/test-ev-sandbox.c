@@ -2181,13 +2181,11 @@ test_images (gconstpointer data)
 	ev_mapping_list_unref (expected);
 	ev_mapping_list_unref (actual);
 
-	/* An image or a page that the backend does not know */
+	/* An image that the backend does not know is no failure, as
+	 * in-process; a page that the document does not have is */
 	unknown = ev_image_new (0, 99);
 	g_assert_null (ev_document_images_get_image (EV_DOCUMENT_IMAGES (reference), unknown));
-	g_test_expect_message ("EvinceDocument", G_LOG_LEVEL_WARNING,
-			       "*Sandboxed image failed*No image 99 in page 0*");
 	g_assert_null (ev_document_images_get_image (EV_DOCUMENT_IMAGES (document), unknown));
-	g_test_assert_expected_messages ();
 	no_page = ev_image_new (1, 0);
 	g_test_expect_message ("EvinceDocument", G_LOG_LEVEL_WARNING,
 			       "*Sandboxed image failed*Invalid page 1*");
