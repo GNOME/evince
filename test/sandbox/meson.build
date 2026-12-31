@@ -99,6 +99,21 @@ test(
   timeout: 120,
 )
 
+# The method of the platform is the default, so only the other one shows
+# whether the subprocesses of the tests get the method asked for
+foreach method : ['bwrap', 'flatpak']
+  env = test_sandbox_env
+  env.set('EV_SANDBOX', method)
+  test(
+    'test-ev-sandbox-method-' + method,
+    test_sandbox,
+    env: env,
+    protocol: 'tap',
+    args: ['--tap', '-p', '/sandbox/policy/method-in-subprocess'],
+    suite: 'sandbox',
+  )
+endforeach
+
 # The factory and EV_SANDBOX through the public API only: links
 # libevdocument and none of the sandbox code (it reads the private
 # backend info, a struct, to check the file filters' source)

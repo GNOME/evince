@@ -4561,6 +4561,23 @@ test_policy_select (gconstpointer data)
 	}
 }
 
+/* The subprocess of a test uses the method of the test */
+static void
+test_policy_method_in_subprocess (void)
+{
+	g_autofree gchar *expected = NULL;
+
+	if (g_test_subprocess ()) {
+		g_print ("method=%s\n", _ev_sandbox_method_to_string (sandbox_method));
+		return;
+	}
+
+	g_test_trap_subprocess (NULL, 0, G_TEST_SUBPROCESS_DEFAULT);
+	g_test_trap_assert_passed ();
+	expected = g_strdup_printf ("method=%s\n", _ev_sandbox_method_to_string (sandbox_method));
+	g_test_trap_assert_stdout (expected);
+}
+
 /* Number of pixels darker than mid-grey */
 static guint
 count_ink (cairo_surface_t *surface)
@@ -6715,6 +6732,7 @@ int
 main (int argc, char *argv[])
 {
 	g_autofree gchar *warning = NULL;
+	g_autofree gchar *policy = NULL;
 	guint i;
 	int result;
 
@@ -6723,11 +6741,18 @@ main (int argc, char *argv[])
 	if (!ev_init ())
 		g_error ("No document backends found");
 
-	_ev_sandbox_parse_policy (g_getenv ("EV_SANDBOX"), &sandbox_method, &warning);
+	/* The factory would load the references through the sandbox too.
+	 * The subprocesses of the tests find the policy in EV_TEST_SANDBOX */
+	policy = g_strdup (g_getenv (g_test_subprocess () ? "EV_TEST_SANDBOX" : "EV_SANDBOX"));
+	g_unsetenv ("EV_SANDBOX");
+	if (policy != NULL)
+		g_setenv ("EV_TEST_SANDBOX", policy, TRUE);
+	else
+		g_unsetenv ("EV_TEST_SANDBOX");
+
+	_ev_sandbox_parse_policy (policy, &sandbox_method, &warning);
 	if (sandbox_method == EV_SANDBOX_METHOD_NONE)
 		sandbox_method = _ev_sandbox_get_platform_method ();
-	/* The factory would load the references through the sandbox too */
-	g_unsetenv ("EV_SANDBOX");
 
 	add_tests ("unsandboxed", EV_SANDBOX_METHOD_NONE);
 	add_tests ("sandboxed", sandbox_method);
@@ -6735,6 +6760,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/sandbox/isolation/control", test_isolation_control);
 	g_test_add_func ("/sandbox/landlock/unavailable", test_landlock_unavailable);
 	g_test_add_func ("/sandbox/policy/parse", test_policy_parse);
+	g_test_add_func ("/sandbox/policy/method-in-subprocess", test_policy_method_in_subprocess);
 	g_test_add_func ("/sandbox/marshal/dest", test_marshal_dest);
 	g_test_add_func ("/sandbox/marshal/links", test_marshal_links);
 	g_test_add_func ("/sandbox/marshal/outline", test_marshal_outline);
