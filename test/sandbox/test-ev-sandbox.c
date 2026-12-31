@@ -2969,6 +2969,41 @@ test_restrictions (gconstpointer data)
 	g_object_unref (document);
 }
 
+/* bwrap is found where it is installed, also when it is not in PATH */
+static void
+test_path_without_bwrap (gconstpointer data)
+{
+	EvSandboxMethod method = GPOINTER_TO_INT (data);
+
+	if (method != EV_SANDBOX_METHOD_BWRAP) {
+		g_test_skip ("Only with bwrap");
+		return;
+	}
+	if (!g_file_test ("/usr/bin/bwrap", G_FILE_TEST_IS_EXECUTABLE)) {
+		g_test_skip ("bwrap is not in /usr/bin");
+		return;
+	}
+	/* The check runs first in the subprocess, without bwrap in PATH */
+	if (g_test_subprocess ()) {
+		g_autoptr(GError) error = NULL;
+		EvDocument *document;
+
+		g_setenv ("PATH", "/nonexistent", TRUE);
+		_ev_sandbox_check (method, &error);
+		g_assert_no_error (error);
+		document = load_sandboxed_or_fail (method, "4-page.pdf");
+		g_assert_cmpint (ev_document_get_n_pages (document), ==, 4);
+		g_object_unref (document);
+		return;
+	}
+
+	if (!require_method (method) || !require_backend ("4-page.pdf"))
+		return;
+
+	g_test_trap_subprocess (NULL, 0, G_TEST_SUBPROCESS_DEFAULT);
+	g_test_trap_assert_passed ();
+}
+
 /* A writable fd is reopened read-only before it reaches the helper */
 static void
 test_load_fd_writable (gconstpointer data)
@@ -6404,6 +6439,7 @@ add_tests (const gchar    *prefix,
 		{ "helper-crash", test_helper_crash },
 		{ "no-cache", test_no_cache },
 		{ "restrictions", test_restrictions },
+		{ "path-without-bwrap", test_path_without_bwrap },
 		{ "dvi-fonts", test_dvi_fonts },
 		{ "layer-links", test_layer_links },
 		{ "non-utf8-name", test_non_utf8_name },

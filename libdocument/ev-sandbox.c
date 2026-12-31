@@ -58,6 +58,7 @@
 #include "ev-sandbox-seccomp.h"
 
 #define EV_HELPER_NAME "evince-document-helper"
+#define BWRAP_PATH "/usr/bin/bwrap"
 
 /* Generous: a failed check is kept, and turns the sandbox off for the
  * life of the process */
@@ -522,6 +523,19 @@ add_args (GPtrArray *argv,
 	va_end (args);
 }
 
+/* bwrap in PATH, else where distributions install it: the PATH of the
+ * program must not decide whether its documents are sandboxed */
+static gchar *
+find_bwrap (void)
+{
+	gchar *path = g_find_program_in_path ("bwrap");
+
+	if (path == NULL && g_file_test (BWRAP_PATH, G_FILE_TEST_IS_EXECUTABLE))
+		path = g_strdup (BWRAP_PATH);
+
+	return path;
+}
+
 static void
 add_bwrap_args (GPtrArray           *argv,
 		const gchar * const *helper_argv,
@@ -557,10 +571,10 @@ add_bwrap_args (GPtrArray           *argv,
 	const gchar *ld_library_path;
 	guint i;
 
-	bwrap = g_find_program_in_path ("bwrap");
+	bwrap = find_bwrap ();
 
 	add_args (argv,
-		  bwrap != NULL ? bwrap : "/usr/bin/bwrap",
+		  bwrap != NULL ? bwrap : BWRAP_PATH,
 		  /* New user, pid, ipc, uts, cgroup and network namespaces;
 		   * the network namespace has only a loopback device */
 		  "--unshare-all",
@@ -1044,7 +1058,12 @@ run_check (EvSandboxMethod   method,
 		program = "flatpak-spawn";
 
 	if (program != NULL) {
-		g_autofree gchar *path = g_find_program_in_path (program);
+		g_autofree gchar *path = NULL;
+
+		if (method == EV_SANDBOX_METHOD_BWRAP)
+			path = find_bwrap ();
+		else
+			path = g_find_program_in_path (program);
 
 		if (path == NULL) {
 			g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
