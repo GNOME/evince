@@ -2,7 +2,6 @@
 <!-- Generated with glade 3.38.2 -->
 <interface>
   <template class="EvPropertiesFonts" parent="GtkBox">
-    <property name="can-focus">False</property>
     <property name="margin-start">12</property>
     <property name="margin-end">12</property>
     <property name="margin-top">12</property>
@@ -18,27 +17,64 @@
     </child>
     <child>
       <object class="GtkScrolledWindow">
-        <property name="can-focus">False</property>
+        <property name="hexpand">True</property>
+        <property name="vexpand">True</property>
         <child>
-          <object class="GtkTreeView" id="fonts_treeview">
-            <property name="can-focus">False</property>
-            <property name="hexpand">True</property>
-            <property name="vexpand">True</property>
-            <property name="headers-visible">False</property>
-            <child internal-child="selection">
-              <object class="GtkTreeSelection"/>
-            </child>
-            <child>
-              <object class="GtkTreeViewColumn" id="column">
-                <property name="title" translatable="yes">Font</property>
-                <property name="expand">True</property>
-                <child>
-                  <object class="GtkCellRendererText" id="renderer">
-                    <property name="ypad">6</property>
-                  </object>
-                </child>
+          <object class="GtkListView">
+            <property name="model">
+              <object class="GtkNoSelection" id="fonts_model"/>
+            </property>
+            <property name="factory">
+              <object class="GtkBuilderListItemFactory">
+                <property name="bytes">
+                  <![CDATA[
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <template class="GtkListItem">
+    <property name="child">
+      <object class="GtkBox">
+        <property name="orientation">vertical</property>
+        <property name="margin-top">6</property>
+        <property name="margin-bottom">6</property>
+        <child>
+          <object class="GtkLabel">
+            <property name="wrap">True</property>
+            <property name="wrap-mode">word-char</property>
+            <property name="xalign">0.0</property>
+            <binding name="label">
+              <lookup type="EvFont" name="name">
+                <lookup name="item">GtkListItem</lookup>
+              </lookup>
+            </binding>
+            <style>
+              <class name="heading"/>
+            </style>
+          </object>
+        </child>
+        <child>
+          <object class="GtkLabel">
+            <property name="use-markup">True</property>
+            <property name="wrap">True</property>
+            <property name="wrap-mode">word-char</property>
+            <property name="xalign">0.0</property>
+            <binding name="label">
+              <lookup type="EvFont" name="details">
+                <lookup name="item">GtkListItem</lookup>
+              </lookup>
+            </binding>
+            <style>
+              <class name="caption"/>
+            </style>
+          </object>
+        </child>
+      </object>
+    </property>
+  </template>
+</interface>
+                  ]]>
+                </property>
               </object>
-            </child>
+            </property>
           </object>
         </child>
       </object>

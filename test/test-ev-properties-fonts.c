@@ -135,17 +135,24 @@ timeout_cb (gpointer data)
 	return G_SOURCE_REMOVE;
 }
 
+static GListModel *
+get_fonts (GtkWidget *properties)
+{
+	GtkWidget *list_view = find_widget_of_type (properties, GTK_TYPE_LIST_VIEW);
+
+	return G_LIST_MODEL (gtk_list_view_get_model (GTK_LIST_VIEW (list_view)));
+}
+
 /* The fonts job runs in a thread and reports to the main loop, which
- * then fills the model. */
+ * then sets the model. */
 static void
-wait_for_fonts (GtkTreeView *tree_view)
+wait_for_fonts (GtkWidget *properties)
 {
 	gboolean timed_out = FALSE;
 	guint    timeout_id;
 
 	timeout_id = g_timeout_add_seconds (TIMEOUT_SECONDS, timeout_cb, &timed_out);
-	while (!timed_out &&
-	       gtk_tree_model_iter_n_children (gtk_tree_view_get_model (tree_view), NULL) == 0)
+	while (!timed_out && g_list_model_get_n_items (get_fonts (properties)) == 0)
 		g_main_context_iteration (NULL, TRUE);
 	g_assert_false (timed_out);
 	g_source_remove (timeout_id);
@@ -155,17 +162,28 @@ wait_for_fonts (GtkTreeView *tree_view)
 		;
 }
 
+static void
+assert_only_font (GtkWidget   *properties,
+		  const gchar *name)
+{
+	GListModel *fonts = get_fonts (properties);
+	EvFont     *font;
+
+	g_assert_cmpuint (g_list_model_get_n_items (fonts), ==, 1);
+	font = g_list_model_get_item (fonts, 0);
+	g_assert_cmpstr (ev_font_get_name (font), ==, name);
+	g_object_unref (font);
+}
+
 /* The properties dialog stays open when the document is reloaded, and
- * gets the new document. The model of the previous one must go away,
- * and the fonts job of the previous one must not fill the new model. */
+ * gets the new document. The fonts of the previous one must go away,
+ * and its fonts job must not set them later. */
 static void
 test_set_document_twice (void)
 {
-	EvDocument   *first, *second;
-	GtkWidget    *properties;
-	GtkTreeView  *tree_view;
-	GtkTreeModel *model;
-	gchar        *first_path, *second_path;
+	EvDocument *first, *second;
+	GtkWidget  *properties;
+	gchar      *first_path, *second_path;
 
 	if (!ev_test_init_gtk ()) {
 		g_test_skip ("No display");
@@ -178,20 +196,16 @@ test_set_document_twice (void)
 	second = load_document (second_path);
 
 	properties = g_object_ref_sink (ev_properties_fonts_new ());
-	tree_view = GTK_TREE_VIEW (find_widget_of_type (properties, GTK_TYPE_TREE_VIEW));
-	g_assert_nonnull (tree_view);
 
 	ev_properties_fonts_set_document (EV_PROPERTIES_FONTS (properties), first);
-	model = gtk_tree_view_get_model (tree_view);
-	g_object_add_weak_pointer (G_OBJECT (model), (gpointer *) &model);
-
 	ev_properties_fonts_set_document (EV_PROPERTIES_FONTS (properties), second);
-	g_assert_null (model);
+	wait_for_fonts (properties);
+	assert_only_font (properties, "Courier");
 
-	wait_for_fonts (tree_view);
-	/* One row for the only font of the second document. */
-	g_assert_cmpint (gtk_tree_model_iter_n_children (gtk_tree_view_get_model (tree_view), NULL),
-			 ==, 1);
+	ev_properties_fonts_set_document (EV_PROPERTIES_FONTS (properties), first);
+	g_assert_cmpuint (g_list_model_get_n_items (get_fonts (properties)), ==, 0);
+	wait_for_fonts (properties);
+	assert_only_font (properties, "Helvetica");
 
 	g_object_unref (properties);
 
@@ -208,6 +222,70 @@ test_set_document_twice (void)
 	g_free (second_path);
 }
 
+static GtkWidget *
+find_label (GtkWidget   *widget,
+	    const gchar *text)
+{
+	GtkWidget *child, *found = NULL;
+
+	if (GTK_IS_LABEL (widget) &&
+	    g_strcmp0 (gtk_label_get_text (GTK_LABEL (widget)), text) == 0)
+		return widget;
+
+	for (child = gtk_widget_get_first_child (widget);
+	     child != NULL && found == NULL;
+	     child = gtk_widget_get_next_sibling (child))
+		found = find_label (child, text);
+
+	return found;
+}
+
+/* The name of a font comes from the document, and is shown as text. The
+ * details are markup. */
+static void
+test_rows (void)
+{
+	EvDocument *document;
+	GtkWidget  *window, *properties, *details;
+	gchar      *path;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display");
+		return;
+	}
+
+	/* "Ev&Font<Test>", with the delimiters of PDF names escaped */
+	path = write_pdf (1, "Ev&Font#3CTest#3E");
+	document = load_document (path);
+
+	/* The list only has rows in a window */
+	window = gtk_window_new ();
+	gtk_window_set_default_size (GTK_WINDOW (window), 400, 400);
+	properties = ev_properties_fonts_new ();
+	gtk_window_set_child (GTK_WINDOW (window), properties);
+	gtk_window_present (GTK_WINDOW (window));
+
+	ev_properties_fonts_set_document (EV_PROPERTIES_FONTS (properties), document);
+	wait_for_fonts (properties);
+
+	details = find_label (properties, "Ev&Font<Test>");
+	g_assert_nonnull (details);
+	details = gtk_widget_get_next_sibling (details);
+	g_assert_true (g_str_has_prefix (gtk_label_get_text (GTK_LABEL (details)), "Type 1"));
+	g_assert_null (strstr (gtk_label_get_text (GTK_LABEL (details)), "<b>"));
+
+	/* The keyboard reaches the rows */
+	gtk_window_set_focus (GTK_WINDOW (window), NULL);
+	g_assert_true (gtk_widget_child_focus (window, GTK_DIR_TAB_FORWARD));
+	g_assert_nonnull (gtk_widget_get_ancestor (gtk_window_get_focus (GTK_WINDOW (window)),
+						   GTK_TYPE_LIST_VIEW));
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	g_object_unref (document);
+	g_unlink (path);
+	g_free (path);
+}
+
 int
 main (int argc,
       char *argv[])
@@ -221,6 +299,8 @@ main (int argc,
 
 	g_test_add_func ("/shell/properties-fonts/set-document-twice",
 			 test_set_document_twice);
+	g_test_add_func ("/shell/properties-fonts/rows",
+			 test_rows);
 
 	result = g_test_run ();
 

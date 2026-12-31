@@ -28,12 +28,11 @@
 #endif
 
 #include <glib-object.h>
-#include <glib.h>
-#include <gtk/gtk.h>
+#include <gio/gio.h>
 
 #include "ev-macros.h"
 #include "ev-document.h"
-#include "ev-link.h"
+#include "ev-font.h"
 
 G_BEGIN_DECLS
 
@@ -42,28 +41,20 @@ G_BEGIN_DECLS
 EV_PUBLIC
 G_DECLARE_INTERFACE (EvDocumentFonts, ev_document_fonts, EV, DOCUMENT_FONTS, GObject)
 
-enum {
-	EV_DOCUMENT_FONTS_COLUMN_NAME,
-	EV_DOCUMENT_FONTS_COLUMN_DETAILS,
-	EV_DOCUMENT_FONTS_COLUMN_NUM_COLUMNS
-};
-
 struct _EvDocumentFontsInterface
 {
 	GTypeInterface base_iface;
 
         /* Methods */
         void         (* scan)              (EvDocumentFonts *document_fonts);
-        void         (* fill_model)        (EvDocumentFonts *document_fonts,
-                                            GtkTreeModel    *model);
+        GListModel  *(* get_fonts)         (EvDocumentFonts *document_fonts);
         const gchar *(* get_fonts_summary) (EvDocumentFonts *document_fonts);
 };
 
 EV_PUBLIC
 void         ev_document_fonts_scan              (EvDocumentFonts *document_fonts);
 EV_PUBLIC
-void         ev_document_fonts_fill_model        (EvDocumentFonts *document_fonts,
-                                                  GtkTreeModel    *model);
+GListModel  *ev_document_fonts_get_fonts         (EvDocumentFonts *document_fonts);
 EV_PUBLIC
 const gchar *ev_document_fonts_get_fonts_summary (EvDocumentFonts *document_fonts);
 

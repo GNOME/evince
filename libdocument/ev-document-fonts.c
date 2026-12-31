@@ -32,6 +32,13 @@ ev_document_fonts_default_init (EvDocumentFontsInterface *klass)
 {
 }
 
+/**
+ * ev_document_fonts_scan:
+ * @document_fonts: an #EvDocumentFonts
+ *
+ * Looks for the fonts used in the whole document, which can take a while.
+ * #EvJobFonts does it in a thread.
+ */
 void
 ev_document_fonts_scan (EvDocumentFonts *document_fonts)
 {
@@ -40,15 +47,35 @@ ev_document_fonts_scan (EvDocumentFonts *document_fonts)
 	iface->scan (document_fonts);
 }
 
-void
-ev_document_fonts_fill_model (EvDocumentFonts *document_fonts,
-			      GtkTreeModel    *model)
+/**
+ * ev_document_fonts_get_fonts:
+ * @document_fonts: an #EvDocumentFonts
+ *
+ * Gets the fonts found by the last call to ev_document_fonts_scan(). The
+ * list is empty if the document has no fonts.
+ *
+ * Returns: (transfer full) (nullable): a #GListModel of #EvFont, or %NULL
+ *   if the document was not scanned
+ *
+ * Since: 49.0
+ */
+GListModel *
+ev_document_fonts_get_fonts (EvDocumentFonts *document_fonts)
 {
 	EvDocumentFontsInterface *iface = EV_DOCUMENT_FONTS_GET_IFACE (document_fonts);
 
-	iface->fill_model (document_fonts, model);
+	return iface->get_fonts (document_fonts);
 }
 
+/**
+ * ev_document_fonts_get_fonts_summary:
+ * @document_fonts: an #EvDocumentFonts
+ *
+ * Gets a sentence for the user about the fonts found by the last call to
+ * ev_document_fonts_scan(), such as whether any of them is missing.
+ *
+ * Returns: (nullable): the summary
+ */
 const gchar *
 ev_document_fonts_get_fonts_summary (EvDocumentFonts *document_fonts)
 {

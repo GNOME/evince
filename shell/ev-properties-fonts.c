@@ -33,10 +33,8 @@
 struct _EvPropertiesFonts {
 	GtkBox base_instance;
 
-	GtkTreeView *fonts_treeview;
+	GtkNoSelection *fonts_model;
 	GtkWidget *fonts_summary;
-	GtkTreeViewColumn *column;
-	GtkCellRenderer *renderer;
 	EvJob     *fonts_job;
 
 	EvDocument *document;
@@ -78,67 +76,36 @@ ev_properties_fonts_class_init (EvPropertiesFontsClass *properties_class)
 
 	g_object_class->dispose = ev_properties_fonts_dispose;
 
+	/* The rows of the template look up its properties */
+	g_type_ensure (EV_TYPE_FONT);
+
 	gtk_widget_class_set_template_from_resource (widget_class,
 				"/org/gnome/evince/ui/properties-fonts.ui");
-	gtk_widget_class_bind_template_child (widget_class, EvPropertiesFonts, column);
-	gtk_widget_class_bind_template_child (widget_class, EvPropertiesFonts, renderer);
 	gtk_widget_class_bind_template_child (widget_class,
-					      EvPropertiesFonts, fonts_treeview);
+					      EvPropertiesFonts, fonts_model);
 	gtk_widget_class_bind_template_child (widget_class,
 					      EvPropertiesFonts, fonts_summary);
 }
 
 static void
-font_cell_data_func (GtkTreeViewColumn *col, GtkCellRenderer *renderer,
-		     GtkTreeModel *model, GtkTreeIter *iter, gpointer user_data)
-{
-	char *name;
-	char *details;
-	char *markup;
-
-	gtk_tree_model_get (model, iter,
-			    EV_DOCUMENT_FONTS_COLUMN_NAME, &name,
-			    EV_DOCUMENT_FONTS_COLUMN_DETAILS, &details,
-			    -1);
-
-	if (details) {
-		markup = g_strdup_printf ("<b><big>Font: %s</big></b>\n<small>%s</small>",
-					  name, details);
-	} else {
-		markup = g_strdup_printf ("<b><big>%s</big></b>", name);
-	}
-
-	g_object_set (renderer, "markup", markup, NULL, NULL);
-
-	g_free (markup);
-	g_free (details);
-	g_free (name);
-}
-
-static void
 ev_properties_fonts_init (EvPropertiesFonts *properties)
 {
-	GtkWidget *widget = GTK_WIDGET (properties);
-
-	gtk_widget_init_template (widget);
-	gtk_tree_view_column_set_cell_data_func (properties->column,
-						 properties->renderer,
-						 font_cell_data_func,
-						 NULL, NULL);
+	gtk_widget_init_template (GTK_WIDGET (properties));
 }
 
 static void
 job_fonts_finished_cb (EvJob *job, EvPropertiesFonts *properties)
 {
 	EvDocumentFonts *document_fonts = EV_DOCUMENT_FONTS (properties->document);
-	GtkTreeModel    *model;
+	GListModel      *fonts;
 	const gchar     *font_summary;
 
 	g_signal_handlers_disconnect_by_func (job, job_fonts_finished_cb, properties);
 	g_clear_object (&properties->fonts_job);
 
-	model = gtk_tree_view_get_model (properties->fonts_treeview);
-	ev_document_fonts_fill_model (document_fonts, model);
+	fonts = ev_document_fonts_get_fonts (document_fonts);
+	gtk_no_selection_set_model (properties->fonts_model, fonts);
+	g_clear_object (&fonts);
 
 	font_summary = ev_document_fonts_get_fonts_summary (document_fonts);
 	if (font_summary) {
@@ -154,17 +121,12 @@ void
 ev_properties_fonts_set_document (EvPropertiesFonts *properties,
 				  EvDocument        *document)
 {
-	GtkTreeView *tree_view = properties->fonts_treeview;
-	GtkListStore *list_store;
-
 	properties->document = document;
 
 	cancel_fonts_job (properties);
 
-	list_store = gtk_list_store_new (EV_DOCUMENT_FONTS_COLUMN_NUM_COLUMNS,
-					 G_TYPE_STRING, G_TYPE_STRING);
-	gtk_tree_view_set_model (tree_view, GTK_TREE_MODEL (list_store));
-	g_object_unref (list_store);
+	/* Do not show the fonts of the previous document */
+	gtk_no_selection_set_model (properties->fonts_model, NULL);
 
 	properties->fonts_job = ev_job_fonts_new (properties->document);
 	g_signal_connect (properties->fonts_job, "finished",

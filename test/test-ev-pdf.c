@@ -670,32 +670,35 @@ test_fonts (void)
 {
 	EvDocument *document = ev_test_load_document_or_fail ("test-more.pdf");
 	EvDocumentFonts *fonts = EV_DOCUMENT_FONTS (document);
-	GtkListStore *store;
-	GtkTreeIter iter;
-	g_autofree gchar *name = NULL;
-	g_autofree gchar *details = NULL;
+	GListModel *model, *again;
+	EvFont *font;
+	const gchar *details;
 
 	g_assert_true (EV_IS_DOCUMENT_FONTS (document));
+	g_assert_null (ev_document_fonts_get_fonts (fonts));
 
 	ev_document_fonts_scan (fonts);
 
-	store = gtk_list_store_new (EV_DOCUMENT_FONTS_COLUMN_NUM_COLUMNS,
-				    G_TYPE_STRING, G_TYPE_STRING);
-	ev_document_fonts_fill_model (fonts, GTK_TREE_MODEL (store));
-
-	g_assert_true (gtk_tree_model_get_iter_first (GTK_TREE_MODEL (store), &iter));
-	gtk_tree_model_get (GTK_TREE_MODEL (store), &iter,
-			    EV_DOCUMENT_FONTS_COLUMN_NAME, &name,
-			    EV_DOCUMENT_FONTS_COLUMN_DETAILS, &details,
-			    -1);
-	g_assert_cmpstr (name, ==, "Helvetica");
+	model = ev_document_fonts_get_fonts (fonts);
+	g_assert_true (g_list_model_get_item_type (model) == EV_TYPE_FONT);
+	g_assert_cmpuint (g_list_model_get_n_items (model), >, 0);
+	font = g_list_model_get_item (model, 0);
+	details = ev_font_get_details (font);
+	g_assert_cmpstr (ev_font_get_name (font), ==, "Helvetica");
 	g_assert_nonnull (strstr (details, "Type 1"));
 	g_assert_nonnull (strstr (details, "Not embedded"));
 	g_assert_nonnull (strstr (details, "Standard 14"));
 	g_assert_cmpstr (ev_document_fonts_get_fonts_summary (fonts), ==,
 			 "All fonts are either standard or embedded.");
 
-	g_object_unref (store);
+	/* The fonts can be read more than once */
+	again = ev_document_fonts_get_fonts (fonts);
+	g_assert_cmpuint (g_list_model_get_n_items (again), ==,
+			  g_list_model_get_n_items (model));
+
+	g_object_unref (again);
+	g_object_unref (font);
+	g_object_unref (model);
 	g_object_unref (document);
 }
 

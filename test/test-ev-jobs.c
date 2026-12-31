@@ -425,17 +425,16 @@ test_job_fonts (void)
 {
 	EvDocument *document = load_document ("test-more.pdf");
 	EvJob *job = ev_job_fonts_new (document);
-	GtkListStore *store;
+	GListModel *fonts;
 
 	run_job_and_succeed (job);
 
-	/* The job scans all the pages, so the model can be filled */
-	store = gtk_list_store_new (EV_DOCUMENT_FONTS_COLUMN_NUM_COLUMNS,
-				    G_TYPE_STRING, G_TYPE_STRING);
-	ev_document_fonts_fill_model (EV_DOCUMENT_FONTS (document), GTK_TREE_MODEL (store));
-	g_assert_cmpint (gtk_tree_model_iter_n_children (GTK_TREE_MODEL (store), NULL), >, 0);
+	/* The job scans all the pages */
+	fonts = ev_document_fonts_get_fonts (EV_DOCUMENT_FONTS (document));
+	g_assert_nonnull (fonts);
+	g_assert_cmpuint (g_list_model_get_n_items (fonts), >, 0);
 
-	g_object_unref (store);
+	g_object_unref (fonts);
 	g_object_unref (job);
 	g_object_unref (document);
 }

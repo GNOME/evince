@@ -103,7 +103,7 @@ struct _PdfDocument
 	gboolean saved_forms;
 	gboolean saved_annots;
 
-	PopplerFontsIter *fonts_iter;
+	GListModel *fonts;
 	gboolean missing_fonts;
 
 	PdfPrintContext *print_ctx;
@@ -190,7 +190,7 @@ pdf_document_dispose (GObject *object)
 	}
 
         g_clear_object (&pdf_document->document);
-        g_clear_pointer (&pdf_document->fonts_iter, poppler_fonts_iter_free);
+        g_clear_object (&pdf_document->fonts);
         g_clear_pointer (&pdf_document->password, g_free);
 
 	G_OBJECT_CLASS (pdf_document_parent_class)->dispose (object);
@@ -846,26 +846,6 @@ pdf_document_security_iface_init (EvDocumentSecurityInterface *iface)
 	iface->set_password = pdf_document_set_password;
 }
 
-static void
-pdf_document_fonts_scan (EvDocumentFonts *document_fonts)
-{
-	PdfDocument *pdf_document = PDF_DOCUMENT (document_fonts);
-	PopplerFontInfo *font_info;
-	PopplerFontsIter *fonts_iter;
-	int n_pages;
-
-	g_return_if_fail (PDF_IS_DOCUMENT (document_fonts));
-
-	font_info = poppler_font_info_new (pdf_document->document);
-	n_pages = pdf_document_get_n_pages (EV_DOCUMENT (document_fonts));
-	poppler_font_info_scan (font_info, n_pages, &fonts_iter);
-
-	g_clear_pointer (&pdf_document->fonts_iter, poppler_fonts_iter_free);
-	pdf_document->fonts_iter = fonts_iter;
-
-	poppler_font_info_free (font_info);
-}
-
 static const char *
 font_type_to_string (PopplerFontType type)
 {
@@ -938,19 +918,27 @@ pdf_document_fonts_get_fonts_summary (EvDocumentFonts *document_fonts)
 }
 
 static void
-pdf_document_fonts_fill_model (EvDocumentFonts *document_fonts,
-			       GtkTreeModel    *model)
+pdf_document_fonts_scan (EvDocumentFonts *document_fonts)
 {
 	PdfDocument *pdf_document = PDF_DOCUMENT (document_fonts);
-	PopplerFontsIter *iter = pdf_document->fonts_iter;
+	PopplerFontInfo *font_info;
+	PopplerFontsIter *iter;
+	GListStore *fonts;
+	gboolean has_font;
+	int n_pages;
 
 	g_return_if_fail (PDF_IS_DOCUMENT (document_fonts));
 
-	if (!iter)
-		return;
+	font_info = poppler_font_info_new (pdf_document->document);
+	n_pages = pdf_document_get_n_pages (EV_DOCUMENT (document_fonts));
+	has_font = poppler_font_info_scan (font_info, n_pages, &iter);
+	poppler_font_info_free (font_info);
 
-	do {
-		GtkTreeIter list_iter;
+	fonts = g_list_store_new (EV_TYPE_FONT);
+	pdf_document->missing_fonts = FALSE;
+
+	while (has_font) {
+		g_autoptr (EvFont) font = NULL;
 		const char *name;
 		PopplerFontType type;
 		const char *type_str;
@@ -1042,20 +1030,30 @@ pdf_document_fonts_fill_model (EvDocumentFonts *document_fonts,
 							   type_str, standard_str,
 							   encoding, embedded);
 
-		gtk_list_store_append (GTK_LIST_STORE (model), &list_iter);
-		gtk_list_store_set (GTK_LIST_STORE (model), &list_iter,
-				    EV_DOCUMENT_FONTS_COLUMN_NAME, name,
-				    EV_DOCUMENT_FONTS_COLUMN_DETAILS, details,
-				    -1);
+		font = ev_font_new (name, details);
+		g_list_store_append (fonts, font);
 
 		g_free (details);
-	} while (poppler_fonts_iter_next (iter));
+		has_font = poppler_fonts_iter_next (iter);
+	}
+	g_clear_pointer (&iter, poppler_fonts_iter_free);
+
+	g_clear_object (&pdf_document->fonts);
+	pdf_document->fonts = G_LIST_MODEL (fonts);
+}
+
+static GListModel *
+pdf_document_fonts_get_fonts (EvDocumentFonts *document_fonts)
+{
+	PdfDocument *pdf_document = PDF_DOCUMENT (document_fonts);
+
+	return pdf_document->fonts != NULL ? g_object_ref (pdf_document->fonts) : NULL;
 }
 
 static void
 pdf_document_document_fonts_iface_init (EvDocumentFontsInterface *iface)
 {
-	iface->fill_model = pdf_document_fonts_fill_model;
+	iface->get_fonts = pdf_document_fonts_get_fonts;
 	iface->get_fonts_summary = pdf_document_fonts_get_fonts_summary;
 	iface->scan = pdf_document_fonts_scan;
 }

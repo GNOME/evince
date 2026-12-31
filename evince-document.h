@@ -42,6 +42,7 @@
 #include <libdocument/ev-document.h>
 #include <libdocument/ev-file-exporter.h>
 #include <libdocument/ev-file-helpers.h>
+#include <libdocument/ev-font.h>
 #include <libdocument/ev-form-field.h>
 #include <libdocument/ev-image.h>
 #include <libdocument/ev-init.h>
