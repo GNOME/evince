@@ -68,6 +68,8 @@ EvDocument *_ev_sandbox_document_load_typed  (EvDocument          *document,
 					      EvDocumentLoadFlags  flags,
 					      GCancellable        *cancellable,
 					      GError             **error);
+gboolean    _ev_sandbox_document_check       (EvSandboxMethod    method,
+					      GError           **error);
 const gchar *_ev_sandbox_document_get_backend (EvSandboxDocument *document);
 const gchar *_ev_sandbox_document_get_module  (EvSandboxDocument *document);
 GSubprocess *_ev_sandbox_document_get_helper  (EvSandboxDocument *document);

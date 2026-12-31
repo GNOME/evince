@@ -3149,6 +3149,80 @@ _ev_sandbox_document_new_full (EvSandboxMethod   method,
 	return EV_DOCUMENT (self);
 }
 
+/**
+ * _ev_sandbox_document_check:
+ * @method: how to isolate the helper
+ * @error: return location for a #GError
+ *
+ * Starts a helper as for a document, and sends it a descriptor that it
+ * must copy into one of its own: a sandbox (or an AppArmor profile) can
+ * let the helper run and still refuse it the socket or the descriptors,
+ * and then no document would load.
+ *
+ * Returns: %TRUE if the copy came back
+ */
+gboolean
+_ev_sandbox_document_check (EvSandboxMethod   method,
+			    GError          **error)
+{
+	g_autoptr(EvDocument) document = NULL;
+	g_autoptr(GUnixFDList) fd_list = NULL;
+	g_autoptr(GUnixFDList) reply_fds = NULL;
+	g_autoptr(GVariant) reply = NULL;
+	g_autoptr(GBytes) copy = NULL;
+	g_autofree gchar *data = g_dbus_generate_guid ();
+	gsize size = strlen (data);
+	gint32 handle;
+	gint fd;
+
+	G_STATIC_ASSERT (32 <= EV_SANDBOX_MAX_CHECK_SIZE);
+
+	document = _ev_sandbox_document_new (method, EV_SANDBOX_FLAGS_NONE, NULL, error);
+	if (document == NULL)
+		return FALSE;
+
+	fd = _ev_sandbox_memfd_new ("ev-sandbox-check", error);
+	if (fd == -1)
+		return FALSE;
+	if (!_ev_sandbox_memfd_write (fd, data, size, error) ||
+	    !_ev_sandbox_memfd_seal (fd, error)) {
+		close (fd);
+		return FALSE;
+	}
+	fd_list = g_unix_fd_list_new_from_array (&fd, 1);
+
+	reply = g_dbus_connection_call_with_unix_fd_list_sync (EV_SANDBOX_DOCUMENT (document)->connection,
+							       NULL,
+							       EV_SANDBOX_OBJECT_PATH,
+							       EV_SANDBOX_INTERFACE,
+							       "Check",
+							       g_variant_new ("(ht)", 0, (guint64) size),
+							       G_VARIANT_TYPE ("(h)"),
+							       G_DBUS_CALL_FLAGS_NONE,
+							       get_query_timeout (),
+							       fd_list, &reply_fds,
+							       NULL, error);
+	if (reply == NULL)
+		return FALSE;
+
+	g_variant_get (reply, "(h)", &handle);
+	fd = get_reply_fd (reply_fds, handle, error);
+	if (fd == -1)
+		return FALSE;
+	copy = _ev_sandbox_memfd_map (fd, size, error);
+	close (fd);
+	if (copy == NULL)
+		return FALSE;
+
+	if (memcmp (g_bytes_get_data (copy, NULL), data, size) != 0) {
+		g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+				     "The copy is not the same");
+		return FALSE;
+	}
+
+	return TRUE;
+}
+
 /* For tests */
 void
 _ev_sandbox_document_set_timeouts (gint handshake_ms,

@@ -508,6 +508,56 @@ helper_load (Helper       *helper,
 	return TRUE;
 }
 
+/* _ev_sandbox_check(): the descriptor of the viewer is read, and the
+ * copy goes back in one of the helper's own */
+static void
+handle_check (GVariant              *parameters,
+	      GDBusMethodInvocation *invocation)
+{
+	g_autoptr(GUnixFDList) reply_fds = NULL;
+	g_autoptr(GBytes) data = NULL;
+	GUnixFDList *fd_list;
+	GError *error = NULL;
+	gint32 handle;
+	guint64 size;
+	gint fd;
+
+	g_variant_get (parameters, "(ht)", &handle, &size);
+	fd_list = g_dbus_message_get_unix_fd_list (g_dbus_method_invocation_get_message (invocation));
+	if (fd_list == NULL || handle < 0 || handle >= g_unix_fd_list_get_length (fd_list) ||
+	    size > EV_SANDBOX_MAX_CHECK_SIZE) {
+		g_dbus_method_invocation_return_error_literal (invocation, G_IO_ERROR,
+							       G_IO_ERROR_INVALID_ARGUMENT,
+							       "Invalid check");
+		return;
+	}
+
+	fd = g_unix_fd_list_get (fd_list, handle, &error);
+	if (fd != -1) {
+		data = _ev_sandbox_memfd_map (fd, size, &error);
+		close (fd);
+	}
+	if (data == NULL) {
+		return_error (invocation, error);
+		return;
+	}
+
+	fd = _ev_sandbox_memfd_new ("ev-sandbox-check", &error);
+	if (fd == -1 ||
+	    !_ev_sandbox_memfd_write (fd, g_bytes_get_data (data, NULL), size, &error) ||
+	    !_ev_sandbox_memfd_seal (fd, &error)) {
+		if (fd != -1)
+			close (fd);
+		return_error (invocation, error);
+		return;
+	}
+
+	reply_fds = g_unix_fd_list_new_from_array (&fd, 1);
+	g_dbus_method_invocation_return_value_with_unix_fd_list (invocation,
+								 g_variant_new ("(h)", 0),
+								 reply_fds);
+}
+
 static void
 handle_load (Helper                *helper,
 	     GVariant              *parameters,
@@ -1660,7 +1710,9 @@ method_call (GDBusConnection       *connection,
 {
 	Helper *helper = user_data;
 
-	if (g_str_equal (method_name, "Load"))
+	if (g_str_equal (method_name, "Check"))
+		handle_check (parameters, invocation);
+	else if (g_str_equal (method_name, "Load"))
 		handle_load (helper, parameters, invocation);
 	else if (g_str_equal (method_name, "GetPageInfo"))
 		handle_get_page_info (helper, parameters, invocation);

@@ -3499,6 +3499,32 @@ test_check (void)
 	g_test_trap_assert_passed ();
 }
 
+/*
+ * A helper that passes --check, but cannot use the socket or pass
+ * descriptors through it, fails the check: otherwise every document
+ * would fail to load, instead of loading in-process with EV_SANDBOX=auto
+ */
+static void
+test_check_connection (gconstpointer data)
+{
+	const gchar *mode = data;
+
+	if (g_test_subprocess ()) {
+		g_autoptr(GError) error = NULL;
+		gchar *real = use_fake_helper (mode);
+
+		g_assert_false (_ev_sandbox_check (EV_SANDBOX_METHOD_NONE, &error));
+		g_test_message ("%s", error->message);
+		g_assert_error (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED);
+		g_assert_nonnull (strstr (error->message, "cannot talk to the viewer"));
+		restore_helper (real);
+		return;
+	}
+
+	g_test_trap_subprocess (NULL, 20 * G_USEC_PER_SEC, G_TEST_SUBPROCESS_DEFAULT);
+	g_test_trap_assert_passed ();
+}
+
 /* A check that does not finish fails after its timeout */
 static void
 test_check_timeout (void)
@@ -6454,6 +6480,10 @@ main (int argc, char *argv[])
 	g_test_add_func ("/sandbox/helper/encrypted-no-backend", test_encrypted_no_backend);
 	g_test_add_func ("/sandbox/helper/check", test_check);
 	g_test_add_func ("/sandbox/helper/check-timeout", test_check_timeout);
+	g_test_add_data_func ("/sandbox/helper/check-no-socket", "hang-handshake",
+			      test_check_connection);
+	g_test_add_data_func ("/sandbox/helper/check-no-fds", "no-fds",
+			      test_check_connection);
 	g_test_add_func ("/sandbox/helper/temp-dir", test_helper_temp_dir);
 	g_test_add_func ("/sandbox/helper/stderr", test_helper_stderr);
 	g_test_add_func ("/sandbox/document-dir/home-link", test_document_dir_home_link);

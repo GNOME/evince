@@ -97,6 +97,7 @@
 #define FAKE_BAD_FONTS      13
 #define FAKE_BAD_TRANSITIONS 14
 #define FAKE_SEEK_DOCUMENT  15
+#define FAKE_NO_FDS         16
 
 #if FAKE_HELPER_MODE == FAKE_BAD_ERRORS
 static guint n_calls;
@@ -955,7 +956,11 @@ method_call (GDBusConnection       *connection,
 	     GDBusMethodInvocation *invocation,
 	     gpointer               user_data)
 {
-#if FAKE_HELPER_MODE == FAKE_BAD_REPLIES
+#if FAKE_HELPER_MODE == FAKE_NO_FDS
+	/* As if the sandbox dropped the descriptor */
+	if (g_str_equal (method_name, "Check"))
+		g_dbus_method_invocation_return_value (invocation, g_variant_new ("(h)", 0));
+#elif FAKE_HELPER_MODE == FAKE_BAD_REPLIES
 	bad_reply (method_name, parameters, invocation);
 #elif FAKE_HELPER_MODE == FAKE_LARGE_PAGE
 	large_page_reply (method_name, parameters, invocation);

@@ -97,6 +97,11 @@ G_BEGIN_DECLS
  * helper writes the PDF or PostScript file in its own temporary
  * directory, and ExportEnd() returns it as a read-only file descriptor
  * that the viewer copies: the helper never gets one it can write to.
+ *
+ * Check() takes a sealed memfd of at most EV_SANDBOX_MAX_CHECK_SIZE
+ * bytes, and returns another one with the same bytes, without a
+ * document: _ev_sandbox_check() calls it to know that the sandbox lets
+ * the helper use the socket and pass descriptors both ways.
  */
 
 /*
@@ -155,11 +160,17 @@ typedef enum {
  * EV_SANDBOX_MAX_SURFACE_SIZE a side; GdkPixbuf keeps sizes in gints.
  * 1 GiB, as for attachments, holds a page scanned at 1200 dpi. */
 #define EV_SANDBOX_MAX_IMAGE_SIZE       ((guint64) 1 << 30)
+#define EV_SANDBOX_MAX_CHECK_SIZE       64
 #define EV_SANDBOX_MAX_EXPORT_SIZE      (G_GINT64_CONSTANT (4) * 1024 * 1024 * 1024)
 
 #define EV_SANDBOX_INTROSPECTION_XML \
 	"<node>" \
 	"  <interface name='" EV_SANDBOX_INTERFACE "'>" \
+	"    <method name='Check'>" \
+	"      <arg type='h' name='data' direction='in'/>" \
+	"      <arg type='t' name='size' direction='in'/>" \
+	"      <arg type='h' name='copy' direction='out'/>" \
+	"    </method>" \
 	"    <method name='Load'>" \
 	"      <arg type='h' name='fd' direction='in'/>" \
 	"      <arg type='ay' name='filename' direction='in'/>" \

@@ -54,6 +54,7 @@
 #include <unistd.h>
 
 #include "ev-sandbox.h"
+#include "ev-sandbox-document.h"
 #include "ev-sandbox-seccomp.h"
 
 #define EV_HELPER_NAME "evince-document-helper"
@@ -1100,6 +1101,13 @@ run_check (EvSandboxMethod   method,
 		return FALSE;
 	}
 
+	if (!_ev_sandbox_document_check (method, &local_error)) {
+		g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+			     "The document helper cannot talk to the viewer in the sandbox (%s): %s",
+			     _ev_sandbox_method_to_string (method), local_error->message);
+		return FALSE;
+	}
+
 	return TRUE;
 }
 
@@ -1113,9 +1121,11 @@ run_check (EvSandboxMethod   method,
  * helper must be able to run and restrict itself (seccomp, Landlock)
  * inside the sandbox.  It runs the helper with --check, so failures
  * come with the helper's own message; a check that does not finish in
- * time fails.  The result is kept for the life of the process, failures
- * too: otherwise every document opened would run the check again, and
- * wait for its timeout again.
+ * time fails.  Then it starts the helper as for a document, to check
+ * that the socket and the descriptors sent through it work too (see
+ * _ev_sandbox_document_check()).  The result is kept for the life of
+ * the process, failures too: otherwise every document opened would run
+ * the check again, and wait for its timeout again.
  *
  * Returns: %TRUE if the sandbox works
  */
