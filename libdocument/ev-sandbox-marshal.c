@@ -241,20 +241,24 @@ _ev_sandbox_link_dest_parse (GVariant  *value,
  * _ev_sandbox_layers_add:
  * @layers: the layers that the helper sent, by handle
  *
- * Helper side: keeps @layer for the life of the document.
+ * Helper side: gives @layer the next handle to reuse, if any, or keeps
+ * @layer for the life of the document.
  *
  * Returns: the handle of @layer, or -1 if there are too many layers
  */
 gint32
-_ev_sandbox_layers_add (GPtrArray *layers,
-			EvLayer   *layer)
+_ev_sandbox_layers_add (EvSandboxLayerTable *layers,
+			EvLayer             *layer)
 {
-	if (layers->len >= EV_SANDBOX_MAX_LAYERS)
+	if (layers->reuse_next < layers->reuse_end)
+		return layers->reuse_next++;
+
+	if (layers->layers->len >= EV_SANDBOX_MAX_LAYERS)
 		return -1;
 
-	g_ptr_array_add (layers, g_object_ref (layer));
+	g_ptr_array_add (layers->layers, g_object_ref (layer));
 
-	return layers->len - 1;
+	return layers->layers->len - 1;
 }
 
 /**
@@ -290,8 +294,8 @@ is_valid_layer_handle (gint32 handle)
 
 /* A layer that does not fit in @layers is left out of the link */
 static GVariant *
-link_layers_serialize (GList     *list,
-		       GPtrArray *layers)
+link_layers_serialize (GList               *list,
+		       EvSandboxLayerTable *layers)
 {
 	GVariantBuilder builder;
 	GList *l;
@@ -339,8 +343,8 @@ link_layers_parse (GVariant  *value,
 }
 
 static GVariant *
-link_action_serialize (EvLinkAction *action,
-		       GPtrArray    *layers)
+link_action_serialize (EvLinkAction        *action,
+		       EvSandboxLayerTable *layers)
 {
 	GVariantBuilder fields;
 	EvLinkDest *dest = ev_link_action_get_dest (action);
@@ -495,8 +499,8 @@ link_action_parse (GVariant  *value,
  *   kept, see _ev_sandbox_layers_add(); without it, they are left out
  */
 GVariant *
-_ev_sandbox_link_serialize (EvLink    *link,
-			    GPtrArray *layers)
+_ev_sandbox_link_serialize (EvLink              *link,
+			    EvSandboxLayerTable *layers)
 {
 	EvLinkAction *action = ev_link_get_action (link);
 
@@ -1257,8 +1261,8 @@ _ev_sandbox_document_info_parse (GVariant *dict)
 }
 
 GVariant *
-_ev_sandbox_link_mapping_serialize (EvMappingList *mapping_list,
-				    GPtrArray     *layers)
+_ev_sandbox_link_mapping_serialize (EvMappingList       *mapping_list,
+				    EvSandboxLayerTable *layers)
 {
 	GVariantBuilder builder;
 	GList *l;
@@ -1416,7 +1420,7 @@ serialize_outline_level (GListModel            *model,
 			 guint                  depth,
 			 GVariantBuilder       *builder,
 			 guint                 *n_items,
-			 GPtrArray             *layers,
+			 EvSandboxLayerTable   *layers,
 			 EvSandboxFindLinkPage  find_link_page,
 			 gpointer               user_data)
 {
@@ -1459,7 +1463,7 @@ serialize_outline_level (GListModel            *model,
  */
 GVariant *
 _ev_sandbox_links_model_serialize (GListModel            *model,
-				   GPtrArray             *layers,
+				   EvSandboxLayerTable   *layers,
 				   EvSandboxFindLinkPage  find_link_page,
 				   gpointer               user_data)
 {
@@ -1594,11 +1598,11 @@ _ev_sandbox_links_model_parse (GVariant            *value,
 }
 
 static void
-serialize_layers_level (GListModel      *model,
-			guint            depth,
-			GVariantBuilder *builder,
-			guint           *n_items,
-			GPtrArray       *layers)
+serialize_layers_level (GListModel          *model,
+			guint                depth,
+			GVariantBuilder     *builder,
+			guint               *n_items,
+			EvSandboxLayerTable *layers)
 {
 	guint i, n = g_list_model_get_n_items (model);
 
@@ -1638,8 +1642,8 @@ serialize_layers_level (GListModel      *model,
  *   in depth-first order
  */
 GVariant *
-_ev_sandbox_layers_model_serialize (GListModel *model,
-				    GPtrArray  *layers)
+_ev_sandbox_layers_model_serialize (GListModel          *model,
+				    EvSandboxLayerTable *layers)
 {
 	GVariantBuilder builder;
 	guint n_items = 0;

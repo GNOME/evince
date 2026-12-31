@@ -103,6 +103,19 @@ G_BEGIN_DECLS
 /* Seconds: a day, the maximum of EvTransitionEffect's duration-real */
 #define EV_SANDBOX_MAX_DURATION        86400.
 
+/*
+ * Helper side: the layers sent to the viewer, by handle.  The backend
+ * makes new EvLayers every time it gives the same items (the links of
+ * a page, the outline, the layers tree), so the helper sends them
+ * again with the handles they had: _ev_sandbox_layers_add() gives the
+ * handles from @reuse_next to @reuse_end before adding layers.
+ */
+typedef struct {
+	GPtrArray *layers;
+	guint      reuse_next;
+	guint      reuse_end;
+} EvSandboxLayerTable;
+
 GVariant      *_ev_sandbox_optional_new             (const gchar    *type,
 						     GVariant       *value);
 gboolean       _ev_sandbox_optional_get             (GVariant       *array,
@@ -113,8 +126,8 @@ GVariant      *_ev_sandbox_link_dest_serialize      (EvLinkDest     *dest);
 EvLinkDest    *_ev_sandbox_link_dest_parse          (GVariant       *value,
 						     gint            n_pages,
 						     GError        **error);
-GVariant      *_ev_sandbox_link_serialize           (EvLink         *link,
-						     GPtrArray      *layers);
+GVariant      *_ev_sandbox_link_serialize           (EvLink              *link,
+						     EvSandboxLayerTable *layers);
 EvLink        *_ev_sandbox_link_parse               (GVariant       *value,
 						     gint            n_pages,
 						     gboolean        with_layers,
@@ -123,8 +136,8 @@ gboolean       _ev_sandbox_rectangle_parse          (GVariant       *value,
 						     EvRectangle    *rectangle,
 						     GError        **error);
 
-GVariant      *_ev_sandbox_link_mapping_serialize   (EvMappingList  *mapping_list,
-						     GPtrArray      *layers);
+GVariant      *_ev_sandbox_link_mapping_serialize   (EvMappingList       *mapping_list,
+						     EvSandboxLayerTable *layers);
 EvMappingList *_ev_sandbox_link_mapping_parse       (GVariant       *value,
 						     guint           page,
 						     gint            n_pages,
@@ -171,7 +184,7 @@ PangoAttrList *_ev_sandbox_text_attrs_parse         (GVariant       *value,
 typedef gint (* EvSandboxFindLinkPage) (const gchar *name,
 					gpointer     user_data);
 GVariant      *_ev_sandbox_links_model_serialize    (GListModel            *model,
-						     GPtrArray             *layers,
+						     EvSandboxLayerTable   *layers,
 						     EvSandboxFindLinkPage  find_link_page,
 						     gpointer               user_data);
 typedef void (* EvSandboxNamedPage) (const gchar *name,
@@ -184,11 +197,11 @@ GListModel    *_ev_sandbox_links_model_parse        (GVariant              *valu
 						     gpointer               user_data,
 						     GError               **error);
 
-gint32         _ev_sandbox_layers_add               (GPtrArray             *layers,
+gint32         _ev_sandbox_layers_add               (EvSandboxLayerTable   *layers,
 						     EvLayer               *layer);
 gint32         _ev_sandbox_layer_get_handle         (EvLayer               *layer);
 GVariant      *_ev_sandbox_layers_model_serialize   (GListModel            *model,
-						     GPtrArray             *layers);
+						     EvSandboxLayerTable   *layers);
 GListModel    *_ev_sandbox_layers_model_parse       (GVariant              *value,
 						     GError               **error);
 

@@ -2390,6 +2390,7 @@ test_marshal_layers (void)
 	static const LayerItem bad_handle[] = { { 0, "a", -2 } };
 	static const LayerItem large_handle[] = { { 0, "a", EV_SANDBOX_MAX_LAYERS } };
 	g_autoptr(GPtrArray) layers = g_ptr_array_new_with_free_func (g_object_unref);
+	EvSandboxLayerTable table = { layers, 0, 0 };
 	g_autoptr(GListStore) store = g_list_store_new (EV_TYPE_LAYER_ITEM);
 	g_autoptr(GListStore) children = g_list_store_new (EV_TYPE_LAYER_ITEM);
 	g_autoptr(GListStore) options = g_list_store_new (EV_TYPE_LAYER_ITEM);
@@ -2423,7 +2424,7 @@ test_marshal_layers (void)
 	append_layer_item (options, rows[3].title, option, NULL);
 	append_layer_item (store, rows[2].title, NULL, options);
 
-	value = g_variant_ref_sink (_ev_sandbox_layers_model_serialize (G_LIST_MODEL (store), layers));
+	value = g_variant_ref_sink (_ev_sandbox_layers_model_serialize (G_LIST_MODEL (store), &table));
 	g_assert_cmpuint (layers->len, ==, 3);
 	g_assert_true (layers->pdata[0] == parent);
 	g_assert_true (layers->pdata[1] == child);
@@ -2451,7 +2452,7 @@ test_marshal_layers (void)
 	}
 
 	/* No layers at all */
-	none = g_variant_ref_sink (_ev_sandbox_layers_model_serialize (NULL, layers));
+	none = g_variant_ref_sink (_ev_sandbox_layers_model_serialize (NULL, &table));
 	g_assert_null (_ev_sandbox_layers_model_parse (none, &error));
 	g_assert_no_error (error);
 
@@ -2459,7 +2460,7 @@ test_marshal_layers (void)
 	link = link_new ("Layers", ev_link_action_new_layers_state (g_list_prepend (NULL, g_object_ref (parent)),
 								     NULL,
 								     g_list_prepend (NULL, g_object_ref (option))));
-	link_value = g_variant_ref_sink (_ev_sandbox_link_serialize (link, layers));
+	link_value = g_variant_ref_sink (_ev_sandbox_link_serialize (link, &table));
 	g_assert_cmpuint (layers->len, ==, 5);
 	g_clear_object (&link);
 	link = _ev_sandbox_link_parse (link_value, 1, TRUE, &error);
@@ -2472,6 +2473,14 @@ test_marshal_layers (void)
 	assert_layer (ev_link_action_get_show_list (action)->data, 3, TRUE, 0);
 	assert_layer (ev_link_action_get_toggle_list (action)->data, 4, FALSE, 5);
 	g_clear_object (&link);
+
+	/* Sent again, layers get the handles to reuse, then new ones */
+	table.reuse_next = 3;
+	table.reuse_end = 5;
+	g_assert_cmpint (_ev_sandbox_layers_add (&table, parent), ==, 3);
+	g_assert_cmpint (_ev_sandbox_layers_add (&table, option), ==, 4);
+	g_assert_cmpint (_ev_sandbox_layers_add (&table, option), ==, 5);
+	g_assert_cmpuint (layers->len, ==, 6);
 
 	/* Only in a document with layers */
 	g_assert_null (_ev_sandbox_link_parse (link_value, 1, FALSE, &error));
@@ -2495,17 +2504,17 @@ test_marshal_layers (void)
 	 * have no layer and those of links are left out */
 	while (layers->len < EV_SANDBOX_MAX_LAYERS)
 		g_ptr_array_add (layers, g_object_ref (parent));
-	g_assert_cmpint (_ev_sandbox_layers_add (layers, parent), ==, -1);
+	g_assert_cmpint (_ev_sandbox_layers_add (&table, parent), ==, -1);
 	link = link_new ("Layers", ev_link_action_new_layers_state (g_list_prepend (NULL, g_object_ref (parent)),
 								     NULL, NULL));
 	g_clear_pointer (&link_value, g_variant_unref);
-	link_value = g_variant_ref_sink (_ev_sandbox_link_serialize (link, layers));
+	link_value = g_variant_ref_sink (_ev_sandbox_link_serialize (link, &table));
 	g_clear_object (&link);
 	link = _ev_sandbox_link_parse (link_value, 1, TRUE, &error);
 	g_assert_no_error (error);
 	g_assert_null (ev_link_action_get_show_list (ev_link_get_action (link)));
 	g_clear_pointer (&value, g_variant_unref);
-	value = g_variant_ref_sink (_ev_sandbox_layers_model_serialize (G_LIST_MODEL (store), layers));
+	value = g_variant_ref_sink (_ev_sandbox_layers_model_serialize (G_LIST_MODEL (store), &table));
 	g_clear_object (&model);
 	model = _ev_sandbox_layers_model_parse (value, &error);
 	g_assert_no_error (error);
@@ -5503,6 +5512,141 @@ test_layer_links (gconstpointer data)
 	g_object_unref (document);
 }
 
+static void
+append_layer_handles (GString *handles,
+		      GList   *list)
+{
+	for (; list != NULL; list = list->next)
+		g_string_append_printf (handles, "%d ", _ev_sandbox_layer_get_handle (list->data));
+}
+
+static void
+append_link_layer_handles (GString *handles,
+			   EvLink  *link)
+{
+	EvLinkAction *action = ev_link_get_action (link);
+
+	if (action == NULL ||
+	    ev_link_action_get_action_type (action) != EV_LINK_ACTION_TYPE_LAYERS_STATE)
+		return;
+	append_layer_handles (handles, ev_link_action_get_show_list (action));
+	append_layer_handles (handles, ev_link_action_get_hide_list (action));
+	append_layer_handles (handles, ev_link_action_get_toggle_list (action));
+}
+
+/* The handles of the layers in the links of @page */
+static gchar *
+get_link_layer_handles (EvDocument *document,
+			gint        page_index)
+{
+	GString *handles = g_string_new (NULL);
+	EvPage *page = ev_document_get_page (document, page_index);
+	EvMappingList *mapping_list = ev_document_links_get_links (EV_DOCUMENT_LINKS (document), page);
+	GList *l;
+
+	for (l = ev_mapping_list_get_list (mapping_list); l != NULL; l = l->next)
+		append_link_layer_handles (handles, ((EvMapping *) l->data)->data);
+	ev_mapping_list_unref (mapping_list);
+	g_object_unref (page);
+
+	return g_string_free (handles, FALSE);
+}
+
+static void
+append_outline_layer_handles (GString    *handles,
+			      GListModel *model)
+{
+	guint i, n = model != NULL ? g_list_model_get_n_items (model) : 0;
+
+	for (i = 0; i < n; i++) {
+		g_autoptr(EvOutlineItem) item = g_list_model_get_item (model, i);
+
+		if (ev_outline_item_get_link (item) != NULL)
+			append_link_layer_handles (handles, ev_outline_item_get_link (item));
+		append_outline_layer_handles (handles, ev_outline_item_get_children (item));
+	}
+}
+
+/* The handles of the layers in the links of the outline */
+static gchar *
+get_outline_layer_handles (EvDocument *document)
+{
+	g_autoptr(GListModel) model = ev_document_links_get_links_model (EV_DOCUMENT_LINKS (document));
+	GString *handles = g_string_new (NULL);
+
+	append_outline_layer_handles (handles, model);
+
+	return g_string_free (handles, FALSE);
+}
+
+static void
+append_tree_layer_handles (GString    *handles,
+			   GListModel *model)
+{
+	guint i, n = model != NULL ? g_list_model_get_n_items (model) : 0;
+
+	for (i = 0; i < n; i++) {
+		g_autoptr(EvLayerItem) item = g_list_model_get_item (model, i);
+		EvLayer *layer = ev_layer_item_get_layer (item);
+
+		if (layer != NULL)
+			g_string_append_printf (handles, "%d ", _ev_sandbox_layer_get_handle (layer));
+		append_tree_layer_handles (handles, ev_layer_item_get_children (item));
+	}
+}
+
+/* The handles of the layers of the layers tree */
+static gchar *
+get_tree_layer_handles (EvDocument *document)
+{
+	g_autoptr(GListModel) model = ev_document_layers_get_layers (EV_DOCUMENT_LAYERS (document));
+	GString *handles = g_string_new (NULL);
+
+	append_tree_layer_handles (handles, model);
+
+	return g_string_free (handles, FALSE);
+}
+
+/*
+ * Asking again for the links of a page, the outline or the layers tree
+ * gives their layers the handles they had: the helper does not keep new
+ * layers every time, up to its limit, after which layers-state links
+ * would stop working.
+ */
+static void
+test_layer_handles (gconstpointer data)
+{
+	EvSandboxMethod method = GPOINTER_TO_INT (data);
+	g_autofree gchar *links = NULL;
+	g_autofree gchar *outline = NULL;
+	g_autofree gchar *tree = NULL;
+	EvDocument *document;
+	guint i;
+
+	if (!require_method (method) || !require_backend ("test-layers.pdf"))
+		return;
+
+	document = load_sandboxed_or_fail (method, "test-layers.pdf");
+	links = get_link_layer_handles (document, 0);
+	outline = get_outline_layer_handles (document);
+	tree = get_tree_layer_handles (document);
+	g_assert_cmpstr (links, !=, "");
+	g_assert_cmpstr (outline, !=, "");
+	g_assert_cmpstr (tree, !=, "");
+
+	for (i = 0; i < 3; i++) {
+		g_autofree gchar *links_again = get_link_layer_handles (document, 0);
+		g_autofree gchar *outline_again = get_outline_layer_handles (document);
+		g_autofree gchar *tree_again = get_tree_layer_handles (document);
+
+		g_assert_cmpstr (links_again, ==, links);
+		g_assert_cmpstr (outline_again, ==, outline);
+		g_assert_cmpstr (tree_again, ==, tree);
+	}
+
+	g_object_unref (document);
+}
+
 /* File names need not be UTF-8: the helper still gets the extension */
 static void
 test_non_utf8_name (gconstpointer data)
@@ -6442,6 +6586,7 @@ add_tests (const gchar    *prefix,
 		{ "path-without-bwrap", test_path_without_bwrap },
 		{ "dvi-fonts", test_dvi_fonts },
 		{ "layer-links", test_layer_links },
+		{ "layer-handles", test_layer_handles },
 		{ "non-utf8-name", test_non_utf8_name },
 		{ "locale", test_helper_locale },
 		{ "locale-collate", test_helper_collate },

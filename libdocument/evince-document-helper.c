@@ -66,11 +66,60 @@ typedef struct {
 	gint        synctex_fd;
 	/* Links to the files of the document's directory */
 	GPtrArray  *directory_links;
-	/* The EvLayers sent to the viewer, by handle */
-	GPtrArray  *layers;
+	/* The EvLayers sent to the viewer, by handle, and the handles
+	 * that each GetLinks(), GetLinksModel() and GetLayers() gave */
+	EvSandboxLayerTable layers;
+	GHashTable *layer_ranges;
 	/* The file of the export in progress */
 	gchar      *export_path;
 } Helper;
+
+/* Keys of Helper.layer_ranges besides the pages of GetLinks() */
+#define OUTLINE_LAYERS -1
+#define TREE_LAYERS    -2
+
+typedef struct {
+	guint first;
+	guint n;
+} LayerRange;
+
+/*
+ * The backend makes new layers every time, but they are the same: the
+ * viewer may still use the handles that @key gave them the first time
+ * (in links of the page cache, the outline or the layers sidebar),
+ * and giving new ones would grow the table without end.
+ */
+static void
+begin_layers (Helper *helper,
+	      gint    key)
+{
+	LayerRange *range = g_hash_table_lookup (helper->layer_ranges, GINT_TO_POINTER (key));
+
+	if (range != NULL) {
+		helper->layers.reuse_next = range->first;
+		helper->layers.reuse_end = range->first + range->n;
+	} else {
+		/* Nothing to reuse: end_layers() finds where the new ones start */
+		helper->layers.reuse_next = helper->layers.reuse_end = helper->layers.layers->len;
+	}
+}
+
+static void
+end_layers (Helper *helper,
+	    gint    key)
+{
+	guint first = helper->layers.reuse_end;
+	LayerRange *range;
+
+	if (helper->layers.layers->len > first &&
+	    !g_hash_table_contains (helper->layer_ranges, GINT_TO_POINTER (key))) {
+		range = g_new (LayerRange, 1);
+		range->first = first;
+		range->n = helper->layers.layers->len - first;
+		g_hash_table_insert (helper->layer_ranges, GINT_TO_POINTER (key), range);
+	}
+	helper->layers.reuse_next = helper->layers.reuse_end = 0;
+}
 
 static EvPage *
 get_page (Helper *helper,
@@ -600,7 +649,8 @@ handle_load (Helper                *helper,
 	helper->loaded = FALSE;
 	discard_export (helper);
 	g_clear_object (&helper->page);
-	g_ptr_array_set_size (helper->layers, 0);
+	g_ptr_array_set_size (helper->layers.layers, 0);
+	g_hash_table_remove_all (helper->layer_ranges);
 	g_clear_object (&helper->document);
 	g_free (helper->uri);
 	clear_directory_links (helper);
@@ -1150,7 +1200,9 @@ handle_get_links_model (Helper                *helper,
 		return;
 
 	model = ev_document_links_get_links_model (EV_DOCUMENT_LINKS (helper->document));
-	outline = _ev_sandbox_links_model_serialize (model, helper->layers, find_link_page, helper->document);
+	begin_layers (helper, OUTLINE_LAYERS);
+	outline = _ev_sandbox_links_model_serialize (model, &helper->layers, find_link_page, helper->document);
+	end_layers (helper, OUTLINE_LAYERS);
 	g_dbus_method_invocation_return_value (invocation, g_variant_new_tuple (&outline, 1));
 }
 
@@ -1174,7 +1226,9 @@ handle_get_links (Helper                *helper,
 	mapping_list = ev_document_links_get_links (EV_DOCUMENT_LINKS (helper->document), page);
 	g_object_unref (page);
 
-	links = _ev_sandbox_link_mapping_serialize (mapping_list, helper->layers);
+	begin_layers (helper, index);
+	links = _ev_sandbox_link_mapping_serialize (mapping_list, &helper->layers);
+	end_layers (helper, index);
 	if (mapping_list != NULL)
 		ev_mapping_list_unref (mapping_list);
 	g_dbus_method_invocation_return_value (invocation, g_variant_new_tuple (&links, 1));
@@ -1434,7 +1488,9 @@ handle_get_layers (Helper                *helper,
 		return;
 
 	model = ev_document_layers_get_layers (EV_DOCUMENT_LAYERS (helper->document));
-	layers = _ev_sandbox_layers_model_serialize (model, helper->layers);
+	begin_layers (helper, TREE_LAYERS);
+	layers = _ev_sandbox_layers_model_serialize (model, &helper->layers);
+	end_layers (helper, TREE_LAYERS);
 	g_dbus_method_invocation_return_value (invocation, g_variant_new_tuple (&layers, 1));
 }
 
@@ -1451,14 +1507,14 @@ get_layer_arg (Helper                *helper,
 	if (!require_interface (helper, EV_TYPE_DOCUMENT_LAYERS, invocation))
 		return NULL;
 
-	if (handle < 0 || (guint) handle >= helper->layers->len) {
+	if (handle < 0 || (guint) handle >= helper->layers.layers->len) {
 		g_dbus_method_invocation_return_error (invocation, G_IO_ERROR,
 						       G_IO_ERROR_INVALID_ARGUMENT,
 						       "Invalid layer %d", handle);
 		return NULL;
 	}
 
-	return g_ptr_array_index (helper->layers, handle);
+	return g_ptr_array_index (helper->layers.layers, handle);
 }
 
 static void
@@ -1873,7 +1929,8 @@ main (int argc, char **argv)
 	node = g_dbus_node_info_new_for_xml (EV_SANDBOX_INTROSPECTION_XML, &error);
 	g_assert_no_error (error);
 
-	helper.layers = g_ptr_array_new_with_free_func (g_object_unref);
+	helper.layers.layers = g_ptr_array_new_with_free_func (g_object_unref);
+	helper.layer_ranges = g_hash_table_new_full (NULL, NULL, NULL, g_free);
 	if (!g_dbus_connection_register_object (connection, EV_SANDBOX_OBJECT_PATH,
 						node->interfaces[0], &vtable,
 						&helper, NULL, &error)) {
@@ -1890,7 +1947,8 @@ main (int argc, char **argv)
 
 	g_main_loop_unref (helper.loop);
 	g_clear_object (&helper.page);
-	g_ptr_array_unref (helper.layers);
+	g_ptr_array_unref (helper.layers.layers);
+	g_hash_table_unref (helper.layer_ranges);
 	g_clear_object (&helper.document);
 	g_free (helper.uri);
 	g_free (helper.mime_type);

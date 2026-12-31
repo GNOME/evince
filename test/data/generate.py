@@ -630,6 +630,16 @@ def make_layers_pdf():
         link('70 20 110 40', '/OFF %d 0 R /Toggle %d 0 R %d 0 R'
              % (one, parent, two)),
     ]
+    outlines = w.reserve()
+    items = [w.reserve(), w.reserve()]
+    w.set(items[0], '<< /Title (Show an option) /Parent %d 0 R /Next %d 0 R '
+                    '/A << /S /SetOCGState /State [/ON %d 0 R] >> >>'
+                    % (outlines, items[1], opt_b))
+    w.set(items[1], '<< /Title (Toggle a child) /Parent %d 0 R /Prev %d 0 R '
+                    '/A << /S /SetOCGState /State [/Toggle %d 0 R] >> >>'
+                    % (outlines, items[0], two))
+    w.set(outlines, '<< /Type /Outlines /First %d 0 R /Last %d 0 R /Count 2 >>'
+                    % tuple(items))
     properties = ' '.join('/OC%d %d 0 R' % (i, n) for i, n in enumerate(ocgs))
     w.set(page, '<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %d %d] '
                 '/Resources << /Properties << %s >> >> /Contents %d 0 R '
@@ -637,12 +647,12 @@ def make_layers_pdf():
                 % (pages, WIDTH, HEIGHT, properties, content,
                    ' '.join('%d 0 R' % n for n in links)))
     w.set(pages, '<< /Type /Pages /Kids [%d 0 R] /Count 1 >>' % page)
-    w.set(catalog, '<< /Type /Catalog /Pages %d 0 R '
+    w.set(catalog, '<< /Type /Catalog /Pages %d 0 R /Outlines %d 0 R '
                    '/OCProperties << /OCGs [%s] '
                    '/D << /Order [%d 0 R [%d 0 R %d 0 R] '
                    '[(Options) %d 0 R %d 0 R]] '
                    '/RBGroups [[%d 0 R %d 0 R]] /OFF [%d 0 R %d 0 R] >> >> >>'
-                   % (pages, ' '.join('%d 0 R' % n for n in ocgs),
+                   % (pages, outlines, ' '.join('%d 0 R' % n for n in ocgs),
                       parent, one, two, opt_a, opt_b, opt_a, opt_b,
                       two, opt_b))
     w.write(out('test-layers.pdf'), catalog)
