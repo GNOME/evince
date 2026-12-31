@@ -17,6 +17,9 @@
  */
 
 #include <gtk/gtk.h>
+#ifdef GDK_WINDOWING_X11
+#include <gdk/gdkx.h>
+#endif
 
 #include "ev-test-utils.h"
 #include "ev-job-scheduler.h"
@@ -206,6 +209,161 @@ test_selection_page (void)
 	g_object_unref (document);
 }
 
+typedef struct {
+	EvDocument      *document;
+	EvDocumentModel *model;
+	GtkWidget       *window;
+	EvPixbufCache   *cache;
+} SelectionFixture;
+
+/* The page of the documents where the tests select, and the selection */
+#define SELECTION_PAGE 1
+static EvViewSelection page_selection = {
+	SELECTION_PAGE, { 0., 0., 140., 200. }, NULL, EV_SELECTION_STYLE_GLYPH
+};
+static GList page_selection_list = { &page_selection, NULL, NULL };
+
+static gboolean
+set_device_scale (gint scale)
+{
+#ifdef GDK_WINDOWING_X11
+	GdkDisplay *display = gdk_display_get_default ();
+
+	if (GDK_IS_X11_DISPLAY (display)) {
+		gdk_x11_display_set_window_scale (display, scale);
+		return TRUE;
+	}
+#endif
+	return FALSE;
+}
+
+/* The cache of a view in a window, with nothing rendered yet */
+static gboolean
+selection_fixture_init (SelectionFixture *f,
+			const gchar      *filename,
+			gint              device_scale)
+{
+	GtkWidget *view, *scrolled;
+
+	if (!gtk_init_check (NULL, NULL)) {
+		g_test_skip ("No display");
+		return FALSE;
+	}
+
+	if (!set_device_scale (device_scale) && device_scale != 1) {
+		g_test_skip ("Cannot change the device scale");
+		return FALSE;
+	}
+
+	view = ev_view_new ();
+	f->document = ev_test_load_document_or_fail (filename);
+	f->model = ev_document_model_new_with_document (f->document);
+	ev_document_model_set_scale (f->model, 1.);
+	f->window = gtk_window_new (GTK_WINDOW_TOPLEVEL);
+	scrolled = gtk_scrolled_window_new (NULL, NULL);
+	gtk_container_add (GTK_CONTAINER (scrolled), view);
+	gtk_container_add (GTK_CONTAINER (f->window), scrolled);
+	gtk_widget_show_all (f->window);
+	while (g_main_context_iteration (NULL, FALSE));
+	f->cache = ev_pixbuf_cache_new (view, f->model, CACHE_SIZE);
+
+	return TRUE;
+}
+
+static void
+selection_fixture_clear (SelectionFixture *f)
+{
+	g_object_unref (f->cache);
+	gtk_widget_destroy (f->window);
+	/* Until GDK knows that the window is gone, changing the device scale
+	 * resizes it, which is an error */
+	gdk_display_sync (gdk_display_get_default ());
+	while (g_main_context_iteration (NULL, FALSE));
+	g_object_unref (f->model);
+	g_object_unref (f->document);
+}
+
+/* Renders the page, and its selection if there is any */
+static void
+render_page (SelectionFixture *f,
+	     GList            *selection_list)
+{
+	ev_pixbuf_cache_set_page_range (f->cache, SELECTION_PAGE, SELECTION_PAGE,
+					selection_list);
+	wait_for_queued_jobs (f->document);
+}
+
+static cairo_surface_t *
+get_selection_surface (SelectionFixture *f)
+{
+	return ev_pixbuf_cache_get_selection_surface (f->cache, SELECTION_PAGE, 1.);
+}
+
+static void
+assert_same_image (cairo_surface_t *a,
+		   cairo_surface_t *b)
+{
+	gint height = cairo_image_surface_get_height (a);
+	gint stride = cairo_image_surface_get_stride (a);
+
+	g_assert_cmpint (height, ==, cairo_image_surface_get_height (b));
+	g_assert_cmpint (stride, ==, cairo_image_surface_get_stride (b));
+	cairo_surface_flush (a);
+	cairo_surface_flush (b);
+	g_assert_cmpmem (cairo_image_surface_get_data (a), height * stride,
+			 cairo_image_surface_get_data (b), height * stride);
+}
+
+/* On HiDPI a selection that did not change was rendered on every draw */
+static void
+test_selection_device_scale (void)
+{
+	SelectionFixture f;
+	EvDocumentClass *klass;
+	EvViewSelection selection = page_selection;
+	GList list = { &selection, NULL, NULL };
+	cairo_surface_t *surface;
+	gint width;
+
+	if (!selection_fixture_init (&f, "shapes.pdf", 2))
+		return;
+
+	render_page (&f, &page_selection_list);
+
+	/* Rendered with the page, and not again to draw it */
+	klass = EV_DOCUMENT_GET_CLASS (f.document);
+	real_get_page = klass->get_page;
+	klass->get_page = counting_get_page;
+	n_pages_got = 0;
+	g_assert_nonnull (get_selection_surface (&f));
+	g_assert_cmpuint (n_pages_got, ==, 0);
+
+	/* Rendered once when it changes */
+	selection.rect.x2 = 70.;
+	ev_pixbuf_cache_set_selection_list (f.cache, &list);
+	surface = get_selection_surface (&f);
+	g_assert_true (get_selection_surface (&f) == surface);
+	g_assert_cmpuint (n_pages_got, ==, 1);
+	klass->get_page = real_get_page;
+
+	/* An update looks the same as a new rendering */
+	cairo_surface_reference (surface);
+	ev_pixbuf_cache_set_selection_list (f.cache, NULL);
+	ev_pixbuf_cache_set_selection_list (f.cache, &list);
+	assert_same_image (surface, get_selection_surface (&f));
+	width = cairo_image_surface_get_width (surface);
+	cairo_surface_destroy (surface);
+
+	/* Rendered again when the device scale changes */
+	set_device_scale (1);
+	render_page (&f, &page_selection_list);
+	surface = get_selection_surface (&f);
+	g_assert_nonnull (surface);
+	g_assert_cmpint (cairo_image_surface_get_width (surface), ==, width / 2);
+
+	selection_fixture_clear (&f);
+}
+
 int
 main (int argc,
       char *argv[])
@@ -219,6 +377,7 @@ main (int argc,
 
 	g_test_add_func ("/libview/pixbuf-cache/preload-first-page", test_preload_first_page);
 	g_test_add_func ("/libview/pixbuf-cache/selection-page", test_selection_page);
+	g_test_add_func ("/libview/pixbuf-cache/selection-device-scale", test_selection_device_scale);
 
 	result = g_test_run ();
 

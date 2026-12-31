@@ -32,6 +32,10 @@ leak:gtk_popover_set_relative_to
 # widget's window
 leak:gdk_window_ensure_native
 
+# GDK 3 (X11): the list of windows walked when a test changes the device
+# scale
+leak:gdk_screen_get_toplevel_windows
+
 # GStreamer GL: caps features built while negotiating caps
 leak:gst_gl_upload_transform_caps
 
