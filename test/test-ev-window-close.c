@@ -1338,7 +1338,7 @@ test_print_settings_reverse (void)
 	g_unlink (filename);
 	ev_test_ignore_leaks (TRUE);
 	gtk_dialog_response (GTK_DIALOG (dialog), GTK_RESPONSE_OK);
-	ev_test_wait_until (is_whole_pdf (output));
+	ev_test_wait_until (is_whole_pdf (output) && g_file_test (filename, G_FILE_TEST_EXISTS));
 	ev_test_ignore_leaks (FALSE);
 	g_assert_true (is_whole_pdf (output));
 	g_key_file_load_from_file (settings, filename, G_KEY_FILE_NONE, &error);
