@@ -308,7 +308,7 @@ copy_job_to_job_info (EvJobRenderTexture *job_render,
 		job_info->selection_region = cairo_region_reference (job_render->selection_region);
 		job_info->selection_region_scale = job_render->scale;
 
-		job_info->selection_texture = g_object_ref (job_render->selection);
+		g_set_object (&job_info->selection_texture, job_render->selection);
 	}
 
 	if (job_info->job)
@@ -1054,13 +1054,14 @@ ev_pixbuf_cache_get_selection_texture (EvPixbufCache   *pixbuf_cache,
 					       old_points,
 					       job_info->selection_style,
 					       &text, &base);
-                if (selection)
-                        set_device_scale_on_surface (selection, job_info->device_scale);
 		job_info->selection_points = job_info->target_points;
 		job_info->selection_scale = scale * job_info->device_scale;
 		g_clear_object (&job_info->selection_texture);
-		job_info->selection_texture = gdk_texture_new_for_surface (selection);
-		cairo_surface_destroy (selection);
+		if (selection) {
+			set_device_scale_on_surface (selection, job_info->device_scale);
+			job_info->selection_texture = gdk_texture_new_for_surface (selection);
+			cairo_surface_destroy (selection);
+		}
 		g_object_unref (rc);
 		ev_document_doc_mutex_unlock ();
 	}
