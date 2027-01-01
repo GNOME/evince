@@ -219,7 +219,7 @@ if enable_viewer and enable_pdf
                  'test-ev-properties-fonts', 'test-ev-thumbnail-frames',
                  'test-ev-sidebar-thumbnails', 'test-ev-window-annotations',
                  'test-ev-containing-folder', 'test-ev-sidebar-layers',
-                 'test-ev-sidebar-links']
+                 'test-ev-sidebar-links', 'test-ev-sidebar-bookmarks']
   if backends.has_key('dvi')
     shell_tests += 'test-ev-missing-fonts'
   endif
@@ -233,8 +233,8 @@ if enable_viewer and enable_pdf
       name,
       sources: evince_sources + files(name + '.c'),
       include_directories: [top_inc, include_directories('../shell')],
-      dependencies: [libevtest_dep, evince_deps, gio_unix_dep],
-      c_args: evince_cflags,
+      dependencies: [libevtest_dep, evince_deps, gio_unix_dep, test_xtest_deps],
+      c_args: evince_cflags + test_xtest_cflags,
     )
 
     test(
@@ -246,6 +246,8 @@ if enable_viewer and enable_pdf
       suite: 'shell',
       # The sidebar tests wait for frames and render thumbnails
       timeout: name == 'test-ev-sidebar-thumbnails' ? 120 : 30,
+      # The windows of other tests in the same display get the input
+      is_parallel: name != 'test-ev-sidebar-bookmarks',
     )
 
     # The scale of the tests above depends on the display; GDK_SCALE only

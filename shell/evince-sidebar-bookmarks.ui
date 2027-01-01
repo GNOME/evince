@@ -7,29 +7,26 @@
         <property name="vexpand">True</property>
         <property name="hexpand">True</property>
         <child>
-          <object class="GtkTreeView" id="tree_view">
-            <property name="model">list-model</property>
-            <property name="headers-visible">False</property>
-            <signal name="query-tooltip" handler="ev_sidebar_bookmarks_query_tooltip" />
-            <child>
-              <object class="GtkTreeViewColumn">
-                <child>
-                  <object class="GtkCellRendererText">
-                    <property name="ellipsize">end</property>
-                    <property name="editable">True</property>
-                    <signal name="edited" handler="ev_sidebar_bookmarks_bookmark_renamed" />
+          <object class="GtkListView" id="list_view">
+            <property name="model">
+              <object class="GtkSingleSelection" id="selection">
+                <property name="autoselect">False</property>
+                <property name="can-unselect">True</property>
+                <property name="model">
+                  <object class="GListStore" id="store">
+                    <property name="item-type">EvSidebarBookmark</property>
                   </object>
-                  <attributes>
-                    <attribute name="markup">0</attribute>
-                  </attributes>
-                </child>
+                </property>
+                <signal name="notify::selected-item" handler="ev_sidebar_bookmarks_selection_changed" />
               </object>
-            </child>
-            <child internal-child="selection">
-              <object class="GtkTreeSelection" id="selection">
-                <signal name="changed" handler="ev_sidebar_bookmarks_selection_changed" />
+            </property>
+            <property name="factory">
+              <object class="GtkSignalListItemFactory">
+                <signal name="setup" handler="row_setup_cb" />
+                <signal name="unbind" handler="row_unbind_cb" />
               </object>
-            </child>
+            </property>
+            <signal name="activate" handler="row_activated_cb" />
             <child>
               <object class="GtkGestureClick">
                 <!-- GDK_BUTTON_SECONDARY -->
@@ -37,7 +34,6 @@
                 <signal name="pressed" handler="ev_sidebar_bookmarks_button_press_cb" />
               </object>
             </child>
-
           </object>
         </child>
       </object>
@@ -82,13 +78,6 @@
       </object>
     </child>
   </template>
-
-  <object class="GtkListStore" id="list-model">
-    <columns>
-      <column type="gchararray" />
-      <column type="gint" />
-    </columns>
-  </object>
 
   <menu id="bookmarks-menu">
     <section>
