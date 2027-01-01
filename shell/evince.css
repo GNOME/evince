@@ -42,11 +42,13 @@ evsidebarthumbnails.page-thumbnail.inverted {
     background-color: black;
 }
 
-gridview.sidebar-thumbnails {
+gridview.sidebar-thumbnails,
+gridview.sidebar-attachments {
     padding: 3px;
 }
 
-gridview.sidebar-thumbnails > child {
+gridview.sidebar-thumbnails > child,
+gridview.sidebar-attachments > child {
     margin: 3px;
     padding: 6px;
 }

@@ -42,14 +42,6 @@
 #include "ev-shell-marshal.h"
 
 enum {
-	COLUMN_ICON,
-	COLUMN_NAME,
-	COLUMN_DESCRIPTION,
-	COLUMN_ATTACHMENT,
-	N_COLS
-};
-
-enum {
 	PROP_0,
 	PROP_WIDGET,
 	PROP_DOCUMENT_MODEL,
@@ -63,9 +55,10 @@ enum {
 static guint signals[N_SIGNALS];
 
 struct _EvSidebarAttachmentsPrivate {
-	GtkWidget      *icon_view;
-	GtkListStore   *model;
-	EvJob          *job;
+	GtkWidget         *grid_view;
+	GtkSelectionModel *selection;
+	GListStore        *store; /* EvAttachment */
+	EvJob             *job;
 };
 
 #define GET_PRIVATE(t) (ev_sidebar_attachments_get_instance_private (t))
@@ -82,93 +75,22 @@ G_DEFINE_TYPE_EXTENDED (EvSidebarAttachments,
                         G_IMPLEMENT_INTERFACE (EV_TYPE_SIDEBAR_PAGE,
 					       ev_sidebar_attachments_page_iface_init))
 
-static gboolean
-ev_sidebar_attachments_popup_menu_show (EvSidebarAttachments *ev_attachbar,
-					gdouble               x,
-					gdouble               y)
-{
-	EvSidebarAttachmentsPrivate *priv = GET_PRIVATE (ev_attachbar);
-	GtkIconView *icon_view;
-	GtkTreePath *path;
-	GList       *selected = NULL, *l;
-	GList       *attach_list = NULL;
-
-	icon_view = GTK_ICON_VIEW (priv->icon_view);
-
-	path = gtk_icon_view_get_path_at_pos (icon_view, x, y);
-	if (!path)
-		return FALSE;
-
-	if (!gtk_icon_view_path_is_selected (icon_view, path)) {
-		gtk_icon_view_unselect_all (icon_view);
-		gtk_icon_view_select_path (icon_view, path);
-	}
-
-	gtk_tree_path_free (path);
-
-	selected = gtk_icon_view_get_selected_items (icon_view);
-	if (!selected)
-		return FALSE;
-
-	for (l = selected; l && l->data; l = g_list_next (l)) {
-		GtkTreeIter   iter;
-		EvAttachment *attachment = NULL;
-
-		path = (GtkTreePath *) l->data;
-
-		gtk_tree_model_get_iter (GTK_TREE_MODEL (priv->model),
-					 &iter, path);
-		gtk_tree_model_get (GTK_TREE_MODEL (priv->model), &iter,
-				    COLUMN_ATTACHMENT, &attachment,
-				    -1);
-
-		if (attachment)
-			attach_list = g_list_prepend (attach_list, attachment);
-
-		gtk_tree_path_free (path);
-	}
-
-	g_list_free (selected);
-
-	if (!attach_list)
-		return FALSE;
-
-	g_signal_emit (ev_attachbar, signals[SIGNAL_POPUP_MENU], 0, x, y, attach_list);
-
-	return TRUE;
-}
-
 static void
-icon_view_item_activated_cb (GtkIconView		*self,
-			     GtkTreePath		*path,
-			     EvSidebarAttachments	*ev_attachbar)
+grid_view_activate_cb (GtkGridView          *grid_view,
+		       guint                 position,
+		       EvSidebarAttachments *ev_attachbar)
 {
 	EvSidebarAttachmentsPrivate *priv = GET_PRIVATE (ev_attachbar);
-	EvAttachment *attachment;
-	GtkTreeIter iter;
-	GError *error = NULL;
 	GdkDisplay *display = gtk_widget_get_display (GTK_WIDGET (ev_attachbar));
-	GdkAppLaunchContext *context = gdk_display_get_app_launch_context (display);
+	g_autoptr (GdkAppLaunchContext) context = gdk_display_get_app_launch_context (display);
+	g_autoptr (EvAttachment) attachment = NULL;
+	g_autoptr (GError) error = NULL;
 
-	gtk_tree_model_get_iter (GTK_TREE_MODEL (priv->model),
-				 &iter, path);
-	gtk_tree_model_get (GTK_TREE_MODEL (priv->model), &iter,
-			    COLUMN_ATTACHMENT, &attachment,
-			    -1);
-	gtk_icon_view_select_path (GTK_ICON_VIEW (priv->icon_view), path);
+	gtk_selection_model_select_item (priv->selection, position, FALSE);
 
-	if (!attachment)
-		return;
-
-	ev_attachment_open (attachment, G_APP_LAUNCH_CONTEXT (context), &error);
-
-	if (error) {
+	attachment = g_list_model_get_item (G_LIST_MODEL (priv->store), position);
+	if (!ev_attachment_open (attachment, G_APP_LAUNCH_CONTEXT (context), &error))
 		g_warning ("%s", error->message);
-		g_error_free (error);
-	}
-
-	g_object_unref (attachment);
-	g_clear_object (&context);
 }
 
 static void
@@ -178,59 +100,45 @@ secondary_button_clicked_cb (GtkGestureClick		*self,
 			     gdouble			 y,
 			     EvSidebarAttachments	*ev_attachbar)
 {
-	ev_sidebar_attachments_popup_menu_show (ev_attachbar, x, y);
-}
-
-static EvAttachment *
-ev_sidebar_attachments_get_selected_attachment (EvSidebarAttachments *ev_attachbar)
-{
 	EvSidebarAttachmentsPrivate *priv = GET_PRIVATE (ev_attachbar);
-	EvAttachment *attachment;
-	GList        *selected = NULL;
-	GtkTreeIter   iter;
-	GtkTreePath  *path;
+	GListModel  *attachments = G_LIST_MODEL (priv->store);
+	GtkWidget   *cell = gtk_widget_pick (priv->grid_view, x, y, GTK_PICK_DEFAULT);
+	GtkListItem *list_item;
+	GList       *attach_list = NULL;
+	guint        i;
 
-	selected = gtk_icon_view_get_selected_items (GTK_ICON_VIEW (priv->icon_view));
+	while (cell != NULL && gtk_widget_get_parent (cell) != priv->grid_view)
+		cell = gtk_widget_get_parent (cell);
+	/* The rubberband is also a child of the grid, without children */
+	if (cell == NULL || gtk_widget_get_first_child (cell) == NULL)
+		return;
 
-	if (!selected)
-		return NULL;
+	list_item = g_object_get_data (G_OBJECT (gtk_widget_get_first_child (cell)), "list-item");
+	if (!gtk_list_item_get_selected (list_item))
+		gtk_selection_model_select_item (priv->selection,
+						 gtk_list_item_get_position (list_item),
+						 TRUE);
 
-	if (!selected->data) {
-		g_list_free (selected);
-		return NULL;
+	for (i = g_list_model_get_n_items (attachments); i > 0; i--) {
+		if (gtk_selection_model_is_selected (priv->selection, i - 1))
+			attach_list = g_list_prepend (attach_list,
+						      g_list_model_get_item (attachments, i - 1));
 	}
 
-	path = (GtkTreePath *) selected->data;
-
-	gtk_tree_model_get_iter (GTK_TREE_MODEL (priv->model),
-	                         &iter, path);
-	gtk_tree_model_get (GTK_TREE_MODEL (priv->model), &iter,
-	                    COLUMN_ATTACHMENT, &attachment,
-	                    -1);
-
-	gtk_tree_path_free (path);
-	g_list_free (selected);
-
-	return attachment;
+	g_signal_emit (ev_attachbar, signals[SIGNAL_POPUP_MENU], 0, x, y, attach_list);
 }
 
-
 static GdkContentProvider *
-ev_sidebar_attachments_drag_prepare (GtkDragSource		*source,
-                                     double		 	x,
-				     double		 	y,
-                                     EvSidebarAttachments	*ev_attachbar)
+attachment_drag_prepare_cb (GtkDragSource *source,
+			    gdouble        x,
+			    gdouble        y,
+			    GtkListItem   *list_item)
 {
-	g_autoptr (EvAttachment) attachment;
+	EvAttachment         *attachment = gtk_list_item_get_item (list_item);
 	g_autoptr (GFile)     file = NULL;
 	g_autoptr (GError)    error = NULL;
 	gchar                *template;
 	gchar		     *tempdir;
-
-	attachment = ev_sidebar_attachments_get_selected_attachment (ev_attachbar);
-
-        if (!attachment)
-                return NULL;
 
 	tempdir = ev_mkdtemp ("attachments.XXXXXX", &error);
 	if (!tempdir) {
@@ -252,6 +160,66 @@ ev_sidebar_attachments_drag_prepare (GtkDragSource		*source,
 	return gdk_content_provider_new_typed (G_TYPE_FILE, file);
 }
 
+/* The drag source waits a moment before it starts, and the grid would start to
+ * select with the rubberband meanwhile */
+static void
+attachment_drag_update_cb (GtkGestureDrag *gesture,
+			   gdouble         offset_x,
+			   gdouble         offset_y,
+			   GtkWidget      *box)
+{
+	if (gtk_drag_check_threshold (box, 0, 0, offset_x, offset_y))
+		gtk_gesture_set_state (GTK_GESTURE (gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+}
+
+static void
+attachment_setup_cb (GtkSignalListItemFactory *factory,
+		     GtkListItem              *list_item,
+		     EvSidebarAttachments     *ev_attachbar)
+{
+	GtkWidget     *box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
+	GtkWidget     *icon = gtk_image_new ();
+	GtkWidget     *name = gtk_label_new (NULL);
+	GtkDragSource *source = gtk_drag_source_new ();
+	GtkGesture    *drag = gtk_gesture_drag_new ();
+
+	gtk_image_set_icon_size (GTK_IMAGE (icon), GTK_ICON_SIZE_LARGE);
+
+	gtk_label_set_wrap (GTK_LABEL (name), TRUE);
+	gtk_label_set_wrap_mode (GTK_LABEL (name), PANGO_WRAP_WORD_CHAR);
+	gtk_label_set_max_width_chars (GTK_LABEL (name), 20);
+	gtk_label_set_justify (GTK_LABEL (name), GTK_JUSTIFY_CENTER);
+
+	g_signal_connect (source, "prepare", G_CALLBACK (attachment_drag_prepare_cb), list_item);
+	gtk_widget_add_controller (box, GTK_EVENT_CONTROLLER (source));
+	g_signal_connect (drag, "drag-update", G_CALLBACK (attachment_drag_update_cb), box);
+	gtk_widget_add_controller (box, GTK_EVENT_CONTROLLER (drag));
+	gtk_gesture_group (drag, GTK_GESTURE (source));
+
+	gtk_box_append (GTK_BOX (box), icon);
+	gtk_box_append (GTK_BOX (box), name);
+
+	g_object_set_data (G_OBJECT (box), "list-item", list_item);
+	gtk_list_item_set_child (list_item, box);
+}
+
+static void
+attachment_bind_cb (GtkSignalListItemFactory *factory,
+		    GtkListItem              *list_item,
+		    EvSidebarAttachments     *ev_attachbar)
+{
+	EvAttachment     *attachment = gtk_list_item_get_item (list_item);
+	GtkWidget        *box = gtk_list_item_get_child (list_item);
+	GtkWidget        *icon = gtk_widget_get_first_child (box);
+	GtkWidget        *name = gtk_widget_get_last_child (box);
+	g_autoptr (GIcon) gicon = NULL;
+
+	gicon = g_content_type_get_symbolic_icon (ev_attachment_get_mime_type (attachment));
+	gtk_image_set_from_gicon (GTK_IMAGE (icon), gicon);
+	gtk_label_set_text (GTK_LABEL (name), ev_attachment_get_name (attachment));
+	gtk_widget_set_tooltip_text (box, ev_attachment_get_description (attachment));
+}
+
 static void
 ev_sidebar_attachments_get_property (GObject    *object,
 				     guint       prop_id,
@@ -263,7 +231,7 @@ ev_sidebar_attachments_get_property (GObject    *object,
 
 	switch (prop_id) {
 	        case PROP_WIDGET:
-			g_value_set_object (value, priv->icon_view);
+			g_value_set_object (value, priv->grid_view);
 			break;
 	        default:
 			G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -325,12 +293,14 @@ ev_sidebar_attachments_class_init (EvSidebarAttachmentsClass *ev_attachbar_class
 
 	gtk_widget_class_set_template_from_resource (widget_class,
 			"/org/gnome/evince/ui/sidebar-attachments.ui");
-	gtk_widget_class_bind_template_child_private (widget_class, EvSidebarAttachments, model);
-	gtk_widget_class_bind_template_child_private (widget_class, EvSidebarAttachments, icon_view);
+	gtk_widget_class_bind_template_child_private (widget_class, EvSidebarAttachments, grid_view);
+	gtk_widget_class_bind_template_child_private (widget_class, EvSidebarAttachments, selection);
+	gtk_widget_class_bind_template_child_private (widget_class, EvSidebarAttachments, store);
 
-	gtk_widget_class_bind_template_callback (widget_class, icon_view_item_activated_cb);
+	gtk_widget_class_bind_template_callback (widget_class, grid_view_activate_cb);
 	gtk_widget_class_bind_template_callback (widget_class, secondary_button_clicked_cb);
-	gtk_widget_class_bind_template_callback (widget_class, ev_sidebar_attachments_drag_prepare);
+	gtk_widget_class_bind_template_callback (widget_class, attachment_setup_cb);
+	gtk_widget_class_bind_template_callback (widget_class, attachment_bind_cb);
 
 	g_object_class->dispose = ev_sidebar_attachments_dispose;
 	g_object_class->get_property = ev_sidebar_attachments_get_property;
@@ -356,6 +326,7 @@ ev_sidebar_attachments_class_init (EvSidebarAttachmentsClass *ev_attachbar_class
 static void
 ev_sidebar_attachments_init (EvSidebarAttachments *ev_attachbar)
 {
+	g_type_ensure (EV_TYPE_ATTACHMENT);
 	gtk_widget_init_template (GTK_WIDGET (ev_attachbar));
 }
 
@@ -372,29 +343,8 @@ job_finished_callback (EvJobAttachments     *job,
 	EvSidebarAttachmentsPrivate *priv = GET_PRIVATE (ev_attachbar);
 	GList *l;
 
-	for (l = job->attachments; l && l->data; l = g_list_next (l)) {
-		EvAttachment *attachment;
-		GtkTreeIter   iter;
-		GIcon        *gicon;
-		const gchar  *mime_type;
-		gchar        *description;
-
-		attachment = EV_ATTACHMENT (l->data);
-
-		mime_type = ev_attachment_get_mime_type (attachment);
-		gicon = g_content_type_get_symbolic_icon (mime_type);
-		description =  g_markup_printf_escaped ("%s",
-							 ev_attachment_get_description (attachment));
-
-		gtk_list_store_append (priv->model, &iter);
-		gtk_list_store_set (priv->model, &iter,
-				    COLUMN_NAME, ev_attachment_get_name (attachment),
-				    COLUMN_DESCRIPTION, description,
-				    COLUMN_ICON, gicon,
-				    COLUMN_ATTACHMENT, attachment,
-				    -1);
-		g_free (description);
-	}
+	for (l = job->attachments; l != NULL; l = l->next)
+		g_list_store_append (priv->store, l->data);
 
 	g_clear_object (&priv->job);
 }
@@ -417,7 +367,7 @@ ev_sidebar_attachments_document_changed_cb (EvDocumentModel      *model,
 	if (!ev_document_attachments_has_attachments (EV_DOCUMENT_ATTACHMENTS (document)))
 		return;
 
-	gtk_list_store_clear (priv->model);
+	g_list_store_remove_all (priv->store);
 
 	job = ev_job_attachments_new (document);
 	priv->job = job;

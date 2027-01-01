@@ -12,42 +12,35 @@
         <property name="vscrollbar-policy">automatic</property>
 
         <child>
-          <object class="GtkIconView" id="icon_view">
-            <property name="model">model</property>
-            <property name="selection-mode">multiple</property>
-            <property name="columns">-1</property>
-            <property name="tooltip-column">2</property>
-            <signal name="item-activated" handler="icon_view_item_activated_cb" />
-
-            <child>
-              <object class="GtkCellRendererPixbuf">
-                <property name="xalign">0.5</property>
-                <property name="yalign">0.5</property>
-                <property name="icon-size">large</property>
+          <object class="GtkGridView" id="grid_view">
+            <property name="hscroll-policy">natural</property>
+            <property name="enable-rubberband">True</property>
+            <property name="model">
+              <object class="GtkMultiSelection" id="selection">
+                <property name="model">
+                  <object class="GListStore" id="store">
+                    <property name="item-type">EvAttachment</property>
+                  </object>
+                </property>
               </object>
-              <attributes>
-                <attribute name="gicon">0</attribute>
-              </attributes>
-            </child>
-            <child>
-              <object class="GtkCellRendererText">
-                <property name="xalign">0.5</property>
+            </property>
+            <property name="factory">
+              <object class="GtkSignalListItemFactory">
+                <signal name="setup" handler="attachment_setup_cb" />
+                <signal name="bind" handler="attachment_bind_cb" />
               </object>
-              <attributes>
-                <attribute name="text">1</attribute>
-              </attributes>
-            </child>
+            </property>
+            <signal name="activate" handler="grid_view_activate_cb" />
             <child>
               <object class="GtkGestureClick">
+                <!-- GDK_BUTTON_SECONDARY -->
                 <property name="button">3</property>
                 <signal name="pressed" handler="secondary_button_clicked_cb" />
               </object>
             </child>
-            <child>
-              <object class="GtkDragSource">
-                <signal name="prepare" handler="ev_sidebar_attachments_drag_prepare" />
-              </object>
-            </child>
+            <style>
+              <class name="sidebar-attachments" />
+            </style>
           </object>
         </child>
       </object>
@@ -76,13 +69,4 @@
       </object>
     </child>
   </template>
-
-  <object class="GtkListStore" id="model">
-    <columns>
-      <column type="GIcon" />
-      <column type="gchararray" />
-      <column type="gchararray" />
-      <column type="EvAttachment" />
-    </columns>
-  </object>
 </interface>

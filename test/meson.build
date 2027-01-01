@@ -219,7 +219,8 @@ if enable_viewer and enable_pdf
                  'test-ev-properties-fonts', 'test-ev-thumbnail-frames',
                  'test-ev-sidebar-thumbnails', 'test-ev-window-annotations',
                  'test-ev-containing-folder', 'test-ev-sidebar-layers',
-                 'test-ev-sidebar-links', 'test-ev-sidebar-bookmarks']
+                 'test-ev-sidebar-links', 'test-ev-sidebar-bookmarks',
+                 'test-ev-sidebar-attachments']
   if backends.has_key('dvi')
     shell_tests += 'test-ev-missing-fonts'
   endif
@@ -247,7 +248,8 @@ if enable_viewer and enable_pdf
       # The sidebar tests wait for frames and render thumbnails
       timeout: name == 'test-ev-sidebar-thumbnails' ? 120 : 30,
       # The windows of other tests in the same display get the input
-      is_parallel: name != 'test-ev-sidebar-bookmarks',
+      is_parallel: name not in ['test-ev-sidebar-bookmarks',
+                                'test-ev-sidebar-attachments'],
     )
 
     # The scale of the tests above depends on the display; GDK_SCALE only
