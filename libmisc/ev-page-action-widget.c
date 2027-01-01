@@ -28,8 +28,8 @@
 #include <evince-document.h>
 #include "ev-page-action-widget.h"
 
-/* Widget we pass back */
-static gboolean ev_page_action_widget_completion_search_is_enabled (EvPageActionWidget *proxy);
+/* As many as the results shown at once */
+#define RESULTS_PAGE_STEP 10
 
 enum
 {
@@ -48,8 +48,15 @@ struct _EvPageActionWidget
 	GtkWidget *label;
 	gulong signal_id;
 	gulong notify_document_signal_id;
+
+	/* Search in the outline */
 	GListModel *model;
-	guint idle_completion_id;
+	gboolean search_enabled;
+	GtkWidget *results_popover;
+	GtkWidget *results_view;
+	GtkSingleSelection *results;
+	GtkFilterListModel *results_model;
+	GtkStringFilter *results_filter;
 };
 
 static guint widget_signals[WIDGET_N_SIGNALS] = {0, };
@@ -209,6 +216,106 @@ is_roman_numeral_or_number (const char *text)
 }
 
 static void
+show_results (EvPageActionWidget *action_widget)
+{
+	const gchar *text = gtk_editable_get_text (GTK_EDITABLE (action_widget->entry));
+
+	gtk_string_filter_set_search (action_widget->results_filter, text);
+	gtk_single_selection_set_selected (action_widget->results, GTK_INVALID_LIST_POSITION);
+
+	/* An empty text matches everything */
+	if (*text == '\0' || g_list_model_get_n_items (G_LIST_MODEL (action_widget->results)) == 0) {
+		gtk_popover_popdown (GTK_POPOVER (action_widget->results_popover));
+		return;
+	}
+
+	gtk_list_view_scroll_to (GTK_LIST_VIEW (action_widget->results_view), 0,
+				 GTK_LIST_SCROLL_NONE, NULL);
+	gtk_popover_popup (GTK_POPOVER (action_widget->results_popover));
+}
+
+static void
+entry_changed_cb (EvPageActionWidget *action_widget)
+{
+	if (action_widget->search_enabled)
+		show_results (action_widget);
+}
+
+static void
+result_activated_cb (EvPageActionWidget *action_widget,
+		     guint               position)
+{
+	g_autoptr (EvLink) link = g_list_model_get_item (G_LIST_MODEL (action_widget->results), position);
+
+	gtk_popover_popdown (GTK_POPOVER (action_widget->results_popover));
+	g_signal_emit (action_widget, widget_signals[WIDGET_ACTIVATE_LINK], 0, link);
+}
+
+/* The focus stays in the entry, which handles the keys of the results. Up and
+ * down go through the results and no selection, between the last and the first */
+static gboolean
+entry_key_pressed_cb (EvPageActionWidget *action_widget,
+		      guint               keyval)
+{
+	guint n_results = g_list_model_get_n_items (G_LIST_MODEL (action_widget->results));
+	guint selected = gtk_single_selection_get_selected (action_widget->results);
+	guint step = 1;
+
+	if (!gtk_widget_get_visible (action_widget->results_popover))
+		return GDK_EVENT_PROPAGATE;
+
+	if (keyval == GDK_KEY_Page_Up || keyval == GDK_KEY_Page_Down)
+		step = RESULTS_PAGE_STEP;
+
+	switch (keyval) {
+	case GDK_KEY_Up:
+	case GDK_KEY_KP_Up:
+	case GDK_KEY_Page_Up:
+		if (selected == GTK_INVALID_LIST_POSITION)
+			selected = n_results - 1;
+		else if (selected == 0)
+			selected = GTK_INVALID_LIST_POSITION;
+		else
+			selected -= MIN (selected, step);
+		break;
+	case GDK_KEY_Down:
+	case GDK_KEY_KP_Down:
+	case GDK_KEY_Page_Down:
+		if (selected == GTK_INVALID_LIST_POSITION)
+			selected = 0;
+		else if (selected == n_results - 1)
+			selected = GTK_INVALID_LIST_POSITION;
+		else
+			selected = MIN (selected + step, n_results - 1);
+		break;
+	case GDK_KEY_Return:
+	case GDK_KEY_KP_Enter:
+	case GDK_KEY_ISO_Enter:
+		if (selected == GTK_INVALID_LIST_POSITION)
+			return GDK_EVENT_PROPAGATE;
+		result_activated_cb (action_widget, selected);
+		return GDK_EVENT_STOP;
+	case GDK_KEY_Escape:
+	case GDK_KEY_Left:
+	case GDK_KEY_KP_Left:
+	case GDK_KEY_Right:
+	case GDK_KEY_KP_Right:
+		gtk_popover_popdown (GTK_POPOVER (action_widget->results_popover));
+		return selected != GTK_INVALID_LIST_POSITION;
+	default:
+		return GDK_EVENT_PROPAGATE;
+	}
+
+	if (selected == GTK_INVALID_LIST_POSITION)
+		gtk_single_selection_set_selected (action_widget->results, selected);
+	else
+		gtk_list_view_scroll_to (GTK_LIST_VIEW (action_widget->results_view), selected,
+					 GTK_LIST_SCROLL_SELECT, NULL);
+
+	return GDK_EVENT_STOP;
+}
+
+static void
 activate_cb (EvPageActionWidget *action_widget)
 {
 	EvDocumentModel *model;
@@ -233,7 +340,7 @@ activate_cb (EvPageActionWidget *action_widget)
 	is_page_label = ev_document_find_page_by_label (action_widget->document, label, &page);
 
 	/* If we are not in search mode, i.e. we are entering a page number */
-	if (!is_page_label && !ev_page_action_widget_completion_search_is_enabled (action_widget)) {
+	if (!is_page_label && !action_widget->search_enabled) {
 		/* Convert utf8 fullwidth numbers (eg. japanese) to halfwidth - fixes #1518 */
 		gchar *new_text = g_strstrip (g_utf8_normalize (label, -1, G_NORMALIZE_ALL));
 
@@ -251,7 +358,8 @@ activate_cb (EvPageActionWidget *action_widget)
 		/* Change to search-outline mode */
 		ev_page_action_widget_set_temporary_entry_width (action_widget, 15);
 		ev_page_action_widget_enable_completion_search (action_widget, TRUE);
-		g_signal_emit_by_name (GTK_EDITABLE (action_widget->entry), "changed", NULL);
+		gtk_editable_set_position (GTK_EDITABLE (action_widget->entry), -1);
+		entry_changed_cb (action_widget);
 		return;
 	}
 
@@ -272,24 +380,13 @@ activate_cb (EvPageActionWidget *action_widget)
 }
 
 static gboolean
-disable_completion_search (EvPageActionWidget *action_widget)
-{
-	ev_page_action_widget_enable_completion_search (action_widget, FALSE);
-	action_widget->idle_completion_id = 0;
-
-	return G_SOURCE_REMOVE;
-}
-
-static gboolean
 focus_out_cb (EvPageActionWidget *action_widget)
 {
+	ev_page_action_widget_enable_completion_search (action_widget, FALSE);
         ev_page_action_widget_set_current_page (action_widget,
                                                 ev_document_model_get_page (action_widget->doc_model));
         g_object_set (action_widget->entry, "xalign", 1.0, NULL);
         ev_page_action_widget_update_max_width (action_widget);
-        if (action_widget->idle_completion_id == 0)
-                action_widget->idle_completion_id =
-                        g_idle_add ((GSourceFunc)disable_completion_search, action_widget);
 
         return GDK_EVENT_PROPAGATE;
 }
@@ -362,10 +459,8 @@ static void
 ev_page_action_widget_dispose (GObject *object)
 {
 	EvPageActionWidget *action_widget = EV_PAGE_ACTION_WIDGET (object);
-	if (action_widget->idle_completion_id) {
-		g_source_remove (action_widget->idle_completion_id);
-		action_widget->idle_completion_id = 0;
-	}
+
+	g_clear_pointer (&action_widget->results_popover, gtk_widget_unparent);
 
         G_OBJECT_CLASS (ev_page_action_widget_parent_class)->dispose (object);
 }
@@ -412,10 +507,18 @@ ev_page_action_widget_class_init (EvPageActionWidgetClass *klass)
 						     "/org/gnome/evince/ui/ev-page-action-widget.ui");
 	gtk_widget_class_bind_template_child (widget_class, EvPageActionWidget, entry);
 	gtk_widget_class_bind_template_child (widget_class, EvPageActionWidget, label);
+	gtk_widget_class_bind_template_child (widget_class, EvPageActionWidget, results_popover);
+	gtk_widget_class_bind_template_child (widget_class, EvPageActionWidget, results_view);
+	gtk_widget_class_bind_template_child (widget_class, EvPageActionWidget, results);
+	gtk_widget_class_bind_template_child (widget_class, EvPageActionWidget, results_model);
+	gtk_widget_class_bind_template_child (widget_class, EvPageActionWidget, results_filter);
 
 	gtk_widget_class_bind_template_callback (widget_class, page_scroll_cb);
 	gtk_widget_class_bind_template_callback (widget_class, activate_cb);
 	gtk_widget_class_bind_template_callback (widget_class, focus_out_cb);
+	gtk_widget_class_bind_template_callback (widget_class, entry_changed_cb);
+	gtk_widget_class_bind_template_callback (widget_class, entry_key_pressed_cb);
+	gtk_widget_class_bind_template_callback (widget_class, result_activated_cb);
 
 	widget_signals[WIDGET_ACTIVATE_LINK] =
 		g_signal_new ("activate_link",
@@ -429,80 +532,9 @@ ev_page_action_widget_class_init (EvPageActionWidgetClass *klass)
 
 }
 
-static gboolean
-match_selected_cb (GtkEntryCompletion *completion,
-		   GtkTreeModel       *filter_model,
-		   GtkTreeIter        *iter,
-		   EvPageActionWidget *proxy)
-{
-	g_autoptr (EvLink) link = NULL;
-
-	gtk_tree_model_get (filter_model, iter, 0, &link, -1);
-	g_signal_emit (proxy, widget_signals[WIDGET_ACTIVATE_LINK], 0, link);
-
-	return TRUE;
-}
-
-
 static void
-display_completion_text (GtkCellLayout      *cell_layout,
-			 GtkCellRenderer    *renderer,
-			 GtkTreeModel       *filter_model,
-			 GtkTreeIter        *iter,
-			 EvPageActionWidget *proxy)
-{
-	g_autoptr (EvLink) link = NULL;
-
-	gtk_tree_model_get (filter_model, iter, 0, &link, -1);
-	g_object_set (renderer, "text", ev_link_get_title (link), NULL);
-}
-
-static gboolean
-match_completion (GtkEntryCompletion *completion,
-		  const gchar        *key,
-		  GtkTreeIter        *iter,
-		  EvPageActionWidget *proxy)
-{
-	g_autoptr (EvLink) link = NULL;
-	const gchar *text;
-
-	gtk_tree_model_get (gtk_entry_completion_get_model (completion), iter,
-			    0, &link,
-			    -1);
-	text = ev_link_get_title (link);
-
-	if (text && key) {
-		gchar *normalized_text;
-		gchar *normalized_key;
-		gchar *case_normalized_text;
-		gchar *case_normalized_key;
-		gboolean retval = FALSE;
-
-		normalized_text = g_utf8_normalize (text, -1, G_NORMALIZE_ALL);
-		normalized_key = g_utf8_normalize (key, -1, G_NORMALIZE_ALL);
-		case_normalized_text = g_utf8_casefold (normalized_text, -1);
-		case_normalized_key = g_utf8_casefold (normalized_key, -1);
-
-		if (strstr (case_normalized_text, case_normalized_key))
-			retval = TRUE;
-
-		g_free (normalized_text);
-		g_free (normalized_key);
-		g_free (case_normalized_text);
-		g_free (case_normalized_key);
-
-		return retval;
-	}
-
-	return FALSE;
-}
-
-/* user data to set on the widget. */
-#define EPA_FILTER_MODEL_DATA "epa-filter-model"
-
-static void
-fill_filter_model (GtkListStore *filter_model,
-		   GListModel   *model)
+fill_links (GListStore *links,
+	    GListModel *model)
 {
 	guint i;
 
@@ -514,32 +546,12 @@ fill_filter_model (GtkListStore *filter_model,
 
 		if (action != NULL &&
 		    ev_link_action_get_action_type (action) == EV_LINK_ACTION_TYPE_GOTO_DEST)
-			gtk_list_store_insert_with_values (filter_model, NULL, -1,
-							   0, link,
-							   -1);
+			g_list_store_append (links, link);
 
 		if (children != NULL)
-			fill_filter_model (filter_model, children);
+			fill_links (links, children);
 	}
 }
-
-static GtkTreeModel *
-get_filter_model_from_model (GListModel *model)
-{
-	GtkTreeModel *filter_model;
-
-	filter_model =
-		(GtkTreeModel *) g_object_get_data (G_OBJECT (model), EPA_FILTER_MODEL_DATA);
-	if (filter_model == NULL) {
-		filter_model = (GtkTreeModel *) gtk_list_store_new (1, EV_TYPE_LINK);
-
-		fill_filter_model (GTK_LIST_STORE (filter_model), model);
-		g_object_set_data_full (G_OBJECT (model), EPA_FILTER_MODEL_DATA, filter_model, g_object_unref);
-	}
-
-	return filter_model;
-}
-
 
 void
 ev_page_action_widget_update_links_model (EvPageActionWidget *proxy, GListModel *model)
@@ -547,38 +559,10 @@ ev_page_action_widget_update_links_model (EvPageActionWidget *proxy, GListModel 
 	if (!model || model == proxy->model)
 		return;
 
-	/* The completion uses the old model */
+	/* The results are of the old model */
 	ev_page_action_widget_enable_completion_search (proxy, FALSE);
+	gtk_filter_list_model_set_model (proxy->results_model, NULL);
 	g_set_object (&proxy->model, model);
-}
-
-static GtkEntryCompletion *
-create_completion (EvPageActionWidget *proxy)
-{
-	GtkEntryCompletion *completion;
-	GtkCellRenderer *renderer;
-
-	completion = gtk_entry_completion_new ();
-	gtk_entry_completion_set_popup_set_width (completion, FALSE);
-	gtk_entry_completion_set_model (completion, get_filter_model_from_model (proxy->model));
-
-	g_signal_connect (completion, "match-selected", G_CALLBACK (match_selected_cb), proxy);
-	gtk_entry_completion_set_match_func (completion,
-					     (GtkEntryCompletionMatchFunc) match_completion,
-					     proxy, NULL);
-
-	/* Set up the layout */
-	renderer = (GtkCellRenderer *)
-		g_object_new (GTK_TYPE_CELL_RENDERER_TEXT,
-			      "ellipsize", PANGO_ELLIPSIZE_END,
-			      NULL);
-	gtk_cell_layout_pack_start (GTK_CELL_LAYOUT (completion), renderer, TRUE);
-	gtk_cell_layout_set_cell_data_func (GTK_CELL_LAYOUT (completion),
-					    renderer,
-					    (GtkCellLayoutDataFunc) display_completion_text,
-					    proxy, NULL);
-
-	return completion;
 }
 
 void
@@ -603,21 +587,14 @@ ev_page_action_widget_set_temporary_entry_width (EvPageActionWidget *proxy, gint
 void
 ev_page_action_widget_enable_completion_search (EvPageActionWidget *proxy, gboolean enable)
 {
-	g_autoptr (GtkEntryCompletion) completion = NULL;
+	proxy->search_enabled = enable && proxy->model != NULL;
 
-	if (enable == ev_page_action_widget_completion_search_is_enabled (proxy))
-		return;
+	if (!proxy->search_enabled) {
+		gtk_popover_popdown (GTK_POPOVER (proxy->results_popover));
+	} else if (gtk_filter_list_model_get_model (proxy->results_model) == NULL) {
+		g_autoptr (GListStore) links = g_list_store_new (EV_TYPE_LINK);
 
-	/* GTK frees the popover of a completion when it is removed from the
-	 * entry, so a completion cannot be used again */
-	if (enable && proxy->model != NULL)
-		completion = create_completion (proxy);
-	gtk_entry_set_completion (GTK_ENTRY (proxy->entry), completion);
-}
-
-/* Returns whether the completion search is enabled in @proxy */
-static gboolean
-ev_page_action_widget_completion_search_is_enabled (EvPageActionWidget *proxy)
-{
-	return gtk_entry_get_completion (GTK_ENTRY (proxy->entry)) != NULL;
+		fill_links (links, proxy->model);
+		gtk_filter_list_model_set_model (proxy->results_model, G_LIST_MODEL (links));
+	}
 }

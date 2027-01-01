@@ -16,6 +16,7 @@
         <property name="width-chars">5</property>
         <property name="xalign">1.0</property>
         <signal name="activate" handler="activate_cb" swapped="yes" />
+        <signal name="changed" handler="entry_changed_cb" swapped="yes" />
         <child>
           <object class="GtkEventControllerScroll">
             <property name="flags">vertical|discrete</property>
@@ -25,6 +26,75 @@
         <child>
           <object class="GtkEventControllerFocus">
             <signal name="leave" handler="focus_out_cb" swapped="yes" />
+          </object>
+        </child>
+        <child>
+          <object class="GtkEventControllerKey">
+            <property name="propagation-phase">capture</property>
+            <signal name="key-pressed" handler="entry_key_pressed_cb" swapped="yes" />
+          </object>
+        </child>
+        <child>
+          <object class="GtkPopover" id="results_popover">
+            <property name="autohide">False</property>
+            <property name="can-focus">False</property>
+            <property name="has-arrow">False</property>
+            <child>
+              <object class="GtkScrolledWindow">
+                <property name="hscrollbar-policy">never</property>
+                <property name="max-content-height">230</property>
+                <property name="propagate-natural-height">True</property>
+                <child>
+                  <object class="GtkListView" id="results_view">
+                    <property name="single-click-activate">True</property>
+                    <property name="model">
+                      <object class="GtkSingleSelection" id="results">
+                        <property name="autoselect">False</property>
+                        <property name="can-unselect">True</property>
+                        <property name="model">
+                          <object class="GtkFilterListModel" id="results_model">
+                            <property name="filter">
+                              <object class="GtkStringFilter" id="results_filter">
+                                <property name="expression">
+                                  <lookup name="title" type="EvLink" />
+                                </property>
+                              </object>
+                            </property>
+                          </object>
+                        </property>
+                      </object>
+                    </property>
+                    <property name="factory">
+                      <object class="GtkBuilderListItemFactory">
+                        <property name="bytes">
+                          <![CDATA[
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <template class="GtkListItem">
+    <property name="child">
+      <object class="GtkLabel">
+        <property name="ellipsize">end</property>
+        <property name="width-chars">50</property>
+        <property name="max-width-chars">50</property>
+        <property name="xalign">0</property>
+        <binding name="label">
+          <lookup name="title" type="EvLink">
+            <lookup name="item">GtkListItem</lookup>
+          </lookup>
+        </binding>
+      </object>
+    </property>
+  </template>
+</interface>
+                          ]]>
+                        </property>
+                      </object>
+                    </property>
+                    <signal name="activate" handler="result_activated_cb" swapped="yes" />
+                  </object>
+                </child>
+              </object>
+            </child>
           </object>
         </child>
       </object>

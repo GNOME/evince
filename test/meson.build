@@ -200,8 +200,8 @@ test_ev_page_action_widget = executable(
   'test-ev-page-action-widget',
   'test-ev-page-action-widget.c',
   include_directories: top_inc,
-  dependencies: [libevtest_dep, libevmisc_dep],
-  c_args: test_backend_cflags,
+  dependencies: [libevtest_dep, libevmisc_dep, test_xtest_deps],
+  c_args: test_backend_cflags + test_xtest_cflags,
 )
 
 test(
@@ -211,6 +211,8 @@ test(
   protocol: 'tap',
   args: ['--tap'],
   suite: 'libmisc',
+  # The windows of other tests in the same display get the input
+  is_parallel: false,
 )
 
 if enable_viewer and enable_pdf

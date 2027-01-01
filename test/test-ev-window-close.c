@@ -869,7 +869,7 @@ static void
 test_window_search_outline (void)
 {
 	EvWindow         *window;
-	GtkWidget        *sidebar, *list_view, *popup, *entry;
+	GtkWidget        *sidebar, *list_view, *popup, *entry, *results;
 	GtkEditable      *editable;
 	g_autofree gchar *uri = NULL;
 
@@ -891,21 +891,23 @@ test_window_search_outline (void)
 	entry = find_widget_of_type (find_widget_of_type (GTK_WIDGET (window), EV_TYPE_PAGE_ACTION_WIDGET),
 				     GTK_TYPE_ENTRY);
 	editable = GTK_EDITABLE (entry);
+	results = find_widget_of_type (entry, GTK_TYPE_POPOVER);
 	ev_test_wait_until (g_list_model_get_n_items (G_LIST_MODEL (gtk_list_view_get_model (GTK_LIST_VIEW (list_view)))) > 0);
-	g_assert_null (gtk_entry_get_completion (GTK_ENTRY (entry)));
 
 	g_assert_true (gtk_widget_activate_action (popup, "links.search-outline", NULL));
-	g_assert_nonnull (gtk_entry_get_completion (GTK_ENTRY (entry)));
 	g_assert_cmpstr (gtk_editable_get_text (editable), ==, "");
+	gtk_editable_set_text (editable, "Chapter");
+	g_assert_true (gtk_widget_get_visible (results));
 
 	/* The search ends when the entry loses the focus */
 	gtk_widget_grab_focus (find_widget_of_type (GTK_WIDGET (window), EV_TYPE_VIEW));
-	ev_test_wait_until (gtk_entry_get_completion (GTK_ENTRY (entry)) == NULL);
-	g_assert_null (gtk_entry_get_completion (GTK_ENTRY (entry)));
+	ev_test_wait_until (!gtk_widget_get_visible (results));
+	g_assert_false (gtk_widget_get_visible (results));
 	g_assert_cmpstr (gtk_editable_get_text (editable), ==, "6-131");
 
 	g_assert_true (gtk_widget_activate_action (popup, "links.search-outline", NULL));
-	g_assert_nonnull (gtk_entry_get_completion (GTK_ENTRY (entry)));
+	gtk_editable_set_text (editable, "Chapter");
+	g_assert_true (gtk_widget_get_visible (results));
 
 	gtk_window_destroy (GTK_WINDOW (window));
 	ev_test_wait_until (window == NULL);
@@ -920,7 +922,6 @@ test_search_outline_width (void)
 	EvDocumentModel    *model;
 	EvPageActionWidget *action_widget;
 	GListModel         *links_model;
-	GtkCssProvider     *provider;
 	GtkWidget          *window, *entry, *results;
 	gint                width;
 
@@ -928,13 +929,6 @@ test_search_outline_width (void)
 		g_test_skip ("No display available");
 		return;
 	}
-
-	/* The application loads it, but there is none in the tests */
-	provider = gtk_css_provider_new ();
-	gtk_css_provider_load_from_resource (provider, "/org/gnome/evince/style.css");
-	gtk_style_context_add_provider_for_display (gdk_display_get_default (),
-						    GTK_STYLE_PROVIDER (provider),
-						    GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
 
 	document = ev_test_load_document_or_fail ("test-labels-outline.pdf");
 	model = ev_document_model_new_with_document (document);
@@ -950,20 +944,15 @@ test_search_outline_width (void)
 	gtk_window_present (GTK_WINDOW (window));
 	ev_test_wait_until (gtk_widget_get_mapped (window));
 
-	/* A search shows the results only if the entry has the focus */
 	ev_page_action_widget_enable_completion_search (action_widget, TRUE);
 	results = find_widget_of_type (entry, GTK_TYPE_POPOVER);
-	gtk_popover_popup (GTK_POPOVER (results));
+	gtk_editable_set_text (GTK_EDITABLE (entry), "Chapter");
 	gtk_widget_measure (results, GTK_ORIENTATION_HORIZONTAL, -1, &width, NULL, NULL, NULL);
 	g_assert_cmpint (width, >, 200);
 
 	gtk_window_destroy (GTK_WINDOW (window));
 	g_object_unref (model);
 	g_object_unref (document);
-
-	gtk_style_context_remove_provider_for_display (gdk_display_get_default (),
-						       GTK_STYLE_PROVIDER (provider));
-	g_object_unref (provider);
 }
 
 /* Issue #1660: a document may outlive the window, or be replaced in it.

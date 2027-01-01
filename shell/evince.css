@@ -53,9 +53,3 @@ searchbar.evsearchbox box {
 #ev-recent-view gridview child {
     margin: 6px;
 }
-
-/* GTK gives the results of the outline search the minimum width, before
- * knowing the width of the titles */
-popover.entry-completion > contents {
-    min-width: 27em;
-}
