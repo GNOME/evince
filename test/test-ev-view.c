@@ -6144,6 +6144,24 @@ get_last_frame (GtkWidget *widget)
 	return gtk_snapshot_free_to_node (snapshot);
 }
 
+/* Whether the view is drawn as expected, with or without the border of the
+ * focus */
+static gboolean
+view_frame_has_focus (GtkWidget *view,
+		      gboolean   expected)
+{
+	GskRenderNode *node = get_last_frame (view);
+	gboolean       found;
+
+	if (node == NULL)
+		return FALSE;
+
+	found = find_node (node, GSK_BORDER_NODE, NULL) != NULL;
+	gsk_render_node_unref (node);
+
+	return found == expected;
+}
+
 #if ADW_CHECK_VERSION (1, 6, 0)
 /* Whether the last frame of the view has red pixels, or blue ones. The page
  * is black and white, so they come from the accent */
@@ -6255,6 +6273,76 @@ test_view_accent_color (void)
 	g_object_unref (settings);
 }
 #endif
+
+/* The left side of the border of the focus, or -1 without it */
+static gfloat
+get_focus_x (GtkWidget *view)
+{
+	GskRenderNode  *node = get_last_frame (view);
+	GskRenderNode  *border;
+	graphene_rect_t bounds;
+	gfloat          x = -1;
+
+	if (node == NULL)
+		return -1;
+
+	border = find_node (node, GSK_BORDER_NODE, NULL);
+	if (border != NULL) {
+		gsk_render_node_get_bounds (border, &bounds);
+		x = bounds.origin.x;
+	}
+	gsk_render_node_unref (node);
+
+	return x;
+}
+
+static void
+assert_view_draws_focus (GtkWidget *view,
+			 gboolean   expected)
+{
+	ev_test_wait_until (view_frame_has_focus (view, expected));
+	g_assert_true (view_frame_has_focus (view, expected));
+}
+
+/* The buttons of a form had no mark when they got the focus */
+static void
+test_view_draws_focus (void)
+{
+	ViewFixture f;
+	gfloat x;
+	gint i;
+
+	if (!view_fixture_init (&f, "test-a11y.pdf"))
+		return;
+
+	g_assert_true (gtk_widget_grab_focus (f.view));
+	for (i = 0; i < 20 && !gtk_widget_has_focus (f.view); i++)
+		run_main_loop_for (100);
+	if (!gtk_widget_has_focus (f.view)) {
+		g_test_skip ("The window did not get the focus");
+		view_fixture_clear (&f);
+		return;
+	}
+
+	gtk_window_set_focus_visible (GTK_WINDOW (f.window), TRUE);
+	assert_view_draws_focus (f.view, FALSE);
+
+	g_assert_true (focus_next_form_field (f.view));
+	gtk_window_set_focus_visible (GTK_WINDOW (f.window), TRUE);
+	assert_view_draws_focus (f.view, TRUE);
+
+	/* The border follows the focus to the next button, on its right */
+	x = get_focus_x (f.view);
+	g_assert_true (focus_next_form_field (f.view));
+	ev_test_wait_until (get_focus_x (f.view) > x);
+	g_assert_cmpfloat (get_focus_x (f.view), >, x);
+
+	/* As in the widgets, only when using the keyboard */
+	gtk_window_set_focus_visible (GTK_WINDOW (f.window), FALSE);
+	assert_view_draws_focus (f.view, FALSE);
+
+	view_fixture_clear (&f);
+}
 
 int
 main (int argc, char *argv[])
@@ -6430,6 +6518,7 @@ main (int argc, char *argv[])
 #if ADW_CHECK_VERSION (1, 6, 0)
 	g_test_add_func ("/libview/view/accent-color", test_view_accent_color);
 #endif
+	g_test_add_func ("/libview/view/draws-focus", test_view_draws_focus);
 	g_test_add_func ("/libview/view/fractional-scale",
 			 test_view_fractional_scale);
 	g_test_add_func ("/libview/view/fractional-scale-change",

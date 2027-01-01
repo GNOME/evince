@@ -2622,8 +2622,7 @@ _ev_view_set_focused_element (EvView *view,
 			     EvMapping *element_mapping,
 			     gint page)
 {
-	GdkRectangle    view_rect;
-	cairo_region_t *region = NULL;
+	GdkRectangle   view_rect;
 	EvViewPrivate *priv = GET_PRIVATE (view);
 
 #if 0
@@ -2631,25 +2630,17 @@ _ev_view_set_focused_element (EvView *view,
 		ev_view_accessible_set_focused_element (EV_VIEW_ACCESSIBLE (priv->accessible), element_mapping, page);
 #endif
 
-	if (ev_view_get_focused_area (view, &view_rect))
-		region = cairo_region_create_rectangle (&view_rect);
-
 	priv->focused_element = element_mapping;
 	priv->focused_element_page = page;
 
 	if (ev_view_get_focused_area (view, &view_rect)) {
-		if (!region)
-			region = cairo_region_create_rectangle (&view_rect);
-		else
-			cairo_region_union_rectangle (region, &view_rect);
-
 		ev_document_model_set_page (priv->model, page);
 		view_rect.x += priv->scroll_x;
 		view_rect.y += priv->scroll_y;
 		_ev_view_ensure_rectangle_is_visible (view, &view_rect);
 	}
 
-	g_clear_pointer (&region, cairo_region_destroy);
+	gtk_widget_queue_draw (GTK_WIDGET (view));
 }
 
 /*** Forms ***/
@@ -4871,33 +4862,53 @@ should_draw_caret_cursor (EvView  *view,
 }
 
 static void
+get_accent_color (GdkRGBA *color)
+{
+#if ADW_CHECK_VERSION (1, 6, 0)
+	/* Without adw_init (), the style manager would change the style of
+	 * the application */
+	if (adw_is_initialized ()) {
+		AdwStyleManager *manager = adw_style_manager_get_default ();
+
+		adw_accent_color_to_rgba (adw_style_manager_get_accent_color (manager), color);
+		return;
+	}
+#endif
+
+	gdk_rgba_parse (color, "#3584e4");
+}
+
+static void
 draw_focus (EvView       *view,
 	    GtkSnapshot  *snapshot,
-	    gint          page,
-	    GdkRectangle *clip)
+	    gint          page)
 {
-	GtkWidget   *widget = GTK_WIDGET (view);
-	GdkRectangle rect;
-	GdkRectangle intersect;
+	static const float border_width[4] = { 2, 2, 2, 2 };
+	GdkRectangle   rect;
+	GskRoundedRect outline;
+	GdkRGBA        color;
 	EvViewPrivate *priv = GET_PRIVATE (view);
 
 	if (priv->focused_element_page != page)
 		return;
 
-	if (!gtk_widget_has_focus (widget))
+	if (!gtk_widget_has_visible_focus (GTK_WIDGET (view)))
 		return;
 
 	if (!ev_view_get_focused_area (view, &rect))
 		return;
 
-	if (gdk_rectangle_intersect (&rect, clip, &intersect)) {
-		gtk_snapshot_render_focus (snapshot,
-				gtk_widget_get_style_context (widget),
-				  intersect.x,
-				  intersect.y,
-				  intersect.width,
-				  intersect.height);
-	}
+	/* Around the element, like the focus of the widgets in Adwaita */
+	gsk_rounded_rect_init_from_rect (&outline,
+					 &GRAPHENE_RECT_INIT (rect.x - border_width[0],
+							      rect.y - border_width[0],
+							      rect.width + 2 * border_width[0],
+							      rect.height + 2 * border_width[0]),
+					 0);
+	get_accent_color (&color);
+	color.alpha = 0.5;
+	gtk_snapshot_append_border (snapshot, &outline, border_width,
+				    (GdkRGBA[4]) { color, color, color, color });
 }
 
 #ifdef EV_ENABLE_DEBUG
@@ -5138,7 +5149,7 @@ static void ev_view_snapshot(GtkWidget *widget, GtkSnapshot *snapshot)
 		if (page_ready && EV_IS_DOCUMENT_ANNOTATIONS (priv->document))
 			show_annotation_windows (view, i);
 		if (page_ready && priv->focused_element)
-			draw_focus (view, snapshot, i, &clip_rect);
+			draw_focus (view, snapshot, i);
 		if (page_ready && priv->synctex_result)
 			highlight_forward_search_results (view, snapshot, i);
 #ifdef EV_ENABLE_DEBUG
@@ -7513,23 +7524,6 @@ ev_view_enter_notify_event (GtkEventControllerMotion	*self,
 /*** Drawing ***/
 
 static void
-get_accent_color (GdkRGBA *color)
-{
-#if ADW_CHECK_VERSION (1, 6, 0)
-	/* Without adw_init (), the style manager would change the style of
-	 * the application */
-	if (adw_is_initialized ()) {
-		AdwStyleManager *manager = adw_style_manager_get_default ();
-
-		adw_accent_color_to_rgba (adw_style_manager_get_accent_color (manager), color);
-		return;
-	}
-#endif
-
-	gdk_rgba_parse (color, "#3584e4");
-}
-
-static void
 draw_rubberband (EvView             *view,
 		 GtkSnapshot        *snapshot,
 		 const GdkRectangle *rect,
@@ -8224,6 +8218,18 @@ notify_scale_factor_cb (EvView     *view,
 }
 
 static void
+ev_view_state_flags_changed (GtkWidget     *widget,
+			     GtkStateFlags  previous_flags)
+{
+	GtkStateFlags changed = gtk_widget_get_state_flags (widget) ^ previous_flags;
+
+	if (changed & GTK_STATE_FLAG_FOCUS_VISIBLE)
+		gtk_widget_queue_draw (widget);
+
+	GTK_WIDGET_CLASS (ev_view_parent_class)->state_flags_changed (widget, previous_flags);
+}
+
+static void
 ev_view_realize (GtkWidget *widget)
 {
 	GTK_WIDGET_CLASS (ev_view_parent_class)->realize (widget);
@@ -8294,6 +8300,7 @@ ev_view_class_init (EvViewClass *class)
 	widget_class->size_allocate = ev_view_size_allocate;
 	widget_class->query_tooltip = ev_view_query_tooltip;
 	widget_class->focus = ev_view_focus;
+	widget_class->state_flags_changed = ev_view_state_flags_changed;
 
 	gtk_widget_class_set_css_name (widget_class, "evview");
 
