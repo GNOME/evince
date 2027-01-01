@@ -102,6 +102,7 @@ if enable_pdf
         libevview_dep.partial_dependency(includes: true, sources: true),
         gtk_unix_print_dep,
         gthread_dep,
+        libaw_dep,
         m_dep,
       ],
       c_args: test_backend_cflags + ['-DEVINCE_COMPILATION'],
@@ -129,6 +130,7 @@ test_ev_view_transition = executable(
     libevview_dep.partial_dependency(includes: true, sources: true),
     gtk_unix_print_dep,
     gthread_dep,
+    libaw_dep,
     m_dep,
   ],
   c_args: ['-DEVINCE_COMPILATION'],
@@ -158,7 +160,7 @@ foreach name: ['test-ev-view', 'test-ev-jobs']
     name,
     name + '.c',
     include_directories: top_inc,
-    dependencies: [libevtest_dep, libevview_dep, test_xtest_deps],
+    dependencies: [libevtest_dep, libevview_dep, libaw_dep, test_xtest_deps],
     c_args: test_backend_cflags + test_xtest_cflags,
   )
 

@@ -24,6 +24,7 @@
 #include <math.h>
 #include <string.h>
 
+#include <adwaita.h>
 #include <glib/gi18n-lib.h>
 #include <gtk/gtk.h>
 #include <gdk/gdk.h>
@@ -104,10 +105,6 @@ typedef struct {
 #define SCROLL_PAGE_THRESHOLD 0.7
 
 #define DEFAULT_PIXBUF_CACHE_SIZE 52428800 /* 50MB */
-
-#define EV_STYLE_CLASS_DOCUMENT_PAGE "document-page"
-#define EV_STYLE_CLASS_INVERTED      "inverted"
-#define EV_STYLE_CLASS_FIND_RESULTS  "find-results"
 
 #define ANNOT_POPUP_WINDOW_DEFAULT_WIDTH  200
 #define ANNOT_POPUP_WINDOW_DEFAULT_HEIGHT 150
@@ -1208,13 +1205,9 @@ _ev_view_get_device_scale (GtkWidget *widget)
 static void
 compute_border (EvView *view, GtkBorder *border)
 {
-	GtkWidget       *widget = GTK_WIDGET (view);
-	GtkStyleContext *context = gtk_widget_get_style_context (widget);
-
-	gtk_style_context_save (context);
-	gtk_style_context_add_class (context, EV_STYLE_CLASS_DOCUMENT_PAGE);
-	gtk_style_context_get_border (context, border);
-	gtk_style_context_restore (context);
+	/* The pages have a shadow, which takes no space, instead of a border.
+	 * ev_view_get_page_extents () still returns it */
+	*border = (GtkBorder) { 0, };
 }
 
 void
@@ -7520,29 +7513,39 @@ ev_view_enter_notify_event (GtkEventControllerMotion	*self,
 /*** Drawing ***/
 
 static void
+get_accent_color (GdkRGBA *color)
+{
+#if ADW_CHECK_VERSION (1, 6, 0)
+	/* Without adw_init (), the style manager would change the style of
+	 * the application */
+	if (adw_is_initialized ()) {
+		AdwStyleManager *manager = adw_style_manager_get_default ();
+
+		adw_accent_color_to_rgba (adw_style_manager_get_accent_color (manager), color);
+		return;
+	}
+#endif
+
+	gdk_rgba_parse (color, "#3584e4");
+}
+
+static void
 draw_rubberband (EvView             *view,
 		 GtkSnapshot        *snapshot,
 		 const GdkRectangle *rect,
 		 gboolean            active)
 {
-	GtkStyleContext *context;
 	EvViewPrivate *priv = GET_PRIVATE (view);
+	GdkRGBA        color;
 
-	context = gtk_widget_get_style_context (GTK_WIDGET (view));
-	gtk_style_context_save (context);
-	gtk_style_context_add_class (context, EV_STYLE_CLASS_FIND_RESULTS);
-	if (active)
-		gtk_style_context_set_state (context, GTK_STATE_FLAG_ACTIVE);
-	else
-		gtk_style_context_set_state (context, GTK_STATE_FLAG_SELECTED);
+	get_accent_color (&color);
+	color.alpha = active ? 0.6 : 0.3;
 
-	gtk_snapshot_render_background (snapshot, context,
-			  rect->x - priv->scroll_x,
-			  rect->y - priv->scroll_y,
-			  rect->width, rect->height);
-	gtk_style_context_restore (context);
+	gtk_snapshot_append_color (snapshot, &color,
+				   &GRAPHENE_RECT_INIT (rect->x - priv->scroll_x,
+							rect->y - priv->scroll_y,
+							rect->width, rect->height));
 }
-
 
 static void
 highlight_find_results (EvView		*view,
@@ -7680,69 +7683,54 @@ _ev_view_get_selection_colors (EvView  *view,
 			       GdkRGBA *bg_color,
 			       GdkRGBA *fg_color)
 {
-	GtkWidget       *widget = GTK_WIDGET (view);
-	GtkStyleContext *context = gtk_widget_get_style_context (widget);
+	get_accent_color (bg_color);
+	bg_color->alpha = gtk_widget_has_focus (GTK_WIDGET (view)) ? 0.3 : 0.6;
 
-	if (bg_color &&
-	    !gtk_style_context_lookup_color (context, "accent_bg_color", bg_color) &&
-	    !gtk_style_context_lookup_color (context, "theme_selected_bg_color", bg_color)) {
-		bg_color->red = 0;
-		bg_color->green = 0.623;
-		bg_color->blue = 1.;
-		bg_color->alpha = 1.;
-	}
-
-	if (gtk_widget_has_focus (widget))
-		bg_color->alpha = 0.3;
-	else
-		bg_color->alpha = 0.6;
-
-	if (fg_color &&
-	    !gtk_style_context_lookup_color (context, "accent_fg_color", fg_color) &&
-	    !gtk_style_context_lookup_color (context, "theme_selected_fg_color", fg_color)) {
-		fg_color->red = 1.;
-		fg_color->green = 1.;
-		fg_color->blue = 1.;
-		fg_color->alpha = 1.;
-	}
+	if (fg_color)
+		*fg_color = (GdkRGBA) { 1., 1., 1., 1. };
 }
 
 static void
 draw_selection_region (GtkSnapshot    *snapshot,
-		       GtkWidget      *widget,
 		       cairo_region_t *region,
 		       GdkRGBA        *color,
 		       gint            x,
-		       gint            y,
-		       gdouble         scale_x,
-		       gdouble         scale_y)
+		       gint            y)
 {
 	cairo_rectangle_int_t box;
 	gint n_boxes, i;
-	guint state;
-	GtkStyleContext *context;
-
-	context = gtk_widget_get_style_context (widget);
-	gtk_style_context_save (context);
-	gtk_style_context_add_class (context, EV_STYLE_CLASS_FIND_RESULTS);
-	state = gtk_style_context_get_state (context) |
-		(gtk_widget_has_focus (widget) ? GTK_STATE_FLAG_SELECTED : GTK_STATE_FLAG_ACTIVE);
-	gtk_style_context_set_state (context, state);
-
-	gtk_snapshot_save (snapshot);
-	gtk_snapshot_translate (snapshot, &GRAPHENE_POINT_INIT (x, y));
 
 	n_boxes = cairo_region_num_rectangles (region);
 
 	for (i = 0; i < n_boxes; i++) {
 		cairo_region_get_rectangle (region, i, &box);
 
-		gtk_snapshot_render_background (snapshot, context,
-			box.x, box.y, box.width, box.height);
+		gtk_snapshot_append_color (snapshot, color,
+					   &GRAPHENE_RECT_INIT (x + box.x, y + box.y,
+								box.width, box.height));
 	}
+}
 
-	gtk_snapshot_restore (snapshot);
-	gtk_style_context_restore (context);
+static void
+draw_page_background (GtkSnapshot        *snapshot,
+		      const GdkRectangle *area,
+		      gboolean            inverted)
+{
+	graphene_rect_t rect = GRAPHENE_RECT_INIT (area->x, area->y,
+						   area->width, area->height);
+	GskRoundedRect  outline;
+
+	gsk_rounded_rect_init_from_rect (&outline, &rect, 0);
+	gtk_snapshot_append_outset_shadow (snapshot, &outline,
+					   &(GdkRGBA) { 60. / 255., 64. / 255., 67. / 255., 0.2 },
+					   0, 2, 1, 3);
+	gtk_snapshot_append_outset_shadow (snapshot, &outline,
+					   &(GdkRGBA) { 60. / 255., 64. / 255., 67. / 255., 0.3 },
+					   0, 1, 1, 3);
+
+	/* Until it is rendered, a page shows the background of the view */
+	if (inverted)
+		gtk_snapshot_append_color (snapshot, &(GdkRGBA) { 0., 0., 0., 1. }, &rect);
 }
 
 static void
@@ -7754,10 +7742,10 @@ draw_one_page (EvView       *view,
 	       GdkRectangle *expose_area,
 	       gboolean     *page_ready)
 {
-	GtkStyleContext *context;
 	GdkRectangle     overlap;
 	GdkRectangle     real_page_area;
 	gint             current_page;
+	gboolean         inverted;
 	GtkWidget	*widget = GTK_WIDGET (view);
 	EvViewPrivate *priv = GET_PRIVATE (view);
 
@@ -7773,20 +7761,10 @@ draw_one_page (EvView       *view,
 	real_page_area.height -= (border->top + border->bottom);
 	*page_ready = TRUE;
 
-	context = gtk_widget_get_style_context (GTK_WIDGET (view));
 	current_page = ev_document_model_get_page (priv->model);
+	inverted = ev_document_model_get_inverted_colors (priv->model);
 
-	gtk_style_context_save (context);
-	gtk_style_context_add_class (context, EV_STYLE_CLASS_DOCUMENT_PAGE);
-	if (ev_document_model_get_inverted_colors (priv->model))
-		gtk_style_context_add_class (context, EV_STYLE_CLASS_INVERTED);
-
-	if (priv->continuous && page == current_page)
-		gtk_style_context_set_state (context, GTK_STATE_FLAG_ACTIVE);
-
-	gtk_snapshot_render_background (snapshot, context, page_area->x, page_area->y, page_area->width, page_area->height);
-	gtk_snapshot_render_frame (snapshot, context, page_area->x, page_area->y, page_area->width, page_area->height);
-	gtk_style_context_restore (context);
+	draw_page_background (snapshot, page_area, inverted);
 
 	if (gdk_rectangle_intersect (&real_page_area, expose_area, &overlap)) {
 		gint             width, height;
@@ -7794,7 +7772,6 @@ draw_one_page (EvView       *view,
 		graphene_rect_t area;
 		gboolean        has_selection;
 		cairo_region_t *region = NULL;
-		gboolean inverted = ev_document_model_get_inverted_colors (priv->model);
 
 		page_texture = ev_pixbuf_cache_get_texture (priv->pixbuf_cache, page);
 
@@ -7834,15 +7811,11 @@ draw_one_page (EvView       *view,
 							       page,
 							       priv->scale);
 		if (region) {
-			double scale_x, scale_y;
 			GdkRGBA color;
 
-			scale_x = (gdouble)width / gdk_texture_get_width (page_texture);
-			scale_y = (gdouble)height / gdk_texture_get_height (page_texture);
-
 			_ev_view_get_selection_colors (view, &color, NULL);
-			draw_selection_region (snapshot, widget, region, &color, real_page_area.x, real_page_area.y,
-					       scale_x, scale_y);
+			draw_selection_region (snapshot, region, &color,
+					       real_page_area.x, real_page_area.y);
 		}
 	}
 }
@@ -8610,6 +8583,18 @@ ev_view_class_init (EvViewClass *class)
 				      "(ii)",  GTK_SCROLL_PAGE_FORWARD, GTK_ORIENTATION_VERTICAL);
 }
 
+#if ADW_CHECK_VERSION (1, 6, 0)
+static void
+accent_color_changed_cb (EvView *view)
+{
+	EvViewPrivate *priv = GET_PRIVATE (view);
+
+	if (priv->pixbuf_cache)
+		ev_pixbuf_cache_style_changed (priv->pixbuf_cache);
+	gtk_widget_queue_draw (GTK_WIDGET (view));
+}
+#endif
+
 static void
 ev_view_init (EvView *view)
 {
@@ -8645,6 +8630,14 @@ ev_view_init (EvView *view)
 	priv->zoom_center_y = -1;
 
 	gtk_widget_init_template (GTK_WIDGET (view));
+
+#if ADW_CHECK_VERSION (1, 6, 0)
+	if (adw_is_initialized ())
+		g_signal_connect_object (adw_style_manager_get_default (),
+					 "notify::accent-color",
+					 G_CALLBACK (accent_color_changed_cb),
+					 view, G_CONNECT_SWAPPED);
+#endif
 }
 
 /*** Callbacks ***/

@@ -28,6 +28,7 @@
 #if GTKUNIXPRINT_ENABLED
 #include <gtk/gtkunixprint.h>
 #endif
+#include <adwaita.h>
 #include <evince-view.h>
 /* Installed, but not included by evince-view.h */
 #define EVINCE_COMPILATION
@@ -4856,14 +4857,14 @@ node_has_color (GskRenderNode *node,
 static void
 test_previewer_css (void)
 {
+	const GdkRGBA window_color = { 0., 1., 0., 1. };
 	GtkCssProvider *provider;
-	GtkStyleContext *context;
+	GtkCssProvider *colors;
 	GtkWidget *window;
 	GtkWidget *view;
 	GdkPaintable *paintable;
 	GtkSnapshot *snapshot;
 	GskRenderNode *node;
-	GdkRGBA window_color;
 	gchar *path;
 
 	if (!ev_test_init_gtk ()) {
@@ -4875,13 +4876,18 @@ test_previewer_css (void)
 				      "evince-previewer.css", NULL);
 	provider = gtk_css_provider_new ();
 	gtk_css_provider_load_from_path (provider, path);
+	gtk_style_context_add_provider_for_display (gdk_display_get_default (),
+						    GTK_STYLE_PROVIDER (provider),
+						    GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+
+	/* A color that the theme does not use */
+	colors = gtk_css_provider_new ();
+	gtk_css_provider_load_from_string (colors, "@define-color theme_bg_color #0f0;");
+	gtk_style_context_add_provider_for_display (gdk_display_get_default (),
+						    GTK_STYLE_PROVIDER (colors),
+						    GTK_STYLE_PROVIDER_PRIORITY_USER);
 
 	view = GTK_WIDGET (ev_view_new ());
-	context = gtk_widget_get_style_context (view);
-	gtk_style_context_add_provider (context, GTK_STYLE_PROVIDER (provider),
-					GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-	g_assert_true (gtk_style_context_lookup_color (context, "theme_bg_color",
-						       &window_color));
 
 	window = gtk_window_new ();
 	gtk_window_set_default_size (GTK_WINDOW (window), 200, 200);
@@ -4900,6 +4906,11 @@ test_previewer_css (void)
 	g_object_unref (paintable);
 	gtk_window_destroy (GTK_WINDOW (window));
 	process_events ();
+	gtk_style_context_remove_provider_for_display (gdk_display_get_default (),
+						       GTK_STYLE_PROVIDER (colors));
+	gtk_style_context_remove_provider_for_display (gdk_display_get_default (),
+						       GTK_STYLE_PROVIDER (provider));
+	g_object_unref (colors);
 	g_object_unref (provider);
 	g_free (path);
 }
@@ -5990,16 +6001,23 @@ test_view_context_menu_key (void)
 	view_fixture_clear (&f);
 }
 
+static GskRenderNode *
+snapshot_view (GtkWidget *view)
+{
+	GtkSnapshot *snapshot = gtk_snapshot_new ();
+
+	GTK_WIDGET_GET_CLASS (view)->snapshot (view, snapshot);
+
+	return gtk_snapshot_free_to_node (snapshot);
+}
+
 static gboolean
 view_snapshot_has_color (GtkWidget     *view,
 			 const GdkRGBA *color)
 {
-	GtkSnapshot *snapshot = gtk_snapshot_new ();
-	GskRenderNode *node;
+	GskRenderNode *node = snapshot_view (view);
 	gboolean found;
 
-	GTK_WIDGET_GET_CLASS (view)->snapshot (view, snapshot);
-	node = gtk_snapshot_free_to_node (snapshot);
 	g_assert_nonnull (node);
 	found = node_has_color (node, color);
 	gsk_render_node_unref (node);
@@ -6026,11 +6044,10 @@ test_view_caret_color (void)
 	/* A view colour that is neither, and no white or black backgrounds */
 	provider = gtk_css_provider_new ();
 	gtk_css_provider_load_from_string (provider,
-					   "evview, evview.document-page {"
-					   " color: red; background-color: blue; }");
-	gtk_style_context_add_provider (gtk_widget_get_style_context (f.view),
-					GTK_STYLE_PROVIDER (provider),
-					GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+					   "evview { color: red; background-color: blue; }");
+	gtk_style_context_add_provider_for_display (gdk_display_get_default (),
+						    GTK_STYLE_PROVIDER (provider),
+						    GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
 	g_object_set (gtk_widget_get_settings (f.view), "gtk-cursor-blink", FALSE, NULL);
 
 	ev_view_set_caret_navigation_enabled (EV_VIEW (f.view), TRUE);
@@ -6040,9 +6057,7 @@ test_view_caret_color (void)
 		run_main_loop_for (100);
 	if (!gtk_widget_has_focus (f.view)) {
 		g_test_skip ("The window did not get the focus");
-		view_fixture_clear (&f);
-		g_object_unref (provider);
-		return;
+		goto out;
 	}
 
 	g_assert_true (view_snapshot_has_color (f.view, &black));
@@ -6053,9 +6068,193 @@ test_view_caret_color (void)
 	g_assert_true (view_snapshot_has_color (f.view, &white));
 	g_assert_false (view_snapshot_has_color (f.view, &red));
 
+out:
 	view_fixture_clear (&f);
+	gtk_style_context_remove_provider_for_display (gdk_display_get_default (),
+						       GTK_STYLE_PROVIDER (provider));
 	g_object_unref (provider);
 }
+
+/* The view draws the pages and the results of a search without the style
+ * sheet of an application. The tests do not use libadwaita, so the accent is
+ * the default one */
+static void
+test_view_drawing_without_css (void)
+{
+	const GdkRGBA black = { 0., 0., 0., 1. };
+	GskRenderNode *node;
+	GskRenderNode *shadow;
+	GdkRGBA accent;
+	GdkRGBA current;
+	EvJob *job;
+	ViewFixture f;
+
+	if (!view_fixture_init (&f, "shapes.pdf"))
+		return;
+
+	node = snapshot_view (f.view);
+	shadow = find_node (node, GSK_OUTSET_SHADOW_NODE, NULL);
+	g_assert_nonnull (shadow);
+	g_assert_cmpfloat (gsk_outset_shadow_node_get_outline (shadow)->bounds.size.width, >, 0.);
+	g_assert_false (node_has_color (node, &black));
+	gsk_render_node_unref (node);
+
+	ev_document_model_set_inverted_colors (f.model, TRUE);
+	process_events ();
+	g_assert_true (view_snapshot_has_color (f.view, &black));
+	ev_document_model_set_inverted_colors (f.model, FALSE);
+
+	g_assert_true (gdk_rgba_parse (&accent, "#3584e4"));
+	accent.alpha = 0.3;
+	current = accent;
+	current.alpha = 0.6;
+	g_assert_false (view_snapshot_has_color (f.view, &current));
+
+	job = ev_job_find_new (f.document, 0, 2, "Evince", FALSE);
+	ev_view_find_started (EV_VIEW (f.view), EV_JOB_FIND (job));
+	ev_view_find_set_highlight_search (EV_VIEW (f.view), TRUE);
+	while (ev_job_run (job))
+		;
+	process_events ();
+	g_assert_true (view_snapshot_has_color (f.view, &current));
+
+	/* The result of the first page is no longer the current one */
+	ev_view_find_set_result (EV_VIEW (f.view), 1, 0);
+	ev_document_model_set_page (f.model, 0);
+	process_events ();
+	g_assert_true (view_snapshot_has_color (f.view, &accent));
+
+	ev_view_find_cancel (EV_VIEW (f.view));
+	g_object_unref (job);
+	view_fixture_clear (&f);
+}
+
+/* The last frame of the widget, or NULL while it has to be drawn */
+static GskRenderNode *
+get_last_frame (GtkWidget *widget)
+{
+	GdkPaintable *paintable = gtk_widget_paintable_new (widget);
+	GtkSnapshot  *snapshot = gtk_snapshot_new ();
+
+	gdk_paintable_snapshot (paintable, snapshot,
+				gtk_widget_get_width (widget),
+				gtk_widget_get_height (widget));
+	g_object_unref (paintable);
+
+	return gtk_snapshot_free_to_node (snapshot);
+}
+
+#if ADW_CHECK_VERSION (1, 6, 0)
+/* Whether the last frame of the view has red pixels, or blue ones. The page
+ * is black and white, so they come from the accent */
+static gboolean
+view_frame_has_accent (GtkWidget *view,
+		       gboolean   is_red)
+{
+	GskRenderNode   *node = get_last_frame (view);
+	cairo_surface_t *surface;
+	cairo_t         *cr;
+	const guchar    *data;
+	gboolean         found = FALSE;
+	gint             width = gtk_widget_get_width (view);
+	gint             height = gtk_widget_get_height (view);
+	gint             x, y;
+
+	if (node == NULL)
+		return FALSE;
+
+	surface = cairo_image_surface_create (CAIRO_FORMAT_RGB24, width, height);
+	cr = cairo_create (surface);
+	cairo_set_source_rgb (cr, 1., 1., 1.);
+	cairo_paint (cr);
+	gsk_render_node_draw (node, cr);
+	cairo_destroy (cr);
+	gsk_render_node_unref (node);
+
+	cairo_surface_flush (surface);
+	data = cairo_image_surface_get_data (surface);
+	for (y = 0; y < height && !found; y++) {
+		const guint32 *row = (const guint32 *) (data + y * cairo_image_surface_get_stride (surface));
+
+		for (x = 0; x < width && !found; x++) {
+			gint red = (row[x] >> 16) & 0xff;
+			gint blue = row[x] & 0xff;
+
+			found = is_red ? red > blue + 30 : blue > red + 30;
+		}
+	}
+	cairo_surface_destroy (surface);
+
+	return found;
+}
+
+/* The results of a search and the selection follow the accent of the system,
+ * also when it changes while the document is open */
+static void
+test_view_accent_color (void)
+{
+	GSettingsSchema *schema;
+	GSettings       *settings;
+	EvJob           *job;
+	ViewFixture      f;
+	gboolean         has_accent;
+
+	schema = g_settings_schema_source_lookup (g_settings_schema_source_get_default (),
+						  "org.gnome.desktop.interface", TRUE);
+	has_accent = schema != NULL && g_settings_schema_has_key (schema, "accent-color");
+	g_clear_pointer (&schema, g_settings_schema_unref);
+	if (!has_accent) {
+		g_test_skip ("The desktop has no accent color");
+		return;
+	}
+
+	/* The other tests do not use libadwaita. Skip here what cannot run: a
+	 * subprocess that skips its test does not pass */
+	if (!g_test_subprocess ()) {
+		if (!view_fixture_init (&f, "4-page.pdf"))
+			return;
+		view_fixture_clear (&f);
+
+		g_test_trap_subprocess (NULL, 0, G_TEST_SUBPROCESS_INHERIT_STDERR);
+		g_test_trap_assert_passed ();
+		return;
+	}
+
+	settings = g_settings_new ("org.gnome.desktop.interface");
+	g_settings_set_string (settings, "accent-color", "blue");
+	g_setenv ("ADW_DISABLE_PORTAL", "1", TRUE);
+	ev_test_init_gtk ();
+	adw_init ();
+	g_assert_true (view_fixture_init (&f, "4-page.pdf"));
+
+	job = ev_job_find_new (f.document, 0, 4, "1", FALSE);
+	ev_view_find_started (EV_VIEW (f.view), EV_JOB_FIND (job));
+	ev_view_find_set_highlight_search (EV_VIEW (f.view), TRUE);
+	while (ev_job_run (job))
+		;
+	g_assert_true (ev_job_find_has_results (EV_JOB_FIND (job)));
+	ev_test_wait_until (view_frame_has_accent (f.view, FALSE));
+	g_assert_true (view_frame_has_accent (f.view, FALSE));
+
+	g_settings_set_string (settings, "accent-color", "red");
+	ev_test_wait_until (view_frame_has_accent (f.view, TRUE));
+	g_assert_true (view_frame_has_accent (f.view, TRUE));
+
+	ev_view_find_cancel (EV_VIEW (f.view));
+	g_object_unref (job);
+
+	ev_view_select_all (EV_VIEW (f.view));
+	ev_test_wait_until (view_frame_has_accent (f.view, TRUE));
+	g_assert_true (view_frame_has_accent (f.view, TRUE));
+
+	g_settings_set_string (settings, "accent-color", "blue");
+	ev_test_wait_until (view_frame_has_accent (f.view, FALSE));
+	g_assert_true (view_frame_has_accent (f.view, FALSE));
+
+	view_fixture_clear (&f);
+	g_object_unref (settings);
+}
+#endif
 
 int
 main (int argc, char *argv[])
@@ -6226,6 +6425,11 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/view/annotation-popup-data-after-draw",
 			 test_view_annotation_popup_data_after_draw);
 	g_test_add_func ("/libview/view/previewer-css", test_previewer_css);
+	g_test_add_func ("/libview/view/drawing-without-css",
+			 test_view_drawing_without_css);
+#if ADW_CHECK_VERSION (1, 6, 0)
+	g_test_add_func ("/libview/view/accent-color", test_view_accent_color);
+#endif
 	g_test_add_func ("/libview/view/fractional-scale",
 			 test_view_fractional_scale);
 	g_test_add_func ("/libview/view/fractional-scale-change",

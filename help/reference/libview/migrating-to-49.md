@@ -18,6 +18,10 @@ Evince 49 uses GTK 4, and its libraries have a new API version, 4.0. This page d
 | `ev_view_scroll()` | Emit the signal [signal@View::scroll] |
 | `ev_view_set_loading()` | Removed, it was deprecated |
 
+The view draws the shadow of the pages, the selection and the results of a search by itself. It does not need a style sheet, and the style classes `document-page`, `inverted` and `find-results` have no effect. The pages have no border: the one of [method@View.get_page_extents] is always 0.
+
+The selection and the results have the accent color of the system if the application uses libadwaita 1.6 or later, and blue otherwise. libevview depends on libadwaita, but it does not call `adw_init()`.
+
 ## EvDocumentModel
 
 | Evince 48 | Evince 49 |

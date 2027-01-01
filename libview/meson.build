@@ -69,6 +69,7 @@ enum_sources = gnome.mkenums_simple(
 deps = [
   gtk_unix_print_dep,
   gthread_dep,
+  libaw_dep,
   libevdocument_dep,
   m_dep,
 ]
