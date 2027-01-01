@@ -454,33 +454,27 @@ test_links_has_document_links (EvDocumentLinks *links)
 	return test_links_has_outline;
 }
 
-static GtkTreeModel *
+static GListModel *
 test_links_get_links_model (EvDocumentLinks *links)
 {
-	GtkTreeStore *store;
-	GtkTreeIter iter;
+	GListStore *store;
+	EvOutlineItem *item;
 	EvLink *link;
 
 	if (!test_links_has_outline)
 		return NULL;
 
-	store = gtk_tree_store_new (EV_DOCUMENT_LINKS_COLUMN_NUM_COLUMNS,
-				    G_TYPE_STRING,
-				    G_TYPE_OBJECT,
-				    G_TYPE_BOOLEAN,
-				    G_TYPE_STRING);
+	store = g_list_store_new (EV_TYPE_OUTLINE_ITEM);
 	link = ev_link_new ("Without action", NULL);
 	g_object_add_weak_pointer (G_OBJECT (link), (gpointer *) &test_links_link);
 	test_links_link = link;
 
-	gtk_tree_store_append (store, &iter, NULL);
-	gtk_tree_store_set (store, &iter,
-			    EV_DOCUMENT_LINKS_COLUMN_MARKUP, "Without action",
-			    EV_DOCUMENT_LINKS_COLUMN_LINK, link,
-			    -1);
+	item = ev_outline_item_new ("Without action", link, FALSE, NULL);
+	g_list_store_append (store, item);
+	g_object_unref (item);
 	g_object_unref (link);
 
-	return GTK_TREE_MODEL (store);
+	return G_LIST_MODEL (store);
 }
 
 static void

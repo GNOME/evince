@@ -262,7 +262,8 @@ struct _EvJobLinks
 {
 	EvJob parent;
 
-	GtkTreeModel *model;
+	/*< private >*/
+	GListModel *model;
 };
 
 struct _EvJobLinksClass
@@ -601,7 +602,7 @@ GType           ev_job_links_get_type     (void) G_GNUC_CONST;
 EV_PUBLIC
 EvJob          *ev_job_links_new          (EvDocument     *document);
 EV_PUBLIC
-GtkTreeModel   *ev_job_links_get_model    (EvJobLinks     *job);
+GListModel     *ev_job_links_get_model    (EvJobLinks     *job);
 
 /* EvJobAttachments */
 EV_PUBLIC

@@ -375,19 +375,18 @@ test_job_links (void)
 {
 	EvDocument *document = load_document ("shapes.pdf");
 	EvJob *job = ev_job_links_new (document);
-	GtkTreeModel *model;
-	GtkTreeIter iter;
-	g_autofree gchar *label = NULL;
+	GListModel *model;
+	EvOutlineItem *item;
 
 	run_job_and_succeed (job);
 	model = ev_job_links_get_model (EV_JOB_LINKS (job));
 	g_assert_nonnull (model);
-	g_assert_cmpint (gtk_tree_model_iter_n_children (model, NULL), ==, 2);
+	g_assert_cmpuint (g_list_model_get_n_items (model), ==, 2);
 
 	/* The page labels are filled in */
-	g_assert_true (gtk_tree_model_iter_nth_child (model, &iter, NULL, 1));
-	gtk_tree_model_get (model, &iter, EV_DOCUMENT_LINKS_COLUMN_PAGE_LABEL, &label, -1);
-	g_assert_cmpstr (label, ==, "Body");
+	item = g_list_model_get_item (model, 1);
+	g_assert_cmpstr (ev_outline_item_get_page_label (item), ==, "Body");
+	g_object_unref (item);
 
 	g_object_unref (job);
 	g_object_unref (document);

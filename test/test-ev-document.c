@@ -478,9 +478,8 @@ test_outline (void)
 {
 	EvDocument *document = ev_test_load_document_or_fail ("shapes.pdf");
 	EvDocumentLinks *links;
-	GtkTreeModel *model;
-	GtkTreeIter iter;
-	gint i = 0;
+	GListModel *model;
+	guint i;
 
 	g_assert_true (EV_IS_DOCUMENT_LINKS (document));
 	links = EV_DOCUMENT_LINKS (document);
@@ -488,27 +487,19 @@ test_outline (void)
 
 	model = ev_document_links_get_links_model (links);
 	g_assert_nonnull (model);
-	g_assert_cmpint (gtk_tree_model_iter_n_children (model, NULL), ==, 2);
+	g_assert_cmpuint (g_list_model_get_n_items (model), ==, 2);
 
-	g_assert_true (gtk_tree_model_get_iter_first (model, &iter));
-	do {
-		g_autofree gchar *markup = NULL;
-		g_autofree gchar *expected = NULL;
-		EvLink *link = NULL;
+	for (i = 0; i < 2; i++) {
+		g_autoptr (EvOutlineItem) item = g_list_model_get_item (model, i);
+		g_autofree gchar *expected = g_strdup_printf ("Chapter %u", i + 1);
+		EvLink *link = ev_outline_item_get_link (item);
 
-		gtk_tree_model_get (model, &iter,
-				    EV_DOCUMENT_LINKS_COLUMN_MARKUP, &markup,
-				    EV_DOCUMENT_LINKS_COLUMN_LINK, &link,
-				    -1);
-
-		expected = g_strdup_printf ("Chapter %d", i + 1);
-		g_assert_cmpstr (markup, ==, expected);
+		g_assert_cmpstr (ev_outline_item_get_title (item), ==, expected);
 		g_assert_nonnull (link);
 		g_assert_cmpint (ev_document_links_get_link_page (links, link), ==, i);
-
-		g_object_unref (link);
-		i++;
-	} while (gtk_tree_model_iter_next (model, &iter));
+		g_assert_null (ev_outline_item_get_children (item));
+		g_assert_null (ev_outline_item_get_page_label (item));
+	}
 
 	g_object_unref (model);
 	g_object_unref (document);
@@ -520,33 +511,69 @@ test_outline_newlines (void)
 {
 	EvDocument *document = ev_test_load_document_or_fail ("test-outline-newlines.pdf");
 	const gchar *expected[] = { "Chapter", "Two\nlines", "Section" };
-	GtkTreeModel *model;
-	GtkTreeIter iter;
+	GListModel *model;
 	guint i;
 
 	model = ev_document_links_get_links_model (EV_DOCUMENT_LINKS (document));
 	g_assert_nonnull (model);
 	/* The title that is only a newline is left out, but not its child */
-	g_assert_cmpint (gtk_tree_model_iter_n_children (model, NULL), ==,
-			 G_N_ELEMENTS (expected));
+	g_assert_cmpuint (g_list_model_get_n_items (model), ==, G_N_ELEMENTS (expected));
 
-	g_assert_true (gtk_tree_model_get_iter_first (model, &iter));
 	for (i = 0; i < G_N_ELEMENTS (expected); i++) {
-		g_autofree gchar *markup = NULL;
-		EvLink *link = NULL;
+		g_autoptr (EvOutlineItem) item = g_list_model_get_item (model, i);
 
-		gtk_tree_model_get (model, &iter,
-				    EV_DOCUMENT_LINKS_COLUMN_MARKUP, &markup,
-				    EV_DOCUMENT_LINKS_COLUMN_LINK, &link,
-				    -1);
-
-		g_assert_cmpstr (markup, ==, expected[i]);
+		g_assert_cmpstr (ev_outline_item_get_title (item), ==, expected[i]);
 		/* The window history uses the title of the link */
-		g_assert_cmpstr (ev_link_get_title (link), ==, expected[i]);
-
-		g_object_unref (link);
-		gtk_tree_model_iter_next (model, &iter);
+		g_assert_cmpstr (ev_link_get_title (ev_outline_item_get_link (item)), ==, expected[i]);
 	}
+
+	g_object_unref (model);
+	g_object_unref (document);
+}
+
+static void
+assert_outline (GListModel  *model,
+		const gchar *expected)
+{
+	g_autoptr (GString) titles = g_string_new (NULL);
+	guint i;
+
+	for (i = 0; i < g_list_model_get_n_items (model); i++) {
+		g_autoptr (EvOutlineItem) item = g_list_model_get_item (model, i);
+
+		g_string_append_printf (titles, "%s%s;", ev_outline_item_get_title (item),
+					ev_outline_item_get_expand (item) ? "+" : "");
+	}
+
+	g_assert_cmpstr (titles->str, ==, expected);
+}
+
+static GListModel *
+get_children (GListModel *model,
+	      guint       position)
+{
+	g_autoptr (EvOutlineItem) item = g_list_model_get_item (model, position);
+
+	return ev_outline_item_get_children (item);
+}
+
+static void
+test_outline_tree (void)
+{
+	EvDocument *document = ev_test_load_document_or_fail ("test-outline-expand.pdf");
+	GListModel *model, *children;
+
+	model = ev_document_links_get_links_model (EV_DOCUMENT_LINKS (document));
+	/* The titles are not markup */
+	assert_outline (model, "One <&>+;Two;Three;");
+	children = get_children (model, 0);
+	assert_outline (children, "One A;One B;");
+	g_assert_null (get_children (children, 0));
+	assert_outline (get_children (children, 1), "One B 1;");
+	children = get_children (model, 1);
+	assert_outline (children, "Two A+;");
+	assert_outline (get_children (children, 0), "Two A 1;");
+	g_assert_null (get_children (model, 2));
 
 	g_object_unref (model);
 	g_object_unref (document);
@@ -816,6 +843,7 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libdocument/pdf/find", test_find);
 	g_test_add_func ("/libdocument/pdf/outline", test_outline);
 	g_test_add_func ("/libdocument/pdf/outline-newlines", test_outline_newlines);
+	g_test_add_func ("/libdocument/pdf/outline-tree", test_outline_tree);
 	g_test_add_func ("/libdocument/pdf/named-dest", test_named_dest);
 	g_test_add_func ("/libdocument/pdf/annotations", test_annotations);
 	g_test_add_func ("/libdocument/pdf/remove-annotation", test_remove_annotation);

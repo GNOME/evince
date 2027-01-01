@@ -29,12 +29,13 @@
 
 #include <glib-object.h>
 #include <glib.h>
-#include <gtk/gtk.h>
+#include <gio/gio.h>
 
 #include "ev-macros.h"
 #include "ev-document.h"
 #include "ev-link.h"
 #include "ev-mapping-list.h"
+#include "ev-outline-item.h"
 
 G_BEGIN_DECLS
 
@@ -43,21 +44,13 @@ G_BEGIN_DECLS
 EV_PUBLIC
 G_DECLARE_INTERFACE (EvDocumentLinks, ev_document_links, EV, DOCUMENT_LINKS, GObject)
 
-enum {
-	EV_DOCUMENT_LINKS_COLUMN_MARKUP,
-	EV_DOCUMENT_LINKS_COLUMN_LINK,
-	EV_DOCUMENT_LINKS_COLUMN_EXPAND,
-	EV_DOCUMENT_LINKS_COLUMN_PAGE_LABEL,
-	EV_DOCUMENT_LINKS_COLUMN_NUM_COLUMNS
-};
-
 struct _EvDocumentLinksInterface
 {
 	GTypeInterface base_iface;
 
 	/* Methods  */
 	gboolean       (* has_document_links) (EvDocumentLinks *document_links);
-	GtkTreeModel  *(* get_links_model)    (EvDocumentLinks *document_links);
+	GListModel    *(* get_links_model)    (EvDocumentLinks *document_links);
 	EvMappingList *(* get_links)          (EvDocumentLinks *document_links,
 					       EvPage          *page);
 	EvLinkDest    *(* find_link_dest)     (EvDocumentLinks *document_links,
@@ -69,7 +62,7 @@ struct _EvDocumentLinksInterface
 EV_PUBLIC
 gboolean       ev_document_links_has_document_links  (EvDocumentLinks *document_links);
 EV_PUBLIC
-GtkTreeModel  *ev_document_links_get_links_model     (EvDocumentLinks *document_links);
+GListModel    *ev_document_links_get_links_model     (EvDocumentLinks *document_links);
 
 EV_PUBLIC
 EvMappingList *ev_document_links_get_links           (EvDocumentLinks *document_links,

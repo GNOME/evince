@@ -133,6 +133,65 @@ print_layers (EvDocumentLayers *layers,
 
 To show the layers, use the model in a `GtkTreeListModel`, with a function that returns a new reference to the children of an item.
 
+## Outline
+
+[method@DocumentLinks.get_links_model] returns a [iface@Gio.ListModel] of [class@OutlineItem], instead of a `GtkTreeModel`. It is a tree, as the one of the layers.
+
+| Evince 48 | Evince 49 |
+|---|---|
+| `EV_DOCUMENT_LINKS_COLUMN_MARKUP` | [property@OutlineItem:title], which is not markup |
+| `EV_DOCUMENT_LINKS_COLUMN_LINK` | [property@OutlineItem:link] |
+| `EV_DOCUMENT_LINKS_COLUMN_EXPAND` | [property@OutlineItem:expand] |
+| `EV_DOCUMENT_LINKS_COLUMN_PAGE_LABEL` | [property@OutlineItem:page-label] |
+
+As before, only `EvJobLinks` sets the page labels. Without it, use [method@DocumentLinks.get_link_page_label].
+
+In Evince 48:
+
+```c
+static void
+print_outline (GtkTreeModel *model,
+               GtkTreeIter  *parent)
+{
+        GtkTreeIter iter;
+        gboolean valid;
+
+        valid = gtk_tree_model_iter_children (model, &iter, parent);
+        while (valid) {
+                char *markup;
+
+                gtk_tree_model_get (model, &iter,
+                                    EV_DOCUMENT_LINKS_COLUMN_MARKUP, &markup,
+                                    -1);
+                g_print ("%s\n", markup);
+                g_free (markup);
+
+                print_outline (model, &iter);
+                valid = gtk_tree_model_iter_next (model, &iter);
+        }
+}
+```
+
+In Evince 49:
+
+```c
+static void
+print_outline (GListModel *model)
+{
+        for (guint i = 0; i < g_list_model_get_n_items (model); i++) {
+                EvOutlineItem *item = g_list_model_get_item (model, i);
+                GListModel *children = ev_outline_item_get_children (item);
+
+                g_print ("%s\n", ev_outline_item_get_title (item));
+                if (children != NULL)
+                        print_outline (children);
+                g_object_unref (item);
+        }
+}
+```
+
+A backend creates the items with [ctor@OutlineItem.new], the ones below an item before it.
+
 ## Dates
 
 The functions and fields that used `GTime` were removed. Use the ones with [struct@GLib.DateTime]:

@@ -1009,6 +1009,54 @@ def make_outline_nested_pdf():
     w.write(out('test-outline-nested.pdf'), catalog)
 
 
+def make_outline_expand_pdf():
+    # Title, page, whether it is open, and children
+    outline = [
+        ('One <&>', 0, True, [
+            ('One A', 1, False, []),
+            ('One B', 2, False, [('One B 1', 3, False, [])])]),
+        ('Two', 4, False, [
+            ('Two A', 5, True, [('Two A 1', 6, False, [])])]),
+        ('Three', 7, False, [])]
+    w = PDFWriter()
+    catalog = w.reserve()
+    pages = w.reserve()
+    kids = [w.reserve() for _ in range(8)]
+    outlines = w.reserve()
+    content = w.stream('', '')
+
+    # Returns the first and last object, and the number of visible items
+    def add_items(items, parent):
+        refs = [w.reserve() for _ in items]
+        visible = len(items)
+        for i, (title, page, is_open, children) in enumerate(items):
+            entry = '<< /Title (%s) /Parent %d 0 R /Dest [%d 0 R /Fit]' \
+                    % (title, parent, kids[page])
+            if i > 0:
+                entry += ' /Prev %d 0 R' % refs[i - 1]
+            if i < len(items) - 1:
+                entry += ' /Next %d 0 R' % refs[i + 1]
+            if children:
+                first, last, count = add_items(children, refs[i])
+                entry += ' /First %d 0 R /Last %d 0 R /Count %d' \
+                         % (first, last, count if is_open else -count)
+                if is_open:
+                    visible += count
+            w.set(refs[i], entry + ' >>')
+        return refs[0], refs[-1], visible
+
+    w.set(outlines, '<< /Type /Outlines /First %d 0 R /Last %d 0 R /Count %d >>'
+                    % add_items(outline, outlines))
+    for kid in kids:
+        w.set(kid, '<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %d %d] '
+                   '/Contents %d 0 R >>' % (pages, WIDTH, HEIGHT, content))
+    w.set(pages, '<< /Type /Pages /Kids [%s] /Count %d >>'
+                 % (' '.join('%d 0 R' % kid for kid in kids), len(kids)))
+    w.set(catalog, '<< /Type /Catalog /Pages %d 0 R /Outlines %d 0 R >>'
+                   % (pages, outlines))
+    w.write(out('test-outline-expand.pdf'), catalog)
+
+
 def make_labels_outline_pdf():
     w = PDFWriter()
     catalog = w.reserve()
@@ -1190,6 +1238,7 @@ def main():
     make_bad_xmp_pdf()
     make_outline_newlines_pdf()
     make_outline_nested_pdf()
+    make_outline_expand_pdf()
     make_labels_outline_pdf()
     make_combo_pdf()
     make_dual_sizes_pdf()

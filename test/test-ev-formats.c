@@ -621,10 +621,9 @@ test_djvu_outline (void)
 {
 	EvDocument *document;
 	EvDocumentLinks *links;
-	GtkTreeModel *model;
-	GtkTreeIter iter, child;
-	EvLink *link = NULL;
-	g_autofree gchar *markup = NULL;
+	GListModel *model, *children;
+	EvOutlineItem *item;
+	EvLink *link;
 	EvLinkDest *dest;
 
 	if (!skip_unless (EV_TEST_HAVE_DJVU, "DjVu"))
@@ -636,31 +635,30 @@ test_djvu_outline (void)
 
 	model = ev_document_links_get_links_model (links);
 	g_assert_nonnull (model);
-	g_assert_cmpint (gtk_tree_model_iter_n_children (model, NULL), ==, 3);
+	g_assert_cmpuint (g_list_model_get_n_items (model), ==, 3);
 
 	/* "#2" is a page label, as djview does */
-	g_assert_true (gtk_tree_model_iter_nth_child (model, &iter, NULL, 1));
-	gtk_tree_model_get (model, &iter,
-			    EV_DOCUMENT_LINKS_COLUMN_MARKUP, &markup,
-			    EV_DOCUMENT_LINKS_COLUMN_LINK, &link,
-			    -1);
-	g_assert_cmpstr (markup, ==, "Chapter 2");
+	item = g_list_model_get_item (model, 1);
+	g_assert_cmpstr (ev_outline_item_get_title (item), ==, "Chapter 2");
+	link = ev_outline_item_get_link (item);
 	dest = ev_link_action_get_dest (ev_link_get_action (link));
 	g_assert_cmpint (ev_link_dest_get_dest_type (dest), ==, EV_LINK_DEST_TYPE_PAGE_LABEL);
 	g_assert_cmpstr (ev_link_dest_get_page_label (dest), ==, "2");
 	g_assert_cmpint (ev_document_links_get_link_page (links, link), ==, 1);
-	g_object_unref (link);
-	link = NULL;
 
-	g_assert_true (gtk_tree_model_iter_children (model, &child, &iter));
-	g_clear_pointer (&markup, g_free);
-	gtk_tree_model_get (model, &child, EV_DOCUMENT_LINKS_COLUMN_MARKUP, &markup, -1);
-	g_assert_cmpstr (markup, ==, "Section");
+	children = ev_outline_item_get_children (item);
+	g_assert_cmpuint (g_list_model_get_n_items (children), ==, 1);
+	g_object_unref (item);
+	item = g_list_model_get_item (children, 0);
+	g_assert_cmpstr (ev_outline_item_get_title (item), ==, "Section");
+	g_assert_null (ev_outline_item_get_children (item));
+	g_object_unref (item);
 
 	/* An entry without a destination has no link */
-	g_assert_true (gtk_tree_model_iter_nth_child (model, &iter, NULL, 2));
-	gtk_tree_model_get (model, &iter, EV_DOCUMENT_LINKS_COLUMN_LINK, &link, -1);
-	g_assert_null (link);
+	item = g_list_model_get_item (model, 2);
+	g_assert_cmpstr (ev_outline_item_get_title (item), ==, "No link");
+	g_assert_null (ev_outline_item_get_link (item));
+	g_object_unref (item);
 
 	g_assert_cmpint (ev_document_links_find_link_page (links, "#2"), ==, 1);
 

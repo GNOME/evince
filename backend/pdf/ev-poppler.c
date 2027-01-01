@@ -1286,23 +1286,20 @@ ev_link_from_action (PdfDocument   *pdf_document,
 }
 
 static void
-build_tree (PdfDocument      *pdf_document,
-	    GtkTreeModel     *model,
-	    GtkTreeIter      *parent,
-	    PopplerIndexIter *iter)
+build_outline (PdfDocument      *pdf_document,
+	       GListStore       *items,
+	       PopplerIndexIter *iter)
 {
 
 	do {
-		GtkTreeIter tree_iter;
+		g_autoptr (EvOutlineItem) item = NULL;
+		g_autoptr (GListStore) children = NULL;
+		g_autoptr (EvLink) link = NULL;
 		PopplerIndexIter *child;
 		PopplerAction *action;
-		EvLink *link = NULL;
-		gboolean expand;
-		char *title_markup;
+		gboolean has_title;
 
 		action = poppler_index_iter_get_action (iter);
-		expand = poppler_index_iter_is_open (iter);
-
 		if (!action)
 			continue;
 
@@ -1311,46 +1308,33 @@ build_tree (PdfDocument      *pdf_document,
 			g_strchomp (action->any.title);
 
 		link = ev_link_from_action (pdf_document, action);
-		if (!link || strlen (ev_link_get_title (link)) <= 0) {
-			poppler_action_free (action);
-			if (link)
-				g_object_unref (link);
-
-			/* Its children take its place */
-			child = poppler_index_iter_get_child (iter);
-			if (child)
-				build_tree (pdf_document, model, parent, child);
-			poppler_index_iter_free (child);
-
-			continue;
-		}
-
-		gtk_tree_store_append (GTK_TREE_STORE (model), &tree_iter, parent);
-		title_markup = g_markup_escape_text (ev_link_get_title (link), -1);
-
-		gtk_tree_store_set (GTK_TREE_STORE (model), &tree_iter,
-				    EV_DOCUMENT_LINKS_COLUMN_MARKUP, title_markup,
-				    EV_DOCUMENT_LINKS_COLUMN_LINK, link,
-				    EV_DOCUMENT_LINKS_COLUMN_EXPAND, expand,
-				    -1);
-
-		g_free (title_markup);
-		g_object_unref (link);
+		poppler_action_free (action);
+		has_title = link != NULL && strlen (ev_link_get_title (link)) > 0;
 
 		child = poppler_index_iter_get_child (iter);
-		if (child)
-			build_tree (pdf_document, model, &tree_iter, child);
-		poppler_index_iter_free (child);
-		poppler_action_free (action);
+		if (child) {
+			/* Without a title, its children take its place */
+			if (has_title)
+				children = g_list_store_new (EV_TYPE_OUTLINE_ITEM);
+			build_outline (pdf_document, has_title ? children : items, child);
+			poppler_index_iter_free (child);
+		}
 
+		if (!has_title)
+			continue;
+
+		item = ev_outline_item_new (ev_link_get_title (link), link,
+					    poppler_index_iter_is_open (iter),
+					    G_LIST_MODEL (children));
+		g_list_store_append (items, item);
 	} while (poppler_index_iter_next (iter));
 }
 
-static GtkTreeModel *
+static GListModel *
 pdf_document_links_get_links_model (EvDocumentLinks *document_links)
 {
 	PdfDocument *pdf_document = PDF_DOCUMENT (document_links);
-	GtkTreeModel *model = NULL;
+	GListStore *items = NULL;
 	PopplerIndexIter *iter;
 
 	g_return_val_if_fail (PDF_IS_DOCUMENT (document_links), NULL);
@@ -1358,16 +1342,12 @@ pdf_document_links_get_links_model (EvDocumentLinks *document_links)
 	iter = poppler_index_iter_new (pdf_document->document);
 	/* Create the model if we have items*/
 	if (iter != NULL) {
-		model = (GtkTreeModel *) gtk_tree_store_new (EV_DOCUMENT_LINKS_COLUMN_NUM_COLUMNS,
-							     G_TYPE_STRING,
-							     G_TYPE_OBJECT,
-							     G_TYPE_BOOLEAN,
-							     G_TYPE_STRING);
-		build_tree (pdf_document, model, NULL, iter);
+		items = g_list_store_new (EV_TYPE_OUTLINE_ITEM);
+		build_outline (pdf_document, items, iter);
 		poppler_index_iter_free (iter);
 	}
 
-	return model;
+	return G_LIST_MODEL (items);
 }
 
 static EvMappingList *

@@ -362,38 +362,27 @@ ev_job_links_dispose (GObject *object)
 	(* G_OBJECT_CLASS (ev_job_links_parent_class)->dispose) (object);
 }
 
-static gboolean
-fill_page_labels (GtkTreeModel   *tree_model,
-		  GtkTreePath    *path,
-		  GtkTreeIter    *iter,
-		  EvJob          *job)
+static void
+fill_page_labels (EvDocumentLinks *document_links,
+		  GListModel      *model)
 {
-	EvDocumentLinks *document_links;
-	EvLink          *link;
-	gchar           *page_label;
+	guint i;
 
-	gtk_tree_model_get (tree_model, iter,
-			    EV_DOCUMENT_LINKS_COLUMN_LINK, &link,
-			    -1);
+	for (i = 0; i < g_list_model_get_n_items (model); i++) {
+		g_autoptr (EvOutlineItem) item = g_list_model_get_item (model, i);
+		EvLink     *link = ev_outline_item_get_link (item);
+		GListModel *children = ev_outline_item_get_children (item);
 
-	if (!link)
-		return FALSE;
+		if (link != NULL) {
+			g_autofree gchar *page_label = NULL;
 
-	document_links = EV_DOCUMENT_LINKS (job->document);
-	page_label = ev_document_links_get_link_page_label (document_links, link);
-	if (!page_label) {
-		g_object_unref (link);
-		return FALSE;
+			page_label = ev_document_links_get_link_page_label (document_links, link);
+			ev_outline_item_set_page_label (item, page_label);
+		}
+
+		if (children != NULL)
+			fill_page_labels (document_links, children);
 	}
-
-	gtk_tree_store_set (GTK_TREE_STORE (tree_model), iter,
-			    EV_DOCUMENT_LINKS_COLUMN_PAGE_LABEL, page_label,
-			    -1);
-
-	g_free (page_label);
-	g_object_unref (link);
-
-	return FALSE;
 }
 
 static gboolean
@@ -409,7 +398,7 @@ ev_job_links_run (EvJob *job)
 	ev_document_doc_mutex_unlock ();
 
 	if (job_links->model != NULL)
-		gtk_tree_model_foreach (job_links->model, (GtkTreeModelForeachFunc)fill_page_labels, job);
+		fill_page_labels (EV_DOCUMENT_LINKS (job->document), job_links->model);
 
 	ev_job_succeeded (job);
 
@@ -444,13 +433,14 @@ ev_job_links_new (EvDocument *document)
  * ev_job_links_get_model:
  * @job: #EvJobLinks
  *
- * Get a #GtkTreeModel loaded with the links
+ * Gets the outline of the document, once the job finishes.
  *
- * Return value: (transfer none): The #GtkTreeModel loaded
+ * Returns: (transfer none) (nullable): a #GListModel of #EvOutlineItem, or
+ *   %NULL if the document has no outline
  *
  * Since: 3.6
  */
-GtkTreeModel *
+GListModel *
 ev_job_links_get_model (EvJobLinks *job)
 {
 	return job->model;

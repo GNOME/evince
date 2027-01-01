@@ -779,38 +779,29 @@ ev_window_hide_loading_message (EvWindow *window)
 	gtk_widget_set_visible (priv->loading_message, FALSE);
 }
 
-typedef struct _LinkTitleData {
-	EvLink      *link;
-	const gchar *link_title;
-} LinkTitleData;
-
-static gboolean
-find_link_cb (GtkTreeModel  *tree_model,
-	      GtkTreePath   *path,
-	      GtkTreeIter   *iter,
-	      LinkTitleData *data)
+static const gchar *
+find_title_for_action (GListModel   *model,
+		       EvLinkAction *action)
 {
-	EvLink *link;
-	EvLinkAction *a, *b;
-	gboolean retval = FALSE;
+	guint i;
 
-	gtk_tree_model_get (tree_model, iter,
-			    EV_DOCUMENT_LINKS_COLUMN_LINK, &link,
-			    -1);
-	if (!link)
-		return retval;
+	for (i = 0; i < g_list_model_get_n_items (model); i++) {
+		g_autoptr (EvOutlineItem) item = g_list_model_get_item (model, i);
+		EvLink       *link = ev_outline_item_get_link (item);
+		EvLinkAction *item_action = link != NULL ? ev_link_get_action (link) : NULL;
+		GListModel   *children = ev_outline_item_get_children (item);
+		const gchar  *title = NULL;
 
-	a = ev_link_get_action (data->link);
-	b = ev_link_get_action (link);
+		if (item_action != NULL && ev_link_action_equal (item_action, action))
+			return ev_link_get_title (link);
 
-	if (a && b && ev_link_action_equal (a, b)) {
-		data->link_title = ev_link_get_title (link);
-		retval = TRUE;
+		if (children != NULL)
+			title = find_title_for_action (children, action);
+		if (title != NULL)
+			return title;
 	}
 
-	g_object_unref (link);
-
-	return retval;
+	return NULL;
 }
 
 static const gchar *
@@ -821,24 +812,14 @@ ev_window_find_title_for_link (EvWindow *window,
 
 	if (EV_IS_DOCUMENT_LINKS (priv->document) &&
 	    ev_document_links_has_document_links (EV_DOCUMENT_LINKS (priv->document))) {
-		LinkTitleData data;
-		GtkTreeModel *model;
-
-		data.link = link;
-		data.link_title = NULL;
+		g_autoptr (GListModel) model = NULL;
+		EvLinkAction *action = ev_link_get_action (link);
 
 		g_object_get (G_OBJECT (priv->sidebar_links),
 			      "model", &model,
 			      NULL);
-		if (model) {
-			gtk_tree_model_foreach (model,
-						(GtkTreeModelForeachFunc)find_link_cb,
-						&data);
-
-			g_object_unref (model);
-		}
-
-		return data.link_title;
+		if (model != NULL && action != NULL)
+			return find_title_for_action (model, action);
 	}
 
 	return NULL;
@@ -6298,7 +6279,7 @@ sidebar_links_link_model_changed (EvSidebarLinks *ev_sidebar_links,
 				  EvWindow       *window)
 {
 	EvWindowPrivate *priv = GET_PRIVATE (window);
-	GtkTreeModel *model;
+	GListModel *model;
 	GtkWidget *page_selector;
 
 	g_object_get (ev_sidebar_links,

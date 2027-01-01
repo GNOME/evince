@@ -26,7 +26,6 @@
 
 #include <string.h>
 
-#include <glib/gi18n.h>
 #include <gtk/gtk.h>
 
 #include "ev-document-links.h"
@@ -35,19 +34,19 @@
 #include "ev-sidebar-page.h"
 #include "ev-window.h"
 
-#define GSTRING_INIT_SIZE 4096
-
 struct _EvSidebarLinksPrivate {
-	GtkWidget *tree_view;
+	GtkWidget *list_view;
+	GtkSingleSelection *selection;
 	GActionGroup *group;
 
-	/* Keep these ids around for blocking */
-	guint selection_id;
-	guint page_changed_id;
-	guint row_activated_id;
+	/* Keep this id around for blocking */
+	gulong page_changed_id;
+
+	/* The rows are being changed, but not by the user */
+	gboolean updating;
 
 	EvJob *job;
-	GtkTreeModel *model;
+	GListModel *model;
 	EvDocument *document;
 	EvDocumentModel *doc_model;
 
@@ -68,20 +67,10 @@ enum {
 	N_SIGNALS
 };
 
-static void update_page_callback 			(EvSidebarLinks    *sidebar_links,
-							 gint               old_page,
-							 gint               current_page);
-static void row_activated_callback 			(GtkTreeView *treeview,
-		                                         GtkTreePath *arg1,
-	                                                 GtkTreeViewColumn *arg2,
-		                                         gpointer user_data);
-static void ev_sidebar_links_set_links_model            (EvSidebarLinks *links,
-							 GtkTreeModel   *model);
 static void job_finished_callback 			(EvJobLinks     *job,
 				    		         EvSidebarLinks *sidebar_links);
 static void ev_sidebar_links_set_current_page           (EvSidebarLinks *sidebar_links,
 							 gint            current_page);
-static void sidebar_collapse_recursive                  (EvSidebarLinks *sidebar_links);
 static void ev_sidebar_links_page_iface_init 		(EvSidebarPageInterface *iface);
 static gboolean ev_sidebar_links_support_document	(EvSidebarPage  *sidebar_page,
 						         EvDocument     *document);
@@ -109,9 +98,6 @@ ev_sidebar_links_set_property (GObject      *object,
 
 	switch (prop_id)
 	{
-	case PROP_MODEL:
-		ev_sidebar_links_set_links_model (ev_sidebar_links, g_value_get_object (value));
-		break;
 	case PROP_DOCUMENT_MODEL:
 		ev_sidebar_links_set_model (EV_SIDEBAR_PAGE (ev_sidebar_links),
 			EV_DOCUMENT_MODEL (g_value_get_object (value)));
@@ -138,7 +124,7 @@ ev_sidebar_links_get_property (GObject    *object,
 		g_value_set_object (value, ev_sidebar_links->priv->model);
 		break;
 	case PROP_WIDGET:
-		g_value_set_object (value, ev_sidebar_links->priv->tree_view);
+		g_value_set_object (value, ev_sidebar_links->priv->list_view);
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -194,33 +180,224 @@ ev_sidebar_links_set_action_enabled (EvSidebarLinks *ev_sidebar_links,
 	g_simple_action_set_enabled (G_SIMPLE_ACTION (action), enabled);
 }
 
-static void
-selection_changed_callback (GtkTreeSelection   *selection,
-		            EvSidebarLinks     *ev_sidebar_links)
+static EvMetadata *
+get_metadata (EvSidebarLinks *sidebar_links)
 {
-	GtkTreeModel *model;
-	GtkTreeIter iter;
+	GtkNative *window = gtk_widget_get_native (GTK_WIDGET (sidebar_links));
 
-	g_return_if_fail (ev_sidebar_links->priv->document != NULL);
+	return EV_IS_WINDOW (window) ? ev_window_get_metadata (EV_WINDOW (window)) : NULL;
+}
 
-	if (gtk_tree_selection_get_selected (selection, &model, &iter)) {
-		EvLink *link;
+/* Metadata key 'index-expand' is a string with the paths of the rows that the user
+ * has explicitly expanded, except those already marked expanded by the pdf producer
+ * data. A path has the position of the row and the ones above it, as in "0:2:1".
+ * The string is like "|path1|path2|path3|" (starting and ending in pipe).
+ * A case with only one element would be "|path1|". Case with no elements would be
+ * the empty string "".
+ *
+ * Metadata key 'index-collapse' is a string containing the paths of the rows that the
+ * pdf producer data had them marked as expanded but the user has explicitly collapsed
+ * them. The string format is the same as in 'index-expand'. */
+static GHashTable *
+load_paths (EvMetadata  *metadata,
+	    const gchar *key)
+{
+	GHashTable *paths = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+	g_auto (GStrv) tokens = NULL;
+	gchar *value;
+	guint i;
 
-		gtk_tree_model_get (model, &iter,
-				    EV_DOCUMENT_LINKS_COLUMN_LINK, &link,
-				    -1);
+	if (metadata == NULL || !ev_metadata_get_string (metadata, key, &value))
+		return paths;
 
-		if (link == NULL)
-			return;
-
-		g_signal_handler_block (ev_sidebar_links->priv->doc_model,
-					ev_sidebar_links->priv->page_changed_id);
-		g_signal_emit (ev_sidebar_links, signals[LINK_ACTIVATED], 0, link);
-		g_signal_handler_unblock (ev_sidebar_links->priv->doc_model,
-					  ev_sidebar_links->priv->page_changed_id);
-
-		g_object_unref (link);
+	tokens = g_strsplit (value, "|", -1);
+	for (i = 0; tokens[i] != NULL; i++) {
+		if (*tokens[i] != '\0')
+			g_hash_table_add (paths, g_strdup (tokens[i]));
 	}
+
+	return paths;
+}
+
+static void
+save_paths (EvMetadata  *metadata,
+	    const gchar *key,
+	    GHashTable  *paths)
+{
+	g_autoptr (GString) value = g_string_new (NULL);
+	GHashTableIter iter;
+	gpointer path;
+
+	if (metadata == NULL)
+		return;
+
+	g_hash_table_iter_init (&iter, paths);
+	while (g_hash_table_iter_next (&iter, &path, NULL))
+		g_string_append_printf (value, "|%s", (const gchar *) path);
+	if (value->len > 0)
+		g_string_append_c (value, '|');
+
+	ev_metadata_set_string (metadata, key, value->str);
+}
+
+static gchar *
+build_path (const gchar *parent,
+	    guint        position)
+{
+	return parent != NULL ?
+		g_strdup_printf ("%s:%u", parent, position) :
+		g_strdup_printf ("%u", position);
+}
+
+/* The items at the same level as the one of @row, and its position in them */
+static GListModel *
+get_siblings (EvSidebarLinks *sidebar_links,
+	      GtkTreeListRow *row,
+	      guint          *position)
+{
+	g_autoptr (GtkTreeListRow) parent = gtk_tree_list_row_get_parent (row);
+	g_autoptr (EvOutlineItem) item = gtk_tree_list_row_get_item (row);
+	GListModel *siblings = sidebar_links->priv->model;
+	guint i;
+
+	if (parent != NULL) {
+		g_autoptr (EvOutlineItem) parent_item = gtk_tree_list_row_get_item (parent);
+
+		siblings = ev_outline_item_get_children (parent_item);
+	}
+
+	for (i = 0; i < g_list_model_get_n_items (siblings); i++) {
+		g_autoptr (EvOutlineItem) sibling = g_list_model_get_item (siblings, i);
+
+		if (sibling == item)
+			break;
+	}
+	*position = i;
+
+	return siblings;
+}
+
+static gchar *
+get_path (EvSidebarLinks *sidebar_links,
+	  GtkTreeListRow *row)
+{
+	g_autoptr (GtkTreeListRow) parent = gtk_tree_list_row_get_parent (row);
+	g_autofree gchar *parent_path = NULL;
+	guint position;
+
+	if (parent != NULL)
+		parent_path = get_path (sidebar_links, parent);
+	get_siblings (sidebar_links, row, &position);
+
+	return build_path (parent_path, position);
+}
+
+/* The row at @position below @parent, or at the first level if it is %NULL.
+ * Returns %NULL if there is none, or if @parent is collapsed */
+static GtkTreeListRow *
+get_child_row (EvSidebarLinks *sidebar_links,
+	       GtkTreeListRow *parent,
+	       guint           position)
+{
+	GListModel *rows = gtk_single_selection_get_model (sidebar_links->priv->selection);
+
+	if (rows == NULL)
+		return NULL;
+
+	return parent != NULL ?
+		gtk_tree_list_row_get_child_row (parent, position) :
+		gtk_tree_list_model_get_child_row (GTK_TREE_LIST_MODEL (rows), position);
+}
+
+/* The row at @path. If a row above it is collapsed, expands it if @expand is
+ * %TRUE, or returns it otherwise */
+static GtkTreeListRow *
+get_row (EvSidebarLinks *sidebar_links,
+	 const gchar    *path,
+	 gboolean        expand)
+{
+	g_auto (GStrv) positions = g_strsplit (path, ":", -1);
+	GtkTreeListRow *row = NULL;
+	guint i;
+
+	for (i = 0; positions[i] != NULL; i++) {
+		GtkTreeListRow *child;
+
+		if (row != NULL && expand)
+			gtk_tree_list_row_set_expanded (row, TRUE);
+
+		child = get_child_row (sidebar_links, row,
+				       g_ascii_strtoull (positions[i], NULL, 10));
+		if (child == NULL)
+			break;
+
+		g_clear_object (&row);
+		row = child;
+	}
+
+	return row;
+}
+
+typedef void (* RowFunc) (GtkTreeListRow *row,
+			  EvOutlineItem  *item,
+			  const gchar    *path,
+			  gpointer        data);
+
+/* Calls @func for each row below @parent that has children, also for the ones
+ * below the rows that @func expands. The changes are not from the user, so they
+ * are not saved in the metadata */
+static void
+foreach_parent_row (EvSidebarLinks *sidebar_links,
+		    GtkTreeListRow *parent,
+		    const gchar    *parent_path,
+		    RowFunc         func,
+		    gpointer        data)
+{
+	GtkTreeListRow *row;
+	gboolean updating = sidebar_links->priv->updating;
+	guint i;
+
+	sidebar_links->priv->updating = TRUE;
+	for (i = 0; (row = get_child_row (sidebar_links, parent, i)) != NULL; i++) {
+		if (gtk_tree_list_row_is_expandable (row)) {
+			g_autoptr (EvOutlineItem) item = gtk_tree_list_row_get_item (row);
+			g_autofree gchar *path = build_path (parent_path, i);
+
+			func (row, item, path, data);
+			foreach_parent_row (sidebar_links, row, path, func, data);
+		}
+		g_object_unref (row);
+	}
+	sidebar_links->priv->updating = updating;
+}
+
+static GtkTreeListRow *
+get_selected_row (EvSidebarLinks *sidebar_links)
+{
+	return gtk_single_selection_get_selected_item (sidebar_links->priv->selection);
+}
+
+static void
+selection_changed_callback (GtkSingleSelection *selection,
+			    GParamSpec         *pspec,
+			    EvSidebarLinks     *ev_sidebar_links)
+{
+	EvSidebarLinksPrivate *priv = ev_sidebar_links->priv;
+	GtkTreeListRow *row = get_selected_row (ev_sidebar_links);
+	g_autoptr (EvOutlineItem) item = NULL;
+	EvLink *link;
+
+	if (priv->updating || row == NULL)
+		return;
+
+	item = gtk_tree_list_row_get_item (row);
+	link = ev_outline_item_get_link (item);
+	if (link == NULL)
+		return;
+
+	g_signal_handler_block (priv->doc_model, priv->page_changed_id);
+	g_signal_emit (ev_sidebar_links, signals[LINK_ACTIVATED], 0, link);
+	g_signal_handler_unblock (priv->doc_model, priv->page_changed_id);
 }
 
 static void
@@ -242,152 +419,70 @@ ev_links_popup_cmd_print_section (GSimpleAction *action,
 				  gpointer       ev_sidebar_links)
 {
 	EvSidebarLinks *sidebar = EV_SIDEBAR_LINKS (ev_sidebar_links);
-	EvSidebarLinksPrivate *priv = EV_SIDEBAR_LINKS (sidebar)->priv;
+	EvDocument *document = sidebar->priv->document;
+	EvDocumentLinks *document_links = EV_DOCUMENT_LINKS (document);
+	GtkTreeListRow *row = get_selected_row (sidebar);
 	GtkNative *window;
-	GtkTreeSelection *selection;
-	GtkTreeModel *model;
-	GtkTreeIter iter;
+	GListModel *siblings;
+	g_autoptr (EvOutlineItem) item = NULL;
+	g_autoptr (EvOutlineItem) next = NULL;
+	EvLink *link;
+	int first_page, last_page = -1;
+	guint position;
 
-	selection = gtk_tree_view_get_selection (GTK_TREE_VIEW (priv->tree_view));
+	if (row == NULL)
+		return;
 
-	if (gtk_tree_selection_get_selected (selection, &model, &iter)) {
-		EvLink *link;
-		int first_page, last_page = -1;
-		EvDocumentLinks *document_links;
+	item = gtk_tree_list_row_get_item (row);
+	link = ev_outline_item_get_link (item);
+	if (link == NULL)
+		return;
 
-		gtk_tree_model_get (model, &iter,
-				    EV_DOCUMENT_LINKS_COLUMN_LINK, &link,
-				    -1);
+	first_page = ev_document_links_get_link_page (document_links, link);
+	if (first_page == -1)
+		return;
 
-		if (!link)
-			return;
+	first_page++;
 
-		document_links = EV_DOCUMENT_LINKS (priv->document);
+	siblings = get_siblings (sidebar, row, &position);
+	next = g_list_model_get_item (siblings, position + 1);
+	link = next != NULL ? ev_outline_item_get_link (next) : NULL;
+	if (link != NULL)
+		last_page = ev_document_links_get_link_page (document_links, link);
 
-		first_page = ev_document_links_get_link_page (document_links, link);
-		if (first_page == -1) {
-			g_object_unref (link);
-			return;
-		}
+	if (last_page == -1)
+		last_page = ev_document_get_n_pages (document);
 
-		first_page++;
-		g_object_unref (link);
-
-		if (gtk_tree_model_iter_next (model, &iter)) {
-			gtk_tree_model_get (model, &iter,
-					    EV_DOCUMENT_LINKS_COLUMN_LINK, &link,
-					    -1);
-
-			if (link) {
-				last_page = ev_document_links_get_link_page (document_links, link);;
-				g_object_unref (link);
-			}
-		} else {
-			last_page = ev_document_get_n_pages (priv->document);
-		}
-
-		if (last_page == -1)
-			last_page = ev_document_get_n_pages (priv->document);
-
-		window = gtk_widget_get_native (GTK_WIDGET (sidebar));
-		if (EV_IS_WINDOW (window)) {
-			ev_window_print_range (EV_WINDOW (window), first_page, last_page);
-		}
+	window = gtk_widget_get_native (GTK_WIDGET (sidebar));
+	if (EV_IS_WINDOW (window)) {
+		ev_window_print_range (EV_WINDOW (window), first_page, last_page);
 	}
-}
-
-static gboolean
-model_is_plain_list (GtkTreeModel *model)
-{
-	GtkTreeIter iter;
-	gtk_tree_model_get_iter_first (model, &iter);
-	do {
-		if (gtk_tree_model_iter_has_child (model, &iter)) {
-			return FALSE;
-		}
-	} while (gtk_tree_model_iter_next (model, &iter));
-
-	return TRUE;
 }
 
 static void
-check_menu_sensitivity (GtkTreeView *treeview,
-			GtkTreePath *selected_path,
-			EvSidebarLinks *sidebar)
+check_menu_sensitivity (EvSidebarLinks *sidebar,
+			GtkTreeListRow *selected_row)
 {
-	GtkTreeModel *model;
-	GtkTreeIter iter;
-	GtkTreeIter parent;
-	gboolean expand_under_sensitive = FALSE;
-	static gboolean is_list = FALSE;
-	static gboolean is_list_is_set = FALSE;
+	GtkTreeListRow *row;
+	gboolean has_children = FALSE;
+	gboolean all_collapsed = TRUE;
+	guint i;
 
-	model = sidebar->priv->model;
-
-	/* Disable 'Collapse/Expand all' when tree has no depth, i.e. it's
-	 * a plain list. Only calculate it once as tree doesn't change. */
-	if (!is_list_is_set) {
-		is_list_is_set = TRUE;
-		if (model_is_plain_list (model)) {
-			is_list = TRUE;
-			ev_sidebar_links_set_action_enabled (sidebar, "collapse-all", FALSE);
-			ev_sidebar_links_set_action_enabled (sidebar, "expand-all", FALSE);
-			ev_sidebar_links_set_action_enabled (sidebar, "expand-element", FALSE);
-		}
+	for (i = 0; (row = get_child_row (sidebar, NULL, i)) != NULL; i++) {
+		if (gtk_tree_list_row_is_expandable (row))
+			has_children = TRUE;
+		if (gtk_tree_list_row_get_expanded (row))
+			all_collapsed = FALSE;
+		g_object_unref (row);
 	}
 
-	if (!selected_path) {
-		ev_sidebar_links_set_action_enabled (sidebar, "print-section", FALSE);
-		ev_sidebar_links_set_action_enabled (sidebar, "expand-element", FALSE);
-	}
-
-	if (is_list || !selected_path)
-		return;
-
-	ev_sidebar_links_set_action_enabled (sidebar, "print-section", TRUE);
-
+	ev_sidebar_links_set_action_enabled (sidebar, "collapse-all", !all_collapsed);
+	ev_sidebar_links_set_action_enabled (sidebar, "expand-all", has_children);
+	ev_sidebar_links_set_action_enabled (sidebar, "print-section", selected_row != NULL);
 	/* Enable 'Expand under this' only when 'this' element has any child */
-	gtk_tree_model_get_iter (model, &parent, selected_path);
-	if (gtk_tree_model_iter_children (model, &iter, &parent)) {
-		expand_under_sensitive = TRUE;
-	}
-
-	ev_sidebar_links_set_action_enabled (sidebar, "expand-element", expand_under_sensitive);
-
-	/* If we're in collapsed all state, then disable 'collapse all' action */
-	if (gtk_tree_path_get_depth (selected_path) == 1) {
-		gboolean all_collapsed = TRUE;
-		gtk_tree_model_get_iter_first (model, &iter);
-		do {
-			if (gtk_tree_model_iter_has_child (model, &iter)) {
-				GtkTreePath *path;
-
-				path = gtk_tree_model_get_path (model, &iter);
-				if (gtk_tree_view_row_expanded (treeview, path)) {
-					all_collapsed = FALSE;
-					gtk_tree_path_free (path);
-					break;
-				}
-				gtk_tree_path_free (path);
-			}
-		} while (gtk_tree_model_iter_next (model, &iter));
-		ev_sidebar_links_set_action_enabled (sidebar, "collapse-all", !all_collapsed);
-	} else
-		ev_sidebar_links_set_action_enabled (sidebar, "collapse-all", TRUE);
-}
-
-static gboolean
-path_is_selected (GtkTreeView *treeview,
-                 GtkTreePath *path)
-{
-       GtkTreeModel *model;
-       GtkTreeSelection *selection;
-       GtkTreeIter iter;
-
-       model = gtk_tree_view_get_model (treeview);
-       selection = gtk_tree_view_get_selection (treeview);
-       return gtk_tree_model_get_iter (model, &iter, path) &&
-              gtk_tree_selection_iter_is_selected (selection, &iter);
+	ev_sidebar_links_set_action_enabled (sidebar, "expand-element",
+					     selected_row != NULL &&
+					     gtk_tree_list_row_is_expandable (selected_row));
 }
 
 static void
@@ -397,382 +492,131 @@ button_press_cb (GtkGestureClick	*self,
 		 gdouble		 y,
 		 gpointer		 user_data)
 {
-	GdkEvent *event;
-	GtkTreePath *path;
-	EvSidebarLinksPrivate *priv = EV_SIDEBAR_LINKS (user_data)->priv;
+	EvSidebarLinks *sidebar_links = EV_SIDEBAR_LINKS (user_data);
+	EvSidebarLinksPrivate *priv = sidebar_links->priv;
+	GtkWidget *widget, *expander;
+	GtkTreeListRow *row;
 
-	event = gtk_event_controller_get_current_event (GTK_EVENT_CONTROLLER (self));
+	widget = gtk_widget_pick (priv->list_view, x, y, GTK_PICK_DEFAULT);
+	if (widget == NULL || widget == priv->list_view)
+		return;
 
-	if (gdk_button_event_get_button (event) == GDK_BUTTON_SECONDARY) {
-	        if (gtk_tree_view_get_path_at_pos (GTK_TREE_VIEW (priv->tree_view),
-        	                                   x,
-                	                           y,
-	                                           &path,
-        	                                   NULL, NULL, NULL)) {
-			if (! path_is_selected (GTK_TREE_VIEW (priv->tree_view), path))
-				path = NULL;
+	/* The padding of a row is outside its expander */
+	expander = gtk_widget_get_ancestor (widget, GTK_TYPE_TREE_EXPANDER);
+	if (expander == NULL)
+		expander = gtk_widget_get_first_child (widget);
 
-			check_menu_sensitivity (GTK_TREE_VIEW (priv->tree_view), path, EV_SIDEBAR_LINKS (user_data));
+	row = gtk_tree_expander_get_list_row (GTK_TREE_EXPANDER (expander));
+	check_menu_sensitivity (sidebar_links,
+				row == get_selected_row (sidebar_links) ? row : NULL);
 
-			gtk_popover_set_pointing_to (GTK_POPOVER (priv->popup), &(const GdkRectangle){ x, y, 0, 0 });
-			gtk_popover_popup (GTK_POPOVER (priv->popup));
-
-			gtk_tree_path_free (path);
-		}
-	}
+	gtk_popover_set_pointing_to (GTK_POPOVER (priv->popup), &(const GdkRectangle){ x, y, 0, 0 });
+	gtk_popover_popup (GTK_POPOVER (priv->popup));
 }
 
-/**
- * remove_path_descendants:
- * @metadata_index: the contents of either "index-expand" or "index-collapse" metadata elements.
- * @path: Path entry to search and remove its descendants.
- *
- * Searches for descendants of @path in @metadata_index and removes them.
- *
- * Returns: New string with descendants removed, or %NULL if no descendants were found.
- */
-static gchar *
-remove_path_descendants (const gchar *metadata_index, GtkTreePath *path)
+/* Saves the rows that the user expands and collapses */
+static void
+row_expanded_cb (GtkTreeListRow *row,
+		 GParamSpec     *pspec,
+		 EvSidebarLinks *sidebar_links)
 {
-	gchar *path_str, *path_token, *tmp, *haystack, *ret;
-	gboolean first_iteration;
+	EvMetadata *metadata = get_metadata (sidebar_links);
+	g_autoptr (EvOutlineItem) item = NULL;
+	g_autoptr (GHashTable) expanded = NULL;
+	g_autoptr (GHashTable) collapsed = NULL;
+	g_autofree gchar *path = NULL;
 
-	ret = NULL;
-	path_str = gtk_tree_path_to_string (path);
-	path_token = g_strconcat ("|", path_str, ":", NULL);
-	tmp = g_strstr_len (metadata_index, -1, path_token);
-	haystack = (gchar *) metadata_index;
-	for (first_iteration = TRUE; tmp; tmp = g_strstr_len (haystack, -1, path_token)) {
-		gchar *needle, *separator;
+	/* The rows below a collapsed one are gone, so they are not expandable */
+	if (sidebar_links->priv->updating || metadata == NULL ||
+	    !gtk_tree_list_row_is_expandable (row))
+		return;
 
-		separator = g_strstr_len (tmp + 1, -1, "|");
-		needle = g_strndup (tmp, (gssize) (separator - tmp));
-		ret = ev_str_replace (haystack, needle, "");
-		if (!strcmp (ret, "|")) {
-			g_free (ret);
-			ret = g_strdup ("");
+	item = gtk_tree_list_row_get_item (row);
+	path = get_path (sidebar_links, row);
+	expanded = load_paths (metadata, "index-expand");
+	collapsed = load_paths (metadata, "index-collapse");
+
+	if (gtk_tree_list_row_get_expanded (row)) {
+		g_hash_table_remove (collapsed, path);
+		/* if it's already marked "expand" by the pdf producer, we'll use that
+		 * and so no need to add it to 'index_expand' */
+		if (!ev_outline_item_get_expand (item))
+			g_hash_table_add (expanded, g_steal_pointer (&path));
+	} else {
+		g_autofree gchar *prefix = g_strconcat (path, ":", NULL);
+		GHashTableIter iter;
+		gpointer key;
+
+		/* The rows below it are collapsed too */
+		g_hash_table_remove (expanded, path);
+		g_hash_table_iter_init (&iter, expanded);
+		while (g_hash_table_iter_next (&iter, &key, NULL)) {
+			if (g_str_has_prefix (key, prefix))
+				g_hash_table_iter_remove (&iter);
 		}
-		/* Purpose of 'first_iteration' is so that, just in the first iteration, we don't
-		 * free 'haystack'. In first iteration, 'haystack' references const char data, while
-		 * subsequent iterations will reference allocated char data. This optimization is to
-		 * avoid an initial g_strdup() of the passed in 'const gchar *metadata_index' string,
-		 * which can be large in documents with big outlines. */
-		if (!first_iteration)
-			g_free (haystack);
-		else
-			first_iteration = FALSE;
-		haystack = ret;
-		g_free (needle);
+
+		if (ev_outline_item_get_expand (item))
+			g_hash_table_add (collapsed, g_steal_pointer (&path));
 	}
 
-	g_free (path_token);
-	g_free (path_str);
-
-	return ret;
+	save_paths (metadata, "index-expand", expanded);
+	save_paths (metadata, "index-collapse", collapsed);
 }
 
-/**
- * remove_path:
- * @metadata_index: the contents of either "index-expand" or "index-collapse" metadata elements.
- * @path: Path entry to remove from @metadata_index
- *
- * Returns: New string which is @metadata_index with @path removed, or %NULL if @path was not found.
- */
-static gchar *
-remove_path (const gchar *metadata_index, GtkTreePath *path)
+static void
+collapse_automatic_row (GtkTreeListRow *row,
+			EvOutlineItem  *item,
+			const gchar    *path,
+			gpointer        expanded)
 {
-	gchar *path_str, *path_token;
-	gchar *ret;
-
-	ret = NULL;
-	path_str = gtk_tree_path_to_string (path);
-	path_token = g_strconcat ("|", path_str, "|", NULL);
-
-	if (g_strstr_len (metadata_index, -1, path_token)) {
-		ret = ev_str_replace (metadata_index, path_token, "|");
-		if (!strcmp (ret, "|")) {
-			g_free (ret);
-			ret = g_strdup ("");
-		}
-	}
-	g_free (path_str);
-	g_free (path_token);
-
-	return ret;
+	if (!ev_outline_item_get_expand (item) && !g_hash_table_contains (expanded, path))
+		gtk_tree_list_row_set_expanded (row, FALSE);
 }
 
-/* Metadata keys 'index-expand' and 'index-collapse' are explained
- * in the main comment of row_collapsed_cb() function. */
-static gboolean
-row_expanded_cb (GtkTreeView  *tree_view,
-		 GtkTreeIter  *expanded_iter,
-		 GtkTreePath  *expanded_path,
-		 gpointer      data)
-{
-	EvSidebarLinks *ev_sidebar_links;
-	EvSidebarLinksPrivate *priv;
-	GtkNative *window;
-	EvMetadata *metadata;
-	gchar *index_collapse, *index_expand, *new_index;
-	gboolean expand;
-
-	ev_sidebar_links = EV_SIDEBAR_LINKS (data);
-	priv = ev_sidebar_links->priv;
-
-	window = gtk_widget_get_native (GTK_WIDGET (ev_sidebar_links));
-	if (!EV_IS_WINDOW (window)) {
-		g_warning ("Could not find EvWindow metadata, index_{expand,collapse} metadata won't be saved");
-		return GDK_EVENT_PROPAGATE;
-	}
-
-	metadata = ev_window_get_metadata (EV_WINDOW (window));
-	if (metadata == NULL)
-		return GDK_EVENT_PROPAGATE;
-
-	index_collapse = NULL;
-	/* If expanded row is in 'index_collapse' we remove it from there. */
-	if (ev_metadata_get_string (metadata, "index-collapse", &index_collapse)) {
-		new_index = remove_path (index_collapse, expanded_path);
-		if (new_index) {
-			ev_metadata_set_string (metadata, "index-collapse", new_index);
-			g_free (new_index);
-		}
-	}
-
-	gtk_tree_model_get (priv->model, expanded_iter,
-			    EV_DOCUMENT_LINKS_COLUMN_EXPAND, &expand,
-			    -1);
-	/* if it's already marked "expand" by the pdf producer, we'll use that
-	 * and so no need to add it to 'index_expand' */
-	if (!expand) {
-		gchar *path, *path_token;
-
-		path = gtk_tree_path_to_string (expanded_path);
-		path_token = g_strconcat ("|", path, "|", NULL);
-		index_expand = NULL;
-
-		if (ev_metadata_get_string (metadata, "index-expand", &index_expand)) {
-			/* If it's not in 'index_expand' we add it */
-			if (g_strstr_len (index_expand, -1, path_token) == NULL) {
-				if (!strcmp (index_expand, ""))
-					new_index = g_strconcat (index_expand, path_token, NULL);
-				else
-					new_index = g_strconcat (index_expand, path_token + 1, NULL);
-
-				ev_metadata_set_string (metadata, "index-expand", new_index);
-				g_free (new_index);
-			}
-		} else
-			ev_metadata_set_string (metadata, "index-expand", path_token);
-
-		g_free (path_token);
-		g_free (path);
-	}
-
-	return GDK_EVENT_PROPAGATE;
-}
-
-/* Metadata key 'index-expand' is a string containing the GtkTreePath's that the user
- * has explicitly expanded, except those already marked expanded by the pdf producer
- * data. The string is like "|path1|path2|path3|" (starting and ending in pipe).
- * A case with only one element would be "|path1|". Case with no elements would be
- * the empty string "". This is to facilitate the search of the paths.
- *
- * Metadata key 'index-collapse' is a string containing the GtkTreePath's that the
- * pdf producer data had them marked as expanded but the user has explicitly collapsed
- * them. The string format is the same as in 'index-expand'. */
-static gboolean
-row_collapsed_cb (GtkTreeView *tree_view,
-		  GtkTreeIter *collapsed_iter,
-		  GtkTreePath *collapsed_path,
-		  gpointer     data)
-{
-	GtkNative *window;
-	EvMetadata *metadata;
-	EvSidebarLinks *ev_sidebar_links;
-	EvSidebarLinksPrivate *priv;
-	gchar *index_expand, *index_collapse, *new_index;
-	gboolean expand;
-
-	ev_sidebar_links = EV_SIDEBAR_LINKS (data);
-	priv = ev_sidebar_links->priv;
-
-	window = gtk_widget_get_native (GTK_WIDGET (ev_sidebar_links));
-	if (!EV_IS_WINDOW (window)) {
-		g_warning ("Could not find EvWindow metadata, index_{expand,collapse} metadata won't be saved");
-		return GDK_EVENT_PROPAGATE;
-	}
-
-	metadata = ev_window_get_metadata (EV_WINDOW (window));
-	if (metadata == NULL)
-		return GDK_EVENT_PROPAGATE;
-
-	index_expand = NULL;
-	/* If collapsed row is in 'index_expand' we remove it from there and also its descendants rows */
-	if (ev_metadata_get_string (metadata, "index-expand", &index_expand)) {
-		gchar *tmp;
-		new_index = remove_path (index_expand, collapsed_path);
-		if (new_index) {
-			tmp = remove_path_descendants (new_index, collapsed_path);
-			if (tmp) {
-				ev_metadata_set_string (metadata, "index-expand", tmp);
-				g_free (tmp);
-			} else {
-				ev_metadata_set_string (metadata, "index-expand", new_index);
-			}
-			g_free (new_index);
-		} else {
-			tmp = remove_path_descendants (index_expand, collapsed_path);
-			if (tmp) {
-				ev_metadata_set_string (metadata, "index-expand", tmp);
-				g_free (tmp);
-			}
-		}
-	}
-
-	gtk_tree_model_get (priv->model, collapsed_iter,
-			    EV_DOCUMENT_LINKS_COLUMN_EXPAND, &expand,
-			    -1);
-	/* We only add the collapsed row to 'index_collapse' if the row
-	 * was marked expanded by the pdf producer data. */
-	if (expand) {
-		gchar *path, *path_token;
-		path = gtk_tree_path_to_string (collapsed_path);
-		path_token = g_strconcat ("|", path, "|", NULL);
-		index_collapse = NULL;
-		if (ev_metadata_get_string (metadata, "index-collapse", &index_collapse)) {
-			/* If collapsed row is not in 'index_collapse' we add it. */
-			if (g_strstr_len (index_collapse, -1, path_token) == NULL) {
-				if (!index_expand || !strcmp (index_expand, ""))
-					new_index = g_strconcat (index_collapse, path_token, NULL);
-				else
-					new_index = g_strconcat (index_collapse, path_token + 1, NULL);
-
-				ev_metadata_set_string (metadata, "index-collapse", new_index);
-				g_free (new_index);
-			}
-		}
-		else
-			ev_metadata_set_string (metadata, "index-collapse", path_token);
-
-		g_free (path);
-		g_free (path_token);
-	}
-
-	return GDK_EVENT_PROPAGATE;
-}
-
-/* This function recursively collapses all rows except those marked EXPAND
+/* This function collapses all rows except those marked EXPAND
  * by the pdf producer and those expanded explicitly by the user (which
  * are stored in metadata "index-expand" key).
  *
  * The final purpose is to close all rows that were automatically expanded
  * by ev_sidebar_links_set_current_page() function (which automatically
- * expands rows according to current page in view).
- *
- * As the 'collapse' action is only meaningful in rows that have children,
- * we only traverse those. */
+ * expands rows according to current page in view). */
 static void
-collapse_recursive (GtkTreeView  *tree_view,
-		    GtkTreeModel *model,
-		    GtkTreeIter  *parent,
-		    const gchar  *index_expand)
+collapse_automatic_rows (EvSidebarLinks *sidebar_links)
 {
-	GtkTreePath *path;
-	GtkTreeIter iter;
-	gboolean expand;
+	g_autoptr (GHashTable) expanded = load_paths (get_metadata (sidebar_links), "index-expand");
 
-	if (gtk_tree_model_iter_children (model, &iter, parent)) {
-		do {
-			if (!gtk_tree_model_iter_has_child (model, &iter))
-				continue;
-
-			gtk_tree_model_get (model, &iter,
-					    EV_DOCUMENT_LINKS_COLUMN_EXPAND, &expand,
-					    -1);
-			if (expand)
-				continue;
-
-			path = gtk_tree_model_get_path (model, &iter);
-			if (gtk_tree_view_row_expanded (tree_view, path)) {
-				if (index_expand == NULL)
-					gtk_tree_view_collapse_row (tree_view, path);
-				else {
-					gchar *path_str, *path_token;
-
-					path_str = gtk_tree_path_to_string (path);
-					path_token = g_strconcat ("|", path_str, "|", NULL);
-
-					if (!g_strstr_len (index_expand, -1, path_token))
-						gtk_tree_view_collapse_row (tree_view, path);
-
-					g_free (path_str);
-					g_free (path_token);
-				}
-			}
-			gtk_tree_path_free (path);
-			collapse_recursive (tree_view, model, &iter, index_expand);
-		} while (gtk_tree_model_iter_next (model, &iter));
-	}
+	foreach_parent_row (sidebar_links, NULL, NULL, collapse_automatic_row, expanded);
 }
 
 static void
-sidebar_collapse_recursive (EvSidebarLinks *sidebar_links)
+collapse_row (GtkTreeListRow *row,
+	      EvOutlineItem  *item,
+	      const gchar    *path,
+	      gpointer        data)
 {
-	EvSidebarLinksPrivate *priv;
-	GtkNative *window;
-	EvMetadata *metadata;
-	gchar *index_expand;
-
-	priv = sidebar_links->priv;
-
-	window = gtk_widget_get_native (GTK_WIDGET (sidebar_links));
-	index_expand = NULL;
-	if (EV_IS_WINDOW (window)) {
-		metadata = ev_window_get_metadata (EV_WINDOW (window));
-		if (metadata)
-			ev_metadata_get_string (metadata, "index-expand", &index_expand);
-	}
-
-	g_signal_handlers_block_by_func (priv->tree_view, row_collapsed_cb, sidebar_links);
-	collapse_recursive (GTK_TREE_VIEW (priv->tree_view), priv->model, NULL, index_expand);
-	g_signal_handlers_unblock_by_func (priv->tree_view, row_collapsed_cb, sidebar_links);
+	gtk_tree_list_row_set_expanded (row, FALSE);
 }
 
+/* Adds the paths of the items that the pdf producer marked as expanded */
 static void
-collapse_all_recursive (GtkTreeView  *tree_view,
-			GtkTreeModel *model,
-			GtkTreeIter  *parent,
-			GString *index_collapse)
+add_expand_paths (GListModel  *model,
+		  const gchar *parent_path,
+		  GHashTable  *paths)
 {
-	GtkTreePath *path;
-	gchar *path_str;
-	GtkTreeIter iter;
-	gboolean expand;
+	guint i;
 
-	if (gtk_tree_model_iter_children (model, &iter, parent)) {
-		do {
-			if (!gtk_tree_model_iter_has_child (model, &iter))
-				continue;
+	for (i = 0; i < g_list_model_get_n_items (model); i++) {
+		g_autoptr (EvOutlineItem) item = g_list_model_get_item (model, i);
+		GListModel *children = ev_outline_item_get_children (item);
+		g_autofree gchar *path = NULL;
 
-			gtk_tree_model_get (model, &iter,
-					    EV_DOCUMENT_LINKS_COLUMN_EXPAND, &expand,
-					    -1);
+		if (children == NULL)
+			continue;
 
-			path = gtk_tree_model_get_path (model, &iter);
-			if (gtk_tree_view_row_expanded (tree_view, path))
-				gtk_tree_view_collapse_row (tree_view, path);
-
-			if (expand && index_collapse) {
-				path_str = gtk_tree_path_to_string (path);
-				g_string_append (index_collapse, path_str);
-				g_string_append (index_collapse, "|");
-				g_free (path_str);
-			}
-			gtk_tree_path_free (path);
-
-			collapse_all_recursive (tree_view, model, &iter, index_collapse);
-		} while (gtk_tree_model_iter_next (model, &iter));
+		path = build_path (parent_path, i);
+		add_expand_paths (children, path, paths);
+		if (ev_outline_item_get_expand (item))
+			g_hash_table_add (paths, g_steal_pointer (&path));
 	}
 }
 
@@ -782,84 +626,26 @@ ev_links_popup_cmd_collapse_all (GSimpleAction *action,
 				 gpointer       user_data)
 {
 	EvSidebarLinks *sidebar_links = EV_SIDEBAR_LINKS (user_data);
-	EvSidebarLinksPrivate *priv = sidebar_links->priv;
-	GtkNative *window;
-	EvMetadata *metadata;
-	GString *index_collapse = NULL;
+	EvMetadata *metadata = get_metadata (sidebar_links);
+	g_autoptr (GHashTable) paths = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
 
-	window = gtk_widget_get_native (GTK_WIDGET (sidebar_links));
-	if (EV_IS_WINDOW (window)) {
-		metadata = ev_window_get_metadata (EV_WINDOW (window));
-		if (metadata) {
-			ev_metadata_set_string (metadata, "index-expand", "");
-			index_collapse = g_string_sized_new (GSTRING_INIT_SIZE);
-			g_string_append (index_collapse, "|");
-		}
-	}
+	foreach_parent_row (sidebar_links, NULL, NULL, collapse_row, NULL);
 
-	g_signal_handlers_block_by_func (priv->tree_view, row_collapsed_cb, sidebar_links);
-	collapse_all_recursive (GTK_TREE_VIEW (priv->tree_view), priv->model, NULL, index_collapse);
-	g_signal_handlers_unblock_by_func (priv->tree_view, row_collapsed_cb, sidebar_links);
-
-	if (index_collapse && strcmp (index_collapse->str, "|")) {
-		ev_metadata_set_string (metadata, "index-collapse", index_collapse->str);
-		g_string_free (index_collapse, TRUE);
-	} else if (index_collapse) {
-		ev_metadata_set_string (metadata, "index-collapse", "");
-		g_string_free (index_collapse, TRUE);
-	}
+	if (metadata != NULL)
+		ev_metadata_set_string (metadata, "index-expand", "");
+	add_expand_paths (sidebar_links->priv->model, NULL, paths);
+	save_paths (metadata, "index-collapse", paths);
 }
 
 static void
-expand_all_recursive (GtkTreeView  *tree_view,
-		      GtkTreeModel *model,
-		      GtkTreeIter  *parent,
-		      GString *index_expand,
-		      gboolean index_expand_started_empty)
+expand_row (GtkTreeListRow *row,
+	    EvOutlineItem  *item,
+	    const gchar    *path,
+	    gpointer        expanded)
 {
-	GtkTreePath *path;
-	gchar *path_str;
-	GtkTreeIter iter;
-	gboolean expand;
-	gboolean already_added;
-
-	if (gtk_tree_model_iter_children (model, &iter, parent)) {
-		do {
-			if (!gtk_tree_model_iter_has_child (model, &iter))
-				continue;
-
-			gtk_tree_model_get (model, &iter,
-					    EV_DOCUMENT_LINKS_COLUMN_EXPAND, &expand,
-					    -1);
-
-			path = gtk_tree_model_get_path (model, &iter);
-			if (!gtk_tree_view_row_expanded (tree_view, path))
-				gtk_tree_view_expand_row (tree_view, path, FALSE);
-
-			if (!expand && index_expand) {
-				already_added = FALSE;
-				path_str = gtk_tree_path_to_string (path);
-				if (!index_expand_started_empty) {
-					gchar *path_token;
-					path_token = g_strconcat ("|", path_str, "|", NULL);
-
-					if (g_strstr_len (index_expand->str, -1, path_token))
-						already_added = TRUE;
-
-					g_free (path_token);
-				}
-
-				if (!already_added) {
-					g_string_append (index_expand, path_str);
-					g_string_append (index_expand, "|");
-				}
-				g_free (path_str);
-			}
-			gtk_tree_path_free (path);
-
-			expand_all_recursive (tree_view, model, &iter, index_expand, index_expand_started_empty);
-		} while (gtk_tree_model_iter_next (model, &iter));
-	}
+	gtk_tree_list_row_set_expanded (row, TRUE);
+	if (!ev_outline_item_get_expand (item))
+		g_hash_table_add (expanded, g_strdup (path));
 }
 
 static void
@@ -868,32 +654,14 @@ ev_links_popup_cmd_expand_all (GSimpleAction *action,
 			       gpointer       user_data)
 {
 	EvSidebarLinks *sidebar_links = EV_SIDEBAR_LINKS (user_data);
-	EvSidebarLinksPrivate *priv = sidebar_links->priv;
-	GtkNative *window;
-	EvMetadata *metadata;
-	GString *index_expand = NULL;
+	EvMetadata *metadata = get_metadata (sidebar_links);
+	g_autoptr (GHashTable) paths = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
 
-	window = gtk_widget_get_native (GTK_WIDGET (sidebar_links));
-	if (EV_IS_WINDOW (window)) {
-		metadata = ev_window_get_metadata (EV_WINDOW (window));
-		if (metadata) {
-			ev_metadata_set_string (metadata, "index-collapse", "");
-			index_expand = g_string_sized_new (GSTRING_INIT_SIZE);
-			g_string_append (index_expand, "|");
-		}
-	}
+	foreach_parent_row (sidebar_links, NULL, NULL, expand_row, paths);
 
-	g_signal_handlers_block_by_func (priv->tree_view, row_expanded_cb, sidebar_links);
-	expand_all_recursive (GTK_TREE_VIEW (priv->tree_view), priv->model, NULL, index_expand, TRUE);
-	g_signal_handlers_unblock_by_func (priv->tree_view, row_expanded_cb, sidebar_links);
-
-	if (index_expand && strcmp (index_expand->str, "|")) {
-		ev_metadata_set_string (metadata, "index-expand", index_expand->str);
-		g_string_free (index_expand, TRUE);
-	} else if (index_expand) {
-		ev_metadata_set_string (metadata, "index-expand", "");
-		g_string_free (index_expand, TRUE);
-	}
+	if (metadata != NULL)
+		ev_metadata_set_string (metadata, "index-collapse", "");
+	save_paths (metadata, "index-expand", paths);
 }
 
 static void
@@ -902,47 +670,20 @@ ev_links_popup_cmd_expand_element (GSimpleAction *action,
 				   gpointer       user_data)
 {
 	EvSidebarLinks *sidebar_links = EV_SIDEBAR_LINKS (user_data);
-	EvSidebarLinksPrivate *priv = sidebar_links->priv;
-	GtkNative *window;
-	GtkTreeView *treeview;
-	EvMetadata *metadata;
-	GtkTreeSelection *selection;
-	GtkTreeModel *model;
-	GtkTreePath *path;
-	GtkTreeIter iter;
-	GString *index_expand = NULL;
-	gchar *index_expand_chars;
+	EvMetadata *metadata = get_metadata (sidebar_links);
+	GtkTreeListRow *row = get_selected_row (sidebar_links);
+	g_autoptr (GHashTable) paths = NULL;
+	g_autofree gchar *path = NULL;
 
-	treeview = GTK_TREE_VIEW (priv->tree_view);
-	selection = gtk_tree_view_get_selection (treeview);
-
-	if (!gtk_tree_selection_get_selected (selection, &model, &iter))
+	if (row == NULL)
 		return;
 
-	path = gtk_tree_model_get_path (model, &iter);
-	if (!gtk_tree_view_row_expanded (treeview, path))
-		gtk_tree_view_expand_row (treeview, path, FALSE);
+	gtk_tree_list_row_set_expanded (row, TRUE);
 
-	window = gtk_widget_get_native (GTK_WIDGET (sidebar_links));
-	if (EV_IS_WINDOW (window)) {
-		metadata = ev_window_get_metadata (EV_WINDOW (window));
-		if (metadata) {
-			if (ev_metadata_get_string (metadata, "index-expand", &index_expand_chars))
-				index_expand = g_string_new (index_expand_chars);
-		}
-	}
-
-	g_signal_handlers_block_by_func (priv->tree_view, row_expanded_cb, sidebar_links);
-	expand_all_recursive (GTK_TREE_VIEW (priv->tree_view), model, &iter, index_expand, FALSE);
-	g_signal_handlers_unblock_by_func (priv->tree_view, row_expanded_cb, sidebar_links);
-
-	if (index_expand && strcmp (index_expand->str, index_expand_chars))
-		ev_metadata_set_string (metadata, "index-expand", index_expand->str);
-
-	if (index_expand)
-		g_string_free (index_expand, TRUE);
-
-	gtk_tree_path_free (path);
+	path = get_path (sidebar_links, row);
+	paths = load_paths (metadata, "index-expand");
+	foreach_parent_row (sidebar_links, row, path, expand_row, paths);
+	save_paths (metadata, "index-expand", paths);
 }
 
 static GActionGroup *
@@ -965,31 +706,95 @@ create_links_action_group (EvSidebarLinks *ev_sidebar_links) {
 	return G_ACTION_GROUP (group);
 }
 
+/* Double click and Enter */
+static void
+row_activated_callback (GtkListView *list_view,
+			guint        position,
+			gpointer     user_data)
+{
+	g_autoptr (GtkTreeListRow) row = NULL;
+
+	row = g_list_model_get_item (G_LIST_MODEL (gtk_list_view_get_model (list_view)), position);
+	gtk_tree_list_row_set_expanded (row, !gtk_tree_list_row_get_expanded (row));
+}
+
+static void
+row_setup_cb (GtkSignalListItemFactory *factory,
+	      GtkListItem              *list_item,
+	      EvSidebarLinks           *sidebar_links)
+{
+	GtkWidget *expander = gtk_tree_expander_new ();
+	GtkWidget *box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 6);
+	GtkWidget *title = gtk_label_new (NULL);
+	GtkWidget *page_label = gtk_label_new (NULL);
+	g_autoptr (PangoAttrList) attrs = pango_attr_list_new ();
+
+	gtk_label_set_ellipsize (GTK_LABEL (title), PANGO_ELLIPSIZE_END);
+	gtk_label_set_xalign (GTK_LABEL (title), 0.0);
+	gtk_widget_set_hexpand (title, TRUE);
+
+	pango_attr_list_insert (attrs, pango_attr_style_new (PANGO_STYLE_ITALIC));
+	gtk_label_set_attributes (GTK_LABEL (page_label), attrs);
+	gtk_label_set_ellipsize (GTK_LABEL (page_label), PANGO_ELLIPSIZE_MIDDLE);
+	gtk_label_set_width_chars (GTK_LABEL (page_label), 7);
+	gtk_label_set_xalign (GTK_LABEL (page_label), 1.0);
+
+	gtk_box_append (GTK_BOX (box), title);
+	gtk_box_append (GTK_BOX (box), page_label);
+	gtk_tree_expander_set_child (GTK_TREE_EXPANDER (expander), box);
+	gtk_accessible_update_relation (GTK_ACCESSIBLE (expander),
+					GTK_ACCESSIBLE_RELATION_LABELLED_BY, title, page_label, NULL,
+					-1);
+
+	/* The expander has the focus, to expand the row with the keyboard */
+	gtk_list_item_set_focusable (list_item, FALSE);
+	gtk_list_item_set_child (list_item, expander);
+}
+
+static void
+row_bind_cb (GtkSignalListItemFactory *factory,
+	     GtkListItem              *list_item,
+	     EvSidebarLinks           *sidebar_links)
+{
+	GtkTreeExpander *expander = GTK_TREE_EXPANDER (gtk_list_item_get_child (list_item));
+	GtkTreeListRow *row = gtk_list_item_get_item (list_item);
+	g_autoptr (EvOutlineItem) item = gtk_tree_list_row_get_item (row);
+	GtkWidget *title = gtk_widget_get_first_child (gtk_tree_expander_get_child (expander));
+	GtkWidget *page_label = gtk_widget_get_next_sibling (title);
+
+	gtk_tree_expander_set_list_row (expander, row);
+	gtk_label_set_text (GTK_LABEL (title), ev_outline_item_get_title (item));
+	gtk_widget_set_tooltip_text (GTK_WIDGET (expander), ev_outline_item_get_title (item));
+	gtk_label_set_text (GTK_LABEL (page_label), ev_outline_item_get_page_label (item));
+
+	g_signal_connect (row, "notify::expanded",
+			  G_CALLBACK (row_expanded_cb), sidebar_links);
+}
+
+static void
+row_unbind_cb (GtkSignalListItemFactory *factory,
+	       GtkListItem              *list_item,
+	       EvSidebarLinks           *sidebar_links)
+{
+	GtkTreeExpander *expander = GTK_TREE_EXPANDER (gtk_list_item_get_child (list_item));
+
+	g_signal_handlers_disconnect_by_func (gtk_list_item_get_item (list_item),
+					      row_expanded_cb, sidebar_links);
+	gtk_tree_expander_set_list_row (expander, NULL);
+}
+
 static void
 ev_sidebar_links_init (EvSidebarLinks *ev_sidebar_links)
 {
 	EvSidebarLinksPrivate *priv;
-	GtkTreeModel *model;
-	GtkTreeIter iter;
-	gchar *markup;
 
-	priv = ev_sidebar_links_get_instance_private (ev_sidebar_links);;
+	priv = ev_sidebar_links_get_instance_private (ev_sidebar_links);
 	ev_sidebar_links->priv = priv;
 
 	gtk_widget_init_template (GTK_WIDGET (ev_sidebar_links));
 
 	priv->group = create_links_action_group (ev_sidebar_links);
 	gtk_widget_insert_action_group (priv->popup, "links", priv->group);
-
-	model = gtk_tree_view_get_model (GTK_TREE_VIEW (priv->tree_view));
-	gtk_list_store_append (GTK_LIST_STORE (model), &iter);
-	markup = g_strdup_printf ("<span size=\"larger\" style=\"italic\">%s</span>", _("Loading…"));
-	gtk_list_store_set (GTK_LIST_STORE (model), &iter,
-			    EV_DOCUMENT_LINKS_COLUMN_MARKUP, markup,
-			    EV_DOCUMENT_LINKS_COLUMN_EXPAND, FALSE,
-			    EV_DOCUMENT_LINKS_COLUMN_LINK, NULL,
-			    -1);
-	g_free (markup);
 }
 
 static void
@@ -1009,12 +814,16 @@ ev_sidebar_links_class_init (EvSidebarLinksClass *ev_sidebar_links_class)
 
 	gtk_widget_class_set_template_from_resource (widget_class,
 			"/org/gnome/evince/ui/sidebar-links.ui");
-	gtk_widget_class_bind_template_child_private (widget_class, EvSidebarLinks, tree_view);
+	gtk_widget_class_bind_template_child_private (widget_class, EvSidebarLinks, list_view);
+	gtk_widget_class_bind_template_child_private (widget_class, EvSidebarLinks, selection);
 	gtk_widget_class_bind_template_child_private (widget_class, EvSidebarLinks, popup);
 
 	gtk_widget_class_bind_template_callback (widget_class, button_press_cb);
-	gtk_widget_class_bind_template_callback (widget_class, row_collapsed_cb);
-	gtk_widget_class_bind_template_callback (widget_class, row_expanded_cb);
+	gtk_widget_class_bind_template_callback (widget_class, row_activated_callback);
+	gtk_widget_class_bind_template_callback (widget_class, row_bind_cb);
+	gtk_widget_class_bind_template_callback (widget_class, row_setup_cb);
+	gtk_widget_class_bind_template_callback (widget_class, row_unbind_cb);
+	gtk_widget_class_bind_template_callback (widget_class, selection_changed_callback);
 
 	signals[LINK_ACTIVATED] = g_signal_new ("link-activated",
 			 G_TYPE_FROM_CLASS (g_object_class),
@@ -1029,8 +838,8 @@ ev_sidebar_links_class_init (EvSidebarLinksClass *ev_sidebar_links_class)
 					 g_param_spec_object ("model",
 							      "Model",
 							      "Current Model",
-							      GTK_TYPE_TREE_MODEL,
-							      G_PARAM_READWRITE |
+							      G_TYPE_LIST_MODEL,
+							      G_PARAM_READABLE |
 							      G_PARAM_STATIC_STRINGS));
 
 	g_object_class_override_property (g_object_class, PROP_WIDGET, "main-widget");
@@ -1061,57 +870,74 @@ page_link_tree_search_best_page (gpointer page_ptr, EvSidebarLinkPageSearch* dat
 	return data->page - page;
 }
 
+static gboolean
+row_is_visible (EvSidebarLinks *sidebar_links,
+		GtkTreeListRow *row)
+{
+	GtkWidget *list_view = sidebar_links->priv->list_view;
+	GtkWidget *child;
+
+	for (child = gtk_widget_get_first_child (list_view);
+	     child != NULL;
+	     child = gtk_widget_get_next_sibling (child)) {
+		GtkWidget *expander = gtk_widget_get_first_child (child);
+		graphene_rect_t bounds;
+
+		if (GTK_IS_TREE_EXPANDER (expander) &&
+		    gtk_tree_expander_get_list_row (GTK_TREE_EXPANDER (expander)) == row)
+			/* A new row has no size until the next frame */
+			return gtk_widget_get_height (child) > 0 &&
+				gtk_widget_compute_bounds (child, list_view, &bounds) &&
+				bounds.origin.y < gtk_widget_get_height (list_view) &&
+				bounds.origin.y + bounds.size.height > 0;
+	}
+
+	return FALSE;
+}
+
 static void
 ev_sidebar_links_set_current_page (EvSidebarLinks *sidebar_links,
 				   gint            current_page)
 {
-	GtkTreeSelection *selection;
-	GtkTreeView *tree_view;
-	GtkTreePath *path;
-	GtkTreePath *start_path = NULL;
-	GtkTreePath *end_path = NULL;
+	EvSidebarLinksPrivate *priv = sidebar_links->priv;
+	g_autoptr (GtkTreeListRow) shown_row = NULL;
+	g_autoptr (GtkTreeListRow) row = NULL;
 	EvSidebarLinkPageSearch search_data;
+	const gchar *path;
 
-	/* Widget is not currently visible */
-	if (!gtk_widget_is_visible (GTK_WIDGET (sidebar_links)))
+	/* Widget is not currently visible, or the outline is being loaded */
+	if (!gtk_widget_is_visible (GTK_WIDGET (sidebar_links)) ||
+	    gtk_single_selection_get_model (priv->selection) == NULL)
 		return;
 
 	search_data.page = current_page;
 	search_data.best_existing = G_MININT;
 
-	path = g_tree_search (sidebar_links->priv->page_link_tree, (GCompareFunc) page_link_tree_search_best_page, &search_data);
+	path = g_tree_search (priv->page_link_tree, (GCompareFunc) page_link_tree_search_best_page, &search_data);
 	/* No direct hit, try a lookup on the best match. */
 	if (!path)
-		path = g_tree_lookup (sidebar_links->priv->page_link_tree, GINT_TO_POINTER (search_data.best_existing));
+		path = g_tree_lookup (priv->page_link_tree, GINT_TO_POINTER (search_data.best_existing));
 
 	/* Still no hit, give up. */
 	if (!path)
 		return;
 
-	tree_view = GTK_TREE_VIEW (sidebar_links->priv->tree_view);
-	selection = gtk_tree_view_get_selection (tree_view);
-
-	g_signal_handler_block (selection, sidebar_links->priv->selection_id);
-	g_signal_handler_block (sidebar_links->priv->tree_view, sidebar_links->priv->row_activated_id);
-	g_signal_handlers_block_by_func (sidebar_links->priv->tree_view, row_expanded_cb, sidebar_links);
+	priv->updating = TRUE;
 
 	/* To mimic previous auto-expand behaviour, let's collapse at the moment when path is 'not
-	 * visible', and thus will be revealed and focused at the start of treeview visible range */
-	if (gtk_tree_view_get_visible_range (tree_view, &start_path, &end_path) &&
-	    (gtk_tree_path_compare (path, start_path) < 0 || gtk_tree_path_compare (path, end_path) > 0))
-		sidebar_collapse_recursive (sidebar_links);
+	 * visible', and thus will be revealed */
+	shown_row = get_row (sidebar_links, path, FALSE);
+	if (!row_is_visible (sidebar_links, shown_row))
+		collapse_automatic_rows (sidebar_links);
 
-	/* This function also scrolls the tree_view to reveal 'path' */
-	gtk_tree_view_expand_to_path (tree_view, path);
-	/* This functions marks 'path' selected */
-	gtk_tree_view_set_cursor (tree_view, path, NULL, FALSE);
+	row = get_row (sidebar_links, path, TRUE);
+	gtk_tree_list_row_set_expanded (row, TRUE);
+	gtk_list_view_scroll_to (GTK_LIST_VIEW (priv->list_view),
+				 gtk_tree_list_row_get_position (row),
+				 GTK_LIST_SCROLL_SELECT | GTK_LIST_SCROLL_FOCUS,
+				 NULL);
 
-	g_signal_handler_unblock (selection, sidebar_links->priv->selection_id);
-	g_signal_handler_unblock (sidebar_links->priv->tree_view, sidebar_links->priv->row_activated_id);
-	g_signal_handlers_unblock_by_func (sidebar_links->priv->tree_view, row_expanded_cb, sidebar_links);
-
-	gtk_tree_path_free (start_path);
-	gtk_tree_path_free (end_path);
+	priv->updating = FALSE;
 }
 
 static void
@@ -1122,68 +948,49 @@ update_page_callback (EvSidebarLinks *sidebar_links,
 	ev_sidebar_links_set_current_page (sidebar_links, new_page);
 }
 
+typedef struct {
+	GHashTable *expanded;
+	GHashTable *collapsed;
+} OpenRowsData;
+
 static void
-row_activated_callback (GtkTreeView       *treeview,
-			GtkTreePath       *arg1,
-			GtkTreeViewColumn *arg2,
-			gpointer           user_data)
+open_row (GtkTreeListRow *row,
+	  EvOutlineItem  *item,
+	  const gchar    *path,
+	  gpointer        user_data)
 {
-	if (gtk_tree_view_row_expanded (GTK_TREE_VIEW (treeview), arg1)) {
-		gtk_tree_view_collapse_row (GTK_TREE_VIEW (treeview), arg1);
-	} else {
-		gtk_tree_view_expand_row (GTK_TREE_VIEW (treeview), arg1, FALSE);
-	}
+	OpenRowsData *data = user_data;
+
+	if (ev_outline_item_get_expand (item) ?
+	    !g_hash_table_contains (data->collapsed, path) :
+	    g_hash_table_contains (data->expanded, path))
+		gtk_tree_list_row_set_expanded (row, TRUE);
 }
 
 static void
-expand_open_links (GtkTreeView  *tree_view,
-		   GtkTreeModel *model,
-		   GtkTreeIter  *parent,
-		   gchar        *index_expand,
-		   gchar        *index_collapse)
+expand_open_links (EvSidebarLinks *sidebar_links)
 {
-	GtkTreeIter iter;
-	gboolean expand;
+	EvMetadata *metadata = get_metadata (sidebar_links);
+	g_autoptr (GHashTable) saved = load_paths (metadata, "index-expand");
+	g_autoptr (GHashTable) expanded = load_paths (metadata, "index-expand");
+	g_autoptr (GHashTable) collapsed = load_paths (metadata, "index-collapse");
+	OpenRowsData data = { expanded, collapsed };
+	GHashTableIter iter;
+	gpointer key;
 
-	if (gtk_tree_model_iter_children (model, &iter, parent)) {
-		do {
-			GtkTreePath *path;
-			gchar *path_str, *path_token;
+	/* A row above an expanded one is not saved if it was expanded to show
+	 * the current page */
+	g_hash_table_iter_init (&iter, saved);
+	while (g_hash_table_iter_next (&iter, &key, NULL)) {
+		const gchar *path = key;
+		const gchar *end;
 
-			gtk_tree_model_get (model, &iter,
-					    EV_DOCUMENT_LINKS_COLUMN_EXPAND, &expand,
-					    -1);
-			path = gtk_tree_model_get_path (model, &iter);
-
-			if (expand) {
-				if (index_collapse) {
-					path_str = gtk_tree_path_to_string (path);
-					path_token = g_strconcat ("|", path_str, "|", NULL);
-
-					if (!g_strstr_len (index_collapse, -1, path_token))
-						gtk_tree_view_expand_row (tree_view, path, FALSE);
-
-					g_free (path_str);
-					g_free (path_token);
-				}
-				else
-					gtk_tree_view_expand_row (tree_view, path, FALSE);
-			} else if (index_expand) {
-				path_str = gtk_tree_path_to_string (path);
-				path_token = g_strconcat ("|", path_str, "|", NULL);
-
-				if (g_strstr_len (index_expand, -1, path_token))
-					gtk_tree_view_expand_to_path (tree_view, path);
-
-				g_free (path_str);
-				g_free (path_token);
-			}
-			gtk_tree_path_free (path);
-			expand_open_links (tree_view, model, &iter, index_expand, index_collapse);
-		} while (gtk_tree_model_iter_next (model, &iter));
+		for (end = strchr (path, ':'); end != NULL; end = strchr (end + 1, ':'))
+			g_hash_table_add (expanded, g_strndup (path, end - path));
 	}
-}
 
+	foreach_parent_row (sidebar_links, NULL, NULL, open_row, &data);
+}
 
 static gint
 page_link_tree_sort (gconstpointer a, gconstpointer b, void *data)
@@ -1194,56 +1001,64 @@ page_link_tree_sort (gconstpointer a, gconstpointer b, void *data)
 	return (a_int < b_int) ? -1 : (a_int > b_int);
 }
 
-static gboolean
-update_page_link_tree_foreach (GtkTreeModel *model,
-			       GtkTreePath  *path,
-			       GtkTreeIter  *iter,
-			       gpointer      data)
+static void
+fill_page_link_tree (EvSidebarLinks *sidebar_links,
+		     GListModel     *model,
+		     const gchar    *parent_path)
 {
-	EvSidebarLinks *sidebar_links = data;
 	EvSidebarLinksPrivate *priv = sidebar_links->priv;
-	EvDocumentLinks *document_links = EV_DOCUMENT_LINKS (priv->document);
-	EvLink *link;
-	int page;
+	guint i;
 
-	gtk_tree_model_get (model, iter,
-			    EV_DOCUMENT_LINKS_COLUMN_LINK, &link,
-			    -1);
+	for (i = 0; i < g_list_model_get_n_items (model); i++) {
+		g_autoptr (EvOutlineItem) item = g_list_model_get_item (model, i);
+		EvLink     *link = ev_outline_item_get_link (item);
+		GListModel *children = ev_outline_item_get_children (item);
+		g_autofree gchar *path = build_path (parent_path, i);
 
-	if (!link)
-		return FALSE;
+		if (link != NULL) {
+			gint page = ev_document_links_get_link_page (EV_DOCUMENT_LINKS (priv->document), link);
 
-	page = ev_document_links_get_link_page (document_links, link);
-	g_object_unref (link);
+			/* Only save the first link we find per page. */
+			if (!g_tree_lookup (priv->page_link_tree, GINT_TO_POINTER (page)))
+				g_tree_insert (priv->page_link_tree, GINT_TO_POINTER (page), g_strdup (path));
+		}
 
-	/* Only save the first link we find per page. */
-	if (!g_tree_lookup (priv->page_link_tree, GINT_TO_POINTER (page)))
-		g_tree_insert (priv->page_link_tree, GINT_TO_POINTER (page), gtk_tree_path_copy (path));
+		if (children != NULL)
+			fill_page_link_tree (sidebar_links, children, path);
+	}
+}
 
-	return FALSE;
+static GListModel *
+create_child_model (gpointer item,
+		    gpointer user_data)
+{
+	GListModel *children = ev_outline_item_get_children (EV_OUTLINE_ITEM (item));
+
+	/* An empty list would have an expander */
+	if (children == NULL || g_list_model_get_n_items (children) == 0)
+		return NULL;
+
+	return g_object_ref (children);
 }
 
 static void
 ev_sidebar_links_set_links_model (EvSidebarLinks *sidebar_links,
-				  GtkTreeModel   *model)
+				  GListModel     *model)
 {
 	EvSidebarLinksPrivate *priv = sidebar_links->priv;
+	g_autoptr (GtkTreeListModel) rows = NULL;
 
-	if (priv->model == model)
-		return;
-
-	if (priv->model)
-		g_object_unref (priv->model);
-	priv->model = g_object_ref (model);
+	g_set_object (&priv->model, model);
 
 	/* Rebuild the binary search tree for finding links on pages. */
-	if (priv->page_link_tree)
-		g_tree_unref (priv->page_link_tree);
-	priv->page_link_tree = g_tree_new_full (page_link_tree_sort, NULL, NULL, (GDestroyNotify) gtk_tree_path_free);
+	g_clear_pointer (&priv->page_link_tree, g_tree_unref);
+	priv->page_link_tree = g_tree_new_full (page_link_tree_sort, NULL, NULL, g_free);
+	fill_page_link_tree (sidebar_links, model, NULL);
 
-	gtk_tree_model_foreach (model,
-				update_page_link_tree_foreach,
-				sidebar_links);
+	rows = gtk_tree_list_model_new (g_object_ref (model),
+					FALSE, FALSE,
+					create_child_model, NULL, NULL);
+	gtk_single_selection_set_model (priv->selection, G_LIST_MODEL (rows));
 
 	g_object_notify (G_OBJECT (sidebar_links), "model");
 }
@@ -1253,58 +1068,16 @@ job_finished_callback (EvJobLinks     *job,
 		       EvSidebarLinks *sidebar_links)
 {
 	EvSidebarLinksPrivate *priv = sidebar_links->priv;
-	GtkTreeSelection *selection;
-	GtkNative *window;
-	EvMetadata *metadata;
-	gchar *index_expand = NULL;
-	gchar *index_collapse = NULL;
+	GListModel *model = ev_job_links_get_model (job);
 
-	if (job->model == NULL) {
-		g_clear_object (&priv->job);
-		return;
+	if (model != NULL) {
+		ev_sidebar_links_set_links_model (sidebar_links, model);
+		expand_open_links (sidebar_links);
+		ev_sidebar_links_set_current_page (sidebar_links,
+						   ev_document_model_get_page (priv->doc_model));
 	}
-
-	ev_sidebar_links_set_links_model (sidebar_links, job->model);
-
-	gtk_tree_view_set_model (GTK_TREE_VIEW (priv->tree_view), job->model);
 
 	g_clear_object (&priv->job);
-
-	window = gtk_widget_get_native (GTK_WIDGET (sidebar_links));
-	if (EV_IS_WINDOW (window)) {
-		metadata = ev_window_get_metadata (EV_WINDOW (window));
-		if (metadata) {
-			ev_metadata_get_string (metadata, "index-expand", &index_expand);
-			ev_metadata_get_string (metadata, "index-collapse", &index_collapse);
-		}
-	}
-
-	g_signal_handlers_block_by_func (priv->tree_view, row_expanded_cb, sidebar_links);
-	expand_open_links (GTK_TREE_VIEW (priv->tree_view), priv->model, NULL, index_expand, index_collapse);
-	g_signal_handlers_unblock_by_func (priv->tree_view, row_expanded_cb, sidebar_links);
-
-	selection = gtk_tree_view_get_selection (GTK_TREE_VIEW (priv->tree_view));
-	gtk_tree_selection_set_mode (selection, GTK_SELECTION_SINGLE);
-
-	if (priv->selection_id <= 0) {
-		priv->selection_id =
-			g_signal_connect (selection, "changed",
-					  G_CALLBACK (selection_changed_callback),
-					  sidebar_links);
-	}
-	priv->page_changed_id =
-		g_signal_connect_swapped (priv->doc_model, "page-changed",
-					  G_CALLBACK (update_page_callback),
-					  sidebar_links);
-	if (priv->row_activated_id <= 0) {
-		priv->row_activated_id =
-			g_signal_connect (priv->tree_view, "row-activated",
-					  G_CALLBACK (row_activated_callback),
-					  sidebar_links);
-	}
-
-	ev_sidebar_links_set_current_page (sidebar_links,
-					   ev_document_model_get_page (priv->doc_model));
 }
 
 static void
@@ -1322,7 +1095,7 @@ ev_sidebar_links_document_changed_cb (EvDocumentModel *model,
 		return;
 
 	if (priv->document) {
-		gtk_tree_view_set_model (GTK_TREE_VIEW (priv->tree_view), NULL);
+		gtk_single_selection_set_model (priv->selection, NULL);
 		g_object_unref (priv->document);
 	}
 
@@ -1358,6 +1131,10 @@ ev_sidebar_links_set_model (EvSidebarPage   *sidebar_page,
 	g_signal_connect (model, "notify::document",
 			  G_CALLBACK (ev_sidebar_links_document_changed_cb),
 			  sidebar_page);
+	priv->page_changed_id =
+		g_signal_connect_object (model, "page-changed",
+					 G_CALLBACK (update_page_callback),
+					 sidebar_page, G_CONNECT_SWAPPED);
 }
 
 static gboolean

@@ -43,6 +43,8 @@ The thumbnails have no frame nor output format: `ev_job_thumbnail_set_has_frame(
 
 [method@JobLayers.get_model] returns the layers, a [iface@Gio.ListModel] of `EvLayerItem`. Use it instead of the field `model`.
 
+[method@JobLinks.get_model] returns the outline, a [iface@Gio.ListModel] of `EvOutlineItem`, instead of a `GtkTreeModel`. The field `model` is private.
+
 [ctor@JobFind.new] takes `EvFindOptions` instead of `case_sensitive`, and `ev_job_find_set_options()` was removed. Use [method@JobFind.get_n_main_results] instead of `ev_job_find_get_n_results()`.
 
 ## Icons

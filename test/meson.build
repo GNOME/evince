@@ -218,7 +218,8 @@ if enable_viewer and enable_pdf
   shell_tests = ['test-ev-window-close', 'test-ev-recent-view',
                  'test-ev-properties-fonts', 'test-ev-thumbnail-frames',
                  'test-ev-sidebar-thumbnails', 'test-ev-window-annotations',
-                 'test-ev-containing-folder', 'test-ev-sidebar-layers']
+                 'test-ev-containing-folder', 'test-ev-sidebar-layers',
+                 'test-ev-sidebar-links']
   if backends.has_key('dvi')
     shell_tests += 'test-ev-missing-fonts'
   endif

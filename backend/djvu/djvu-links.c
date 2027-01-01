@@ -168,7 +168,7 @@ str_to_utf8 (const gchar *text)
 }
 
 /**
- * Builds the index GtkTreeModel from DjVu s-expr
+ * Adds the outline of a DjVu s-expr to @items
  *
  * (bookmarks
  *   ("title1" "dest1"
@@ -180,23 +180,21 @@ str_to_utf8 (const gchar *text)
  *   ... )
  */
 static void
-build_tree (const DjvuDocument *djvu_document,
-	    GtkTreeModel       *model,
-	    GtkTreeIter        *parent,
-	    miniexp_t           iter)
+build_outline (const DjvuDocument *djvu_document,
+	       GListStore         *items,
+	       miniexp_t           iter)
 {
+	g_autoptr (GListStore) children = NULL;
 	const char *title, *link_dest;
-	char *title_markup;
-
-	EvLinkAction *ev_action = NULL;
-	EvLink *ev_link = NULL;
-	GtkTreeIter tree_iter;
 
 	if (miniexp_car (iter) == miniexp_symbol ("bookmarks")) {
 		/* The (bookmarks) cons */
 		iter = miniexp_cdr (iter);
 	} else if ( miniexp_length (iter) >= 2 ) {
-		gchar *utf8_title = NULL;
+		g_autoptr (EvOutlineItem) item = NULL;
+		g_autoptr (EvLinkAction) ev_action = NULL;
+		g_autoptr (EvLink) ev_link = NULL;
+		g_autofree gchar *utf8_title = NULL;
 
 		/* An entry */
 		if (!string_from_miniexp (miniexp_car (iter), &title)) goto unknown_entry;
@@ -205,41 +203,26 @@ build_tree (const DjvuDocument *djvu_document,
 
 		if (!g_utf8_validate (title, -1, NULL)) {
 			utf8_title = str_to_utf8 (title);
-			title_markup = g_markup_escape_text (utf8_title, -1);
-		} else {
-			title_markup = g_markup_escape_text (title, -1);
+			title = utf8_title;
 		}
 
 		ev_action = get_djvu_link_action (djvu_document, link_dest, -1);
+		if (ev_action)
+			ev_link = ev_link_new (title, ev_action);
 
-		if (ev_action) {
-			ev_link = ev_link_new (utf8_title ? utf8_title : title, ev_action);
-			gtk_tree_store_append (GTK_TREE_STORE (model), &tree_iter, parent);
-			gtk_tree_store_set (GTK_TREE_STORE (model), &tree_iter,
-					    EV_DOCUMENT_LINKS_COLUMN_MARKUP, title_markup,
-					    EV_DOCUMENT_LINKS_COLUMN_LINK, ev_link,
-					    EV_DOCUMENT_LINKS_COLUMN_EXPAND, FALSE,
-					    -1);
-			g_object_unref (ev_action);
-			g_object_unref (ev_link);
-		} else {
-			gtk_tree_store_append (GTK_TREE_STORE (model), &tree_iter, parent);
-			gtk_tree_store_set (GTK_TREE_STORE (model), &tree_iter,
-					    EV_DOCUMENT_LINKS_COLUMN_MARKUP, title_markup,
-					    EV_DOCUMENT_LINKS_COLUMN_EXPAND, FALSE,
-					    -1);
-		}
-
-		g_free (title_markup);
-		g_free (utf8_title);
 		iter = miniexp_cddr (iter);
-		parent = &tree_iter;
+		if (iter != miniexp_nil)
+			children = g_list_store_new (EV_TYPE_OUTLINE_ITEM);
+
+		item = ev_outline_item_new (title, ev_link, FALSE, G_LIST_MODEL (children));
+		g_list_store_append (items, item);
+		items = children;
 	} else {
 		goto unknown_entry;
 	}
 
 	for (; iter != miniexp_nil; iter = miniexp_cdr (iter)) {
-		build_tree (djvu_document, model, parent, miniexp_car (iter));
+		build_outline (djvu_document, items, miniexp_car (iter));
 	}
 	return;
 
@@ -452,26 +435,22 @@ djvu_links_find_link_page (EvDocumentLinks  *document_links,
 	return page;
 }
 
-GtkTreeModel *
+GListModel *
 djvu_links_get_links_model (EvDocumentLinks *document_links)
 {
 	DjvuDocument *djvu_document = DJVU_DOCUMENT (document_links);
-	GtkTreeModel *model = NULL;
+	GListStore *items = NULL;
 	miniexp_t outline = miniexp_nil;
 
 	while ((outline = ddjvu_document_get_outline (djvu_document->d_document)) == miniexp_dummy)
 		djvu_handle_events (djvu_document, TRUE, NULL);
 
 	if (outline) {
-		model = (GtkTreeModel *) gtk_tree_store_new (EV_DOCUMENT_LINKS_COLUMN_NUM_COLUMNS,
-							     G_TYPE_STRING,
-							     G_TYPE_OBJECT,
-							     G_TYPE_BOOLEAN,
-							     G_TYPE_STRING);
-		build_tree (djvu_document, model, NULL, outline);
+		items = g_list_store_new (EV_TYPE_OUTLINE_ITEM);
+		build_outline (djvu_document, items, outline);
 
 		ddjvu_miniexp_release (djvu_document->d_document, outline);
 	}
 
-	return model;
+	return G_LIST_MODEL (items);
 }

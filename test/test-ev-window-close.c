@@ -956,7 +956,7 @@ static void
 test_window_search_outline (void)
 {
 	EvWindow         *window;
-	GtkWidget        *sidebar, *tree_view, *popup, *entry;
+	GtkWidget        *sidebar, *list_view, *popup, *entry;
 	GtkEditable      *editable;
 	g_autofree gchar *uri = NULL;
 
@@ -973,13 +973,12 @@ test_window_search_outline (void)
 	wait_for_view (window);
 
 	sidebar = find_widget_of_type (GTK_WIDGET (window), EV_TYPE_SIDEBAR_LINKS);
-	tree_view = find_widget_of_type (sidebar, GTK_TYPE_TREE_VIEW);
+	list_view = find_widget_of_type (sidebar, GTK_TYPE_LIST_VIEW);
 	popup = find_widget_of_type (sidebar, GTK_TYPE_POPOVER_MENU);
 	entry = find_widget_of_type (find_widget_of_type (GTK_WIDGET (window), EV_TYPE_PAGE_ACTION_WIDGET),
 				     GTK_TYPE_ENTRY);
 	editable = GTK_EDITABLE (entry);
-	ev_test_wait_until (gtk_tree_view_get_model (GTK_TREE_VIEW (tree_view)) != NULL &&
-			    GTK_IS_TREE_STORE (gtk_tree_view_get_model (GTK_TREE_VIEW (tree_view))));
+	ev_test_wait_until (g_list_model_get_n_items (G_LIST_MODEL (gtk_list_view_get_model (GTK_LIST_VIEW (list_view)))) > 0);
 	g_assert_null (gtk_entry_get_completion (GTK_ENTRY (entry)));
 
 	g_assert_true (gtk_widget_activate_action (popup, "links.search-outline", NULL));
@@ -1007,7 +1006,7 @@ test_search_outline_width (void)
 	EvDocument         *document;
 	EvDocumentModel    *model;
 	EvPageActionWidget *action_widget;
-	GtkTreeModel       *links_model;
+	GListModel         *links_model;
 	GtkCssProvider     *provider;
 	GtkWidget          *window, *entry, *results;
 	gint                width;
@@ -1225,8 +1224,9 @@ test_outline_menu (void)
 	EvWindow         *window;
 	GtkWidget        *sidebar;
 	GtkWidget        *popup;
-	GtkTreeView      *tree_view;
-	GtkTreePath      *path;
+	GListModel       *rows;
+	GtkTreeListRow   *row;
+	GtkWidget        *list_view;
 	g_autofree gchar *uri = NULL;
 #if GTKUNIXPRINT_ENABLED
 	GtkPrintUnixDialog *dialog;
@@ -1248,23 +1248,24 @@ test_outline_menu (void)
 	wait_for_view (window);
 
 	sidebar = find_widget_of_type (GTK_WIDGET (window), EV_TYPE_SIDEBAR_LINKS);
-	tree_view = GTK_TREE_VIEW (find_widget_of_type (sidebar, GTK_TYPE_TREE_VIEW));
+	list_view = find_widget_of_type (sidebar, GTK_TYPE_LIST_VIEW);
+	rows = G_LIST_MODEL (gtk_list_view_get_model (GTK_LIST_VIEW (list_view)));
 	popup = find_widget_of_type (sidebar, GTK_TYPE_POPOVER_MENU);
 	ev_sidebar_set_page (EV_SIDEBAR (find_widget_of_type (GTK_WIDGET (window), EV_TYPE_SIDEBAR)),
 			     sidebar);
 	ev_test_wait_until (gtk_widget_get_mapped (sidebar) &&
-			    gtk_tree_model_iter_n_children (gtk_tree_view_get_model (tree_view), NULL) == 2);
+			    g_list_model_get_n_items (rows) == 2);
 
 	g_assert_true (gtk_widget_get_mapped (sidebar));
 
 	/* The entry of the current page is selected and expanded */
-	path = gtk_tree_path_new_first ();
-	g_assert_true (gtk_tree_selection_path_is_selected (gtk_tree_view_get_selection (tree_view), path));
-	gtk_tree_view_collapse_row (tree_view, path);
-	g_assert_false (gtk_tree_view_row_expanded (tree_view, path));
+	row = gtk_single_selection_get_selected_item (GTK_SINGLE_SELECTION (rows));
+	g_assert_nonnull (row);
+	g_assert_cmpuint (gtk_tree_list_row_get_position (row), ==, 0);
+	g_assert_true (gtk_tree_list_row_get_expanded (row));
+	gtk_tree_list_row_set_expanded (row, FALSE);
 	click_menu_item (popup, "Expand all Under This Element");
-	g_assert_true (gtk_tree_view_row_expanded (tree_view, path));
-	gtk_tree_path_free (path);
+	g_assert_true (gtk_tree_list_row_get_expanded (row));
 
 #if GTKUNIXPRINT_ENABLED
 	click_menu_item (popup, "Print This Section…");

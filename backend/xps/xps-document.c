@@ -338,61 +338,51 @@ link_action_from_target (XPSDocument    *xps_document,
         return ev_action;
 }
 
-static void
-build_tree (XPSDocument     *xps_document,
-	    GtkTreeModel    *model,
-	    GtkTreeIter     *parent,
-	    GXPSOutlineIter *iter)
+static GListModel *
+build_outline (XPSDocument     *xps_document,
+	       GXPSOutlineIter *iter)
 {
+	GListStore *items = g_list_store_new (EV_TYPE_OUTLINE_ITEM);
+
 	do {
-		GtkTreeIter     tree_iter;
+		g_autoptr (EvOutlineItem) item = NULL;
+		g_autoptr (GListModel) children = NULL;
+		g_autoptr (EvLinkAction) action = NULL;
+		g_autoptr (EvLink) link = NULL;
 		GXPSOutlineIter child_iter;
-                EvLinkAction   *action;
-		EvLink         *link;
 		GXPSLinkTarget *target;
-		gchar          *title;
+		const gchar *title;
 
 		target = gxps_outline_iter_get_target (iter);
-		title = g_markup_escape_text (gxps_outline_iter_get_description (iter), -1);
-                action = link_action_from_target (xps_document, target);
+		title = gxps_outline_iter_get_description (iter);
+		action = link_action_from_target (xps_document, target);
 		link = ev_link_new (title, action);
-                g_clear_object (&action);
 		gxps_link_target_free (target);
 
-		gtk_tree_store_append (GTK_TREE_STORE (model), &tree_iter, parent);
-		gtk_tree_store_set (GTK_TREE_STORE (model), &tree_iter,
-				    EV_DOCUMENT_LINKS_COLUMN_MARKUP, title,
-				    EV_DOCUMENT_LINKS_COLUMN_LINK, link,
-				    EV_DOCUMENT_LINKS_COLUMN_EXPAND, FALSE,
-				    -1);
-		g_object_unref (link);
-		g_free (title);
-
 		if (gxps_outline_iter_children (&child_iter, iter))
-			build_tree (xps_document, model, &tree_iter, &child_iter);
+			children = build_outline (xps_document, &child_iter);
+
+		item = ev_outline_item_new (title, link, FALSE, children);
+		g_list_store_append (items, item);
 	} while (gxps_outline_iter_next (iter));
+
+	return G_LIST_MODEL (items);
 }
 
-static GtkTreeModel *
+static GListModel *
 xps_document_links_get_links_model (EvDocumentLinks *document_links)
 {
 	XPSDocument           *xps_document = XPS_DOCUMENT (document_links);
 	GXPSDocumentStructure *structure;
 	GXPSOutlineIter        iter;
-	GtkTreeModel          *model = NULL;
+	GListModel            *model = NULL;
 
 	structure = gxps_document_get_structure (xps_document->doc);
 	if (!structure)
 		return NULL;
 
-	if (gxps_document_structure_outline_iter_init (&iter, structure)) {
-		model = (GtkTreeModel *) gtk_tree_store_new (EV_DOCUMENT_LINKS_COLUMN_NUM_COLUMNS,
-							     G_TYPE_STRING,
-							     G_TYPE_OBJECT,
-							     G_TYPE_BOOLEAN,
-							     G_TYPE_STRING);
-		build_tree (xps_document, model, NULL, &iter);
-	}
+	if (gxps_document_structure_outline_iter_init (&iter, structure))
+		model = build_outline (xps_document, &iter);
 
 	g_object_unref (structure);
 

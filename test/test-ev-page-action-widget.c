@@ -268,7 +268,7 @@ test_search_outline_again (void)
 	EvDocument *document;
 	EvDocumentModel *model;
 	EvPageActionWidget *action_widget;
-	GtkTreeModel *links_model;
+	GListModel *links_model;
 	GtkWidget *window;
 	GtkEntry *entry;
 	gchar *label;

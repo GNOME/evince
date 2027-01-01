@@ -54,6 +54,7 @@
 #include <libdocument/ev-macros.h>
 #include <libdocument/ev-mapping-list.h>
 #include <libdocument/ev-media.h>
+#include <libdocument/ev-outline-item.h>
 #include <libdocument/ev-page.h>
 #include <libdocument/ev-render-context.h>
 #include <libdocument/ev-selection.h>

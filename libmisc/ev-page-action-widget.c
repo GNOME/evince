@@ -48,8 +48,7 @@ struct _EvPageActionWidget
 	GtkWidget *label;
 	gulong signal_id;
 	gulong notify_document_signal_id;
-	GtkTreeModel *filter_model;
-	GtkTreeModel *model;
+	GListModel *model;
 	guint idle_completion_id;
 };
 
@@ -433,25 +432,13 @@ ev_page_action_widget_class_init (EvPageActionWidgetClass *klass)
 static gboolean
 match_selected_cb (GtkEntryCompletion *completion,
 		   GtkTreeModel       *filter_model,
-		   GtkTreeIter        *filter_iter,
+		   GtkTreeIter        *iter,
 		   EvPageActionWidget *proxy)
 {
-	EvLink *link;
-	GtkTreeIter *iter;
+	g_autoptr (EvLink) link = NULL;
 
-	gtk_tree_model_get (filter_model, filter_iter,
-			    0, &iter,
-			    -1);
-	gtk_tree_model_get (proxy->model, iter,
-			    EV_DOCUMENT_LINKS_COLUMN_LINK, &link,
-			    -1);
-
+	gtk_tree_model_get (filter_model, iter, 0, &link, -1);
 	g_signal_emit (proxy, widget_signals[WIDGET_ACTIVATE_LINK], 0, link);
-
-	if (link)
-		g_object_unref (link);
-
-	gtk_tree_iter_free (iter);
 
 	return TRUE;
 }
@@ -461,52 +448,28 @@ static void
 display_completion_text (GtkCellLayout      *cell_layout,
 			 GtkCellRenderer    *renderer,
 			 GtkTreeModel       *filter_model,
-			 GtkTreeIter        *filter_iter,
+			 GtkTreeIter        *iter,
 			 EvPageActionWidget *proxy)
 {
-	EvLink *link;
-	GtkTreeIter *iter;
+	g_autoptr (EvLink) link = NULL;
 
-	gtk_tree_model_get (filter_model, filter_iter,
-			    0, &iter,
-			    -1);
-	gtk_tree_model_get (proxy->model, iter,
-			    EV_DOCUMENT_LINKS_COLUMN_LINK, &link,
-			    -1);
-
+	gtk_tree_model_get (filter_model, iter, 0, &link, -1);
 	g_object_set (renderer, "text", ev_link_get_title (link), NULL);
-
-	if (link)
-		g_object_unref (link);
-
-	gtk_tree_iter_free (iter);
 }
 
 static gboolean
 match_completion (GtkEntryCompletion *completion,
 		  const gchar        *key,
-		  GtkTreeIter        *filter_iter,
+		  GtkTreeIter        *iter,
 		  EvPageActionWidget *proxy)
 {
-	EvLink *link;
-	GtkTreeIter *iter;
-	const gchar *text = NULL;
+	g_autoptr (EvLink) link = NULL;
+	const gchar *text;
 
-	gtk_tree_model_get (gtk_entry_completion_get_model (completion),
-			    filter_iter,
-			    0, &iter,
+	gtk_tree_model_get (gtk_entry_completion_get_model (completion), iter,
+			    0, &link,
 			    -1);
-	gtk_tree_model_get (proxy->model, iter,
-			    EV_DOCUMENT_LINKS_COLUMN_LINK, &link,
-			    -1);
-
-
-	if (link) {
-		text = ev_link_get_title (link);
-		g_object_unref (link);
-	}
-
-	gtk_tree_iter_free (iter);
+	text = ev_link_get_title (link);
 
 	if (text && key) {
 		gchar *normalized_text;
@@ -537,59 +500,40 @@ match_completion (GtkEntryCompletion *completion,
 /* user data to set on the widget. */
 #define EPA_FILTER_MODEL_DATA "epa-filter-model"
 
-static gboolean
-build_new_tree_cb (GtkTreeModel *model,
-		   GtkTreePath  *path,
-		   GtkTreeIter  *iter,
-		   gpointer      data)
+static void
+fill_filter_model (GtkListStore *filter_model,
+		   GListModel   *model)
 {
-	GtkTreeModel *filter_model = GTK_TREE_MODEL (data);
-	EvLink *link;
-	EvLinkAction *action;
-	EvLinkActionType type;
+	guint i;
 
-	gtk_tree_model_get (model, iter,
-			    EV_DOCUMENT_LINKS_COLUMN_LINK, &link,
-			    -1);
+	for (i = 0; i < g_list_model_get_n_items (model); i++) {
+		g_autoptr (EvOutlineItem) item = g_list_model_get_item (model, i);
+		EvLink       *link = ev_outline_item_get_link (item);
+		EvLinkAction *action = link != NULL ? ev_link_get_action (link) : NULL;
+		GListModel   *children = ev_outline_item_get_children (item);
 
-	if (!link)
-		return FALSE;
+		if (action != NULL &&
+		    ev_link_action_get_action_type (action) == EV_LINK_ACTION_TYPE_GOTO_DEST)
+			gtk_list_store_insert_with_values (filter_model, NULL, -1,
+							   0, link,
+							   -1);
 
-	action = ev_link_get_action (link);
-	if (!action) {
-		g_object_unref (link);
-		return FALSE;
+		if (children != NULL)
+			fill_filter_model (filter_model, children);
 	}
-
-	type = ev_link_action_get_action_type (action);
-
-	if (type == EV_LINK_ACTION_TYPE_GOTO_DEST) {
-		GtkTreeIter filter_iter;
-
-		gtk_list_store_append (GTK_LIST_STORE (filter_model), &filter_iter);
-		gtk_list_store_set (GTK_LIST_STORE (filter_model), &filter_iter,
-				    0, iter,
-				    -1);
-	}
-
-	g_object_unref (link);
-
-	return FALSE;
 }
 
 static GtkTreeModel *
-get_filter_model_from_model (GtkTreeModel *model)
+get_filter_model_from_model (GListModel *model)
 {
 	GtkTreeModel *filter_model;
 
 	filter_model =
 		(GtkTreeModel *) g_object_get_data (G_OBJECT (model), EPA_FILTER_MODEL_DATA);
 	if (filter_model == NULL) {
-		filter_model = (GtkTreeModel *) gtk_list_store_new (1, GTK_TYPE_TREE_ITER);
+		filter_model = (GtkTreeModel *) gtk_list_store_new (1, EV_TYPE_LINK);
 
-		gtk_tree_model_foreach (model,
-					build_new_tree_cb,
-					filter_model);
+		fill_filter_model (GTK_LIST_STORE (filter_model), model);
 		g_object_set_data_full (G_OBJECT (model), EPA_FILTER_MODEL_DATA, filter_model, g_object_unref);
 	}
 
@@ -598,7 +542,7 @@ get_filter_model_from_model (GtkTreeModel *model)
 
 
 void
-ev_page_action_widget_update_links_model (EvPageActionWidget *proxy, GtkTreeModel *model)
+ev_page_action_widget_update_links_model (EvPageActionWidget *proxy, GListModel *model)
 {
 	if (!model || model == proxy->model)
 		return;
