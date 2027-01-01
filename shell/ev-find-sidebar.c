@@ -27,13 +27,14 @@
 #include <string.h>
 
 typedef struct {
-        GtkWidget *tree_view;
+        GtkWidget          *list_view;
+        GtkSingleSelection *selection;
+        GListStore         *results; /* EvFindResult, sorted by page */
 
-        guint selection_id;
-        guint process_matches_idle_id;
+        gulong selection_id;
+        guint  process_matches_idle_id;
 
-        GtkTreePath *highlighted_result;
-        gint         first_match_page;
+        gint first_match_page;
 
         EvJobFind *job;
         gint       job_current_page;
@@ -41,14 +42,20 @@ typedef struct {
         gint       insert_position;
 } EvFindSidebarPrivate;
 
-enum {
-        TEXT_COLUMN,
-	PAGE_LABEL_COLUMN,
-        PAGE_COLUMN,
-        RESULT_COLUMN,
+/* A row of the list */
+struct _EvFindResult {
+        GObject  base_instance;
 
-        N_COLUMNS
+        gchar   *markup;
+        gchar   *page_label;
+        gint     page;
+        gint     index; /* In the matches of the page */
 };
+
+#define EV_TYPE_FIND_RESULT (ev_find_result_get_type ())
+G_DECLARE_FINAL_TYPE (EvFindResult, ev_find_result, EV, FIND_RESULT, GObject)
+
+G_DEFINE_TYPE (EvFindResult, ev_find_result, G_TYPE_OBJECT)
 
 enum {
         RESULT_ACTIVATED,
@@ -62,6 +69,28 @@ G_DEFINE_TYPE_WITH_PRIVATE (EvFindSidebar, ev_find_sidebar, GTK_TYPE_BOX)
 #define GET_PRIVATE(o) ev_find_sidebar_get_instance_private (o)
 
 static void
+ev_find_result_finalize (GObject *object)
+{
+        EvFindResult *result = EV_FIND_RESULT (object);
+
+        g_free (result->markup);
+        g_free (result->page_label);
+
+        G_OBJECT_CLASS (ev_find_result_parent_class)->finalize (object);
+}
+
+static void
+ev_find_result_class_init (EvFindResultClass *klass)
+{
+        G_OBJECT_CLASS (klass)->finalize = ev_find_result_finalize;
+}
+
+static void
+ev_find_result_init (EvFindResult *result)
+{
+}
+
+static void
 ev_find_sidebar_cancel (EvFindSidebar *sidebar)
 {
         EvFindSidebarPrivate *priv = GET_PRIVATE (sidebar);
@@ -73,11 +102,7 @@ ev_find_sidebar_cancel (EvFindSidebar *sidebar)
 static void
 ev_find_sidebar_dispose (GObject *object)
 {
-        EvFindSidebar *sidebar = EV_FIND_SIDEBAR (object);
-        EvFindSidebarPrivate *priv = GET_PRIVATE (sidebar);
-
-        ev_find_sidebar_cancel (sidebar);
-        g_clear_pointer (&(priv->highlighted_result), gtk_tree_path_free);
+        ev_find_sidebar_cancel (EV_FIND_SIDEBAR (object));
 
         G_OBJECT_CLASS (ev_find_sidebar_parent_class)->dispose (object);
 }
@@ -101,80 +126,68 @@ ev_find_sidebar_class_init (EvFindSidebarClass *find_sidebar_class)
 }
 
 static void
-ev_find_sidebar_activate_result_at_iter (EvFindSidebar *sidebar,
-                                         GtkTreeModel  *model,
-                                         GtkTreeIter   *iter)
+ev_find_sidebar_activate_selected (EvFindSidebar *sidebar)
 {
         EvFindSidebarPrivate *priv = GET_PRIVATE (sidebar);
-        gint                  page;
-        gint                  result;
+        EvFindResult         *result = gtk_single_selection_get_selected_item (priv->selection);
 
+        if (result != NULL)
+                g_signal_emit (sidebar, signals[RESULT_ACTIVATED], 0, result->page, result->index);
+}
 
-        if (priv->highlighted_result)
-                gtk_tree_path_free (priv->highlighted_result);
-        priv->highlighted_result = gtk_tree_model_get_path (model, iter);
+/* A click on the selected result shows it again. The other rows are selected
+ * when the button is released */
+static void
+list_view_pressed_cb (GtkGestureClick *self,
+                      gint             n_press,
+                      gdouble          x,
+                      gdouble          y,
+                      EvFindSidebar   *sidebar)
+{
+        EvFindSidebarPrivate *priv = GET_PRIVATE (sidebar);
+        GtkWidget            *row = gtk_widget_pick (priv->list_view, x, y, GTK_PICK_DEFAULT);
 
-        gtk_tree_model_get (model, iter,
-                            PAGE_COLUMN, &page,
-                            RESULT_COLUMN, &result,
-                            -1);
-        g_signal_emit (sidebar, signals[RESULT_ACTIVATED], 0, page - 1, result);
+        while (row != NULL && gtk_widget_get_parent (row) != priv->list_view)
+                row = gtk_widget_get_parent (row);
+
+        if (row != NULL && (gtk_widget_get_state_flags (row) & GTK_STATE_FLAG_SELECTED))
+                ev_find_sidebar_activate_selected (sidebar);
 }
 
 static void
-selection_changed_callback (GtkTreeSelection *selection,
-                            EvFindSidebar    *sidebar)
+row_setup_cb (GtkSignalListItemFactory *factory,
+              GtkListItem              *list_item,
+              EvFindSidebar            *sidebar)
 {
-        GtkTreeModel *model;
-        GtkTreeIter   iter;
+        GtkWidget                 *box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 6);
+        GtkWidget                 *text = gtk_label_new (NULL);
+        GtkWidget                 *page_label = gtk_label_new (NULL);
+        g_autoptr (PangoAttrList)  attrs = pango_attr_list_new ();
 
-        if (gtk_tree_selection_get_selected (selection, &model, &iter))
-                ev_find_sidebar_activate_result_at_iter (sidebar, model, &iter);
+        gtk_label_set_ellipsize (GTK_LABEL (text), PANGO_ELLIPSIZE_END);
+        gtk_label_set_xalign (GTK_LABEL (text), 0.0);
+        gtk_widget_set_hexpand (text, TRUE);
+
+        pango_attr_list_insert (attrs, pango_attr_style_new (PANGO_STYLE_ITALIC));
+        gtk_label_set_attributes (GTK_LABEL (page_label), attrs);
+        /* Out of the overlay scrollbar */
+        gtk_widget_set_margin_end (page_label, 9);
+
+        gtk_box_append (GTK_BOX (box), text);
+        gtk_box_append (GTK_BOX (box), page_label);
+        gtk_list_item_set_child (list_item, box);
 }
 
 static void
-sidebar_tree_button_press_cb (GtkGestureClick	*self,
-			      gint		 n_press,
-			      gdouble		 x,
-			      gdouble		 y,
-                              EvFindSidebar	*sidebar)
+row_bind_cb (GtkSignalListItemFactory *factory,
+             GtkListItem              *list_item,
+             EvFindSidebar            *sidebar)
 {
-        EvFindSidebarPrivate *priv = GET_PRIVATE (sidebar);
-	GtkWidget            *view;
-        GtkTreeModel         *model;
-        GtkTreePath          *path;
-        GtkTreeIter           iter;
+        EvFindResult *result = gtk_list_item_get_item (list_item);
+        GtkWidget    *box = gtk_list_item_get_child (list_item);
 
-	view = gtk_event_controller_get_widget (GTK_EVENT_CONTROLLER (self));
-
-        gtk_tree_view_get_path_at_pos (GTK_TREE_VIEW (view), x, y, &path,
-			NULL, NULL, NULL);
-        if (!path)
-                return;
-
-        if (priv->highlighted_result &&
-            gtk_tree_path_compare (priv->highlighted_result, path) != 0) {
-                gtk_tree_path_free (path);
-                return;
-        }
-
-        model = gtk_tree_view_get_model (GTK_TREE_VIEW (view));
-        gtk_tree_model_get_iter (model, &iter, path);
-        gtk_tree_path_free (path);
-
-        ev_find_sidebar_activate_result_at_iter (sidebar, model, &iter);
-}
-
-static void
-ev_find_sidebar_reset_model (EvFindSidebar *sidebar)
-{
-        EvFindSidebarPrivate *priv = GET_PRIVATE (sidebar);
-        GtkListStore *model;
-
-        model = gtk_list_store_new (N_COLUMNS, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_INT, G_TYPE_INT);
-        gtk_tree_view_set_model (GTK_TREE_VIEW (priv->tree_view),
-                                 GTK_TREE_MODEL (model));
-        g_object_unref (model);
+        gtk_label_set_markup (GTK_LABEL (gtk_widget_get_first_child (box)), result->markup);
+        gtk_label_set_text (GTK_LABEL (gtk_widget_get_last_child (box)), result->page_label);
 }
 
 static void
@@ -182,10 +195,8 @@ ev_find_sidebar_init (EvFindSidebar *sidebar)
 {
         EvFindSidebarPrivate *priv;
         GtkWidget            *swindow;
-        GtkTreeViewColumn    *column;
-        GtkCellRenderer      *renderer;
-        GtkTreeSelection     *selection;
-	GtkEventController   *controller;
+        GtkListItemFactory   *factory;
+        GtkEventController   *controller;
 
         priv = GET_PRIVATE (sidebar);
 
@@ -193,46 +204,29 @@ ev_find_sidebar_init (EvFindSidebar *sidebar)
         gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (swindow),
                                         GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
 
-        priv->tree_view = gtk_tree_view_new ();
-        ev_find_sidebar_reset_model (sidebar);
+        /* The widgets own the models, until the sidebar is finalized */
+        priv->results = g_list_store_new (EV_TYPE_FIND_RESULT);
+        priv->selection = gtk_single_selection_new (G_LIST_MODEL (priv->results));
+        gtk_single_selection_set_autoselect (priv->selection, FALSE);
+        priv->selection_id = g_signal_connect_swapped (priv->selection, "notify::selected-item",
+                                                       G_CALLBACK (ev_find_sidebar_activate_selected),
+                                                       sidebar);
 
-        gtk_tree_view_set_search_column (GTK_TREE_VIEW (priv->tree_view), -1);
-        gtk_tree_view_set_headers_visible (GTK_TREE_VIEW (priv->tree_view), FALSE);
-	gtk_widget_set_hexpand (priv->tree_view, TRUE);
-        gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (swindow), priv->tree_view);
+        factory = gtk_signal_list_item_factory_new ();
+        g_signal_connect (factory, "setup", G_CALLBACK (row_setup_cb), sidebar);
+        g_signal_connect (factory, "bind", G_CALLBACK (row_bind_cb), sidebar);
+
+        priv->list_view = gtk_list_view_new (GTK_SELECTION_MODEL (priv->selection), factory);
+        gtk_widget_set_hexpand (priv->list_view, TRUE);
+        gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (swindow), priv->list_view);
 
         gtk_box_prepend (GTK_BOX (sidebar), swindow);
 
-        column = gtk_tree_view_column_new ();
-        gtk_tree_view_column_set_expand (GTK_TREE_VIEW_COLUMN (column), TRUE);
-        gtk_tree_view_append_column (GTK_TREE_VIEW (priv->tree_view), column);
-
-        renderer = (GtkCellRenderer *)g_object_new (GTK_TYPE_CELL_RENDERER_TEXT,
-                                                    "ellipsize",
-                                                    PANGO_ELLIPSIZE_END,
-                                                    NULL);
-        gtk_tree_view_column_pack_start (GTK_TREE_VIEW_COLUMN (column), renderer, TRUE);
-        gtk_tree_view_column_set_attributes (GTK_TREE_VIEW_COLUMN (column), renderer,
-                                             "markup", TEXT_COLUMN,
-                                             NULL);
-
-        renderer = gtk_cell_renderer_text_new ();
-        gtk_tree_view_column_pack_end (GTK_TREE_VIEW_COLUMN (column), renderer, FALSE);
-        gtk_tree_view_column_set_attributes (GTK_TREE_VIEW_COLUMN (column), renderer,
-                                             "text", PAGE_LABEL_COLUMN,
-                                             NULL);
-        g_object_set (G_OBJECT (renderer), "style", PANGO_STYLE_ITALIC, NULL);
-
-        selection = gtk_tree_view_get_selection (GTK_TREE_VIEW (priv->tree_view));
-        priv->selection_id = g_signal_connect (selection, "changed",
-                                               G_CALLBACK (selection_changed_callback),
-                                               sidebar);
-
-	controller = GTK_EVENT_CONTROLLER (gtk_gesture_click_new ());
+        controller = GTK_EVENT_CONTROLLER (gtk_gesture_click_new ());
         g_signal_connect (controller, "pressed",
-                          G_CALLBACK (sidebar_tree_button_press_cb),
+                          G_CALLBACK (list_view_pressed_cb),
                           sidebar);
-	gtk_widget_add_controller (priv->tree_view, controller);
+        gtk_widget_add_controller (priv->list_view, controller);
 }
 
 GtkWidget *
@@ -244,16 +238,17 @@ ev_find_sidebar_new (void)
 }
 
 static void
-ev_find_sidebar_select_highlighted_result (EvFindSidebar *sidebar)
+ev_find_sidebar_select_without_activating (EvFindSidebar *sidebar,
+                                           guint          position)
 {
         EvFindSidebarPrivate *priv = GET_PRIVATE (sidebar);
-        GtkTreeSelection     *selection;
 
-        selection = gtk_tree_view_get_selection (GTK_TREE_VIEW (priv->tree_view));
-
-        g_signal_handler_block (selection, priv->selection_id);
-        gtk_tree_view_set_cursor (GTK_TREE_VIEW (priv->tree_view), priv->highlighted_result, NULL, FALSE);
-        g_signal_handler_unblock (selection, priv->selection_id);
+        g_signal_handler_block (priv->selection, priv->selection_id);
+        /* The keyboard continues from this row, but the list does not take
+         * the focus from the search entry */
+        gtk_list_view_scroll_to (GTK_LIST_VIEW (priv->list_view), position,
+                                 GTK_LIST_SCROLL_FOCUS | GTK_LIST_SCROLL_SELECT, NULL);
+        g_signal_handler_unblock (priv->selection, priv->selection_id);
 }
 
 static void
@@ -261,19 +256,22 @@ ev_find_sidebar_highlight_first_match_of_page (EvFindSidebar *sidebar,
                                                gint           page)
 {
         EvFindSidebarPrivate *priv = GET_PRIVATE (sidebar);
-        gint                  index = 0;
-        gint                  i;
+        EvFindResult         *result;
+        guint                 position;
 
-        if (!priv->job)
-                return;
+        /* There are no rows yet for the pages to process, nor for those without
+         * text */
+        for (position = 0;
+             (result = g_list_model_get_item (G_LIST_MODEL (priv->results), position)) != NULL;
+             position++) {
+                gboolean found = result->page >= page;
 
-        for (i = 0; i < page; i++)
-                index += ev_job_find_get_n_main_results (priv->job, i);
-
-        if (priv->highlighted_result)
-                gtk_tree_path_free (priv->highlighted_result);
-        priv->highlighted_result = gtk_tree_path_new_from_indices (index, -1);
-        ev_find_sidebar_select_highlighted_result (sidebar);
+                g_object_unref (result);
+                if (found) {
+                        ev_find_sidebar_select_without_activating (sidebar, position);
+                        return;
+                }
+        }
 }
 
 static gchar *
@@ -452,7 +450,6 @@ static void
 process_matches_idle (EvFindSidebar *sidebar)
 {
         EvFindSidebarPrivate *priv = GET_PRIVATE (sidebar);
-        GtkTreeModel         *model;
         gint                  current_page;
         EvDocument           *document;
 
@@ -465,12 +462,11 @@ process_matches_idle (EvFindSidebar *sidebar)
         }
 
         document = EV_JOB (priv->job)->document;
-        model = gtk_tree_view_get_model (GTK_TREE_VIEW (priv->tree_view));
 
         do {
                 GList        *matches, *l;
                 EvPage       *page;
-                gint          result;
+                gint          index;
                 gchar        *page_label;
                 gchar        *page_text;
                 EvRectangle  *areas = NULL;
@@ -487,12 +483,12 @@ process_matches_idle (EvFindSidebar *sidebar)
                         continue;
 
                 page = ev_document_get_page (document, current_page);
-		page_label = ev_document_get_page_label (document, current_page);
                 page_text = get_page_text (document, page, &areas, &n_areas);
                 g_object_unref (page);
                 if (!page_text)
                         continue;
 
+                page_label = ev_document_get_page_label (document, current_page);
                 text_log_attrs_length = g_utf8_strlen (page_text, -1);
                 text_log_attrs = g_new0 (PangoLogAttr, text_log_attrs_length + 1);
                 pango_get_log_attrs (page_text, -1, -1, NULL, text_log_attrs, text_log_attrs_length + 1);
@@ -502,11 +498,11 @@ process_matches_idle (EvFindSidebar *sidebar)
 
                 offset = 0;
 
-                for (l = matches, result = 0; l; l = g_list_next (l), result++) {
+                for (l = matches, index = 0; l; l = g_list_next (l), index++) {
                         EvFindRectangle *match = (EvFindRectangle *)l->data;
                         gchar       *markup;
-                        GtkTreeIter  iter;
                         gint         new_offset;
+                        g_autoptr (EvFindResult) result = NULL;
 
                         if (l->prev && ((EvFindRectangle *)l->prev->data)->next_line)
                                 continue; /* Skip as this is second part of a multi-line match */
@@ -531,21 +527,16 @@ process_matches_idle (EvFindSidebar *sidebar)
                                                                       match->after_hyphen);
                         }
 
-                        if (current_page >= priv->job->start_page) {
-                                gtk_list_store_append (GTK_LIST_STORE (model), &iter);
-                        } else {
-                                gtk_list_store_insert (GTK_LIST_STORE (model), &iter,
-                                                       priv->insert_position);
-                                priv->insert_position++;
-                        }
+                        result = g_object_new (EV_TYPE_FIND_RESULT, NULL);
+                        result->markup = markup;
+                        result->page_label = g_strdup (page_label);
+                        result->page = current_page;
+                        result->index = index;
 
-                        gtk_list_store_set (GTK_LIST_STORE (model), &iter,
-                                            TEXT_COLUMN, markup,
-					    PAGE_LABEL_COLUMN, page_label,
-                                            PAGE_COLUMN, current_page + 1,
-                                            RESULT_COLUMN, result,
-                                            -1);
-                        g_free (markup);
+                        if (current_page >= priv->job->start_page)
+                                g_list_store_append (priv->results, result);
+                        else
+                                g_list_store_insert (priv->results, priv->insert_position++, result);
                 }
 
                 g_free (page_label);
@@ -645,51 +636,32 @@ ev_find_sidebar_clear (EvFindSidebar *sidebar)
         EvFindSidebarPrivate *priv = GET_PRIVATE (sidebar);
 
         ev_find_sidebar_cancel (sidebar);
-
-        /* It seems it's more efficient to set a new model in the tree view instead of
-         * clearing the model that would emit row-deleted signal for every row in the model
-         */
-        ev_find_sidebar_reset_model (sidebar);
-        g_clear_pointer (&priv->highlighted_result, gtk_tree_path_free);
+        g_list_store_remove_all (priv->results);
 }
 
 void
 ev_find_sidebar_previous (EvFindSidebar *sidebar)
 {
         EvFindSidebarPrivate *priv = GET_PRIVATE (sidebar);
+        guint                 position = gtk_single_selection_get_selected (priv->selection);
 
-        if (!priv->highlighted_result)
+        if (position == GTK_INVALID_LIST_POSITION)
                 return;
 
-        if (!gtk_tree_path_prev (priv->highlighted_result)) {
-                GtkTreeModel *model;
-                GtkTreeIter   iter;
-
-                model = gtk_tree_view_get_model (GTK_TREE_VIEW (priv->tree_view));
-                gtk_tree_model_get_iter (model, &iter, priv->highlighted_result);
-                while (gtk_tree_model_iter_next (model, &iter))
-                        gtk_tree_path_next (priv->highlighted_result);
-        }
-        ev_find_sidebar_select_highlighted_result (sidebar);
+        if (position == 0)
+                position = g_list_model_get_n_items (G_LIST_MODEL (priv->results));
+        ev_find_sidebar_select_without_activating (sidebar, position - 1);
 }
 
 void
 ev_find_sidebar_next (EvFindSidebar *sidebar)
 {
         EvFindSidebarPrivate *priv = GET_PRIVATE (sidebar);
-        GtkTreeModel         *model;
-        GtkTreeIter           iter;
+        guint                 position = gtk_single_selection_get_selected (priv->selection);
 
-        if (!priv->highlighted_result)
+        if (position == GTK_INVALID_LIST_POSITION)
                 return;
 
-        model = gtk_tree_view_get_model (GTK_TREE_VIEW (priv->tree_view));
-        gtk_tree_model_get_iter (model, &iter, priv->highlighted_result);
-        if (gtk_tree_model_iter_next (model, &iter)) {
-                gtk_tree_path_next (priv->highlighted_result);
-        } else {
-                gtk_tree_path_free (priv->highlighted_result);
-                priv->highlighted_result = gtk_tree_path_new_first ();
-        }
-        ev_find_sidebar_select_highlighted_result (sidebar);
+        position = (position + 1) % g_list_model_get_n_items (G_LIST_MODEL (priv->results));
+        ev_find_sidebar_select_without_activating (sidebar, position);
 }
