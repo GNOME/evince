@@ -49,8 +49,6 @@ GtkWidget *ev_message_area_new                      (GtkMessageType type,
 						     const gchar   *text,
 						     const gchar   *first_button_text,
 						     ...);
-void       ev_message_area_set_image                (EvMessageArea *area,
-						     GtkWidget     *image);
 void       ev_message_area_set_image_from_icon_name (EvMessageArea *area,
 						     const gchar   *icon_name);
 void       ev_message_area_set_text                 (EvMessageArea *area,

@@ -29,15 +29,12 @@ typedef struct {
 	GtkWidget *image;
 	GtkWidget *label;
 	GtkWidget *secondary_label;
-
-	guint      message_type : 3;
 } EvMessageAreaPrivate;
 
 enum {
 	PROP_0,
 	PROP_TEXT,
-	PROP_SECONDARY_TEXT,
-	PROP_IMAGE
+	PROP_SECONDARY_TEXT
 };
 
 static void ev_message_area_set_property (GObject      *object,
@@ -89,14 +86,6 @@ ev_message_area_class_init (EvMessageAreaClass *class)
 							      "Secondary Text",
 							      "The secondary text of the message dialog",
 							      NULL,
-							      G_PARAM_READWRITE |
-                                                              G_PARAM_STATIC_STRINGS));
-	g_object_class_install_property (gobject_class,
-					 PROP_IMAGE,
-					 g_param_spec_object ("image",
-							      "Image",
-							      "The image",
-							      GTK_TYPE_WIDGET,
 							      G_PARAM_READWRITE |
                                                               G_PARAM_STATIC_STRINGS));
 }
@@ -158,9 +147,6 @@ ev_message_area_set_property (GObject      *object,
 	case PROP_SECONDARY_TEXT:
 		ev_message_area_set_secondary_text (area, g_value_get_string (value));
 		break;
-	case PROP_IMAGE:
-		ev_message_area_set_image (area, (GtkWidget *)g_value_get_object (value));
-		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
 		break;
@@ -182,9 +168,6 @@ ev_message_area_get_property (GObject     *object,
 		break;
 	case PROP_SECONDARY_TEXT:
 		g_value_set_string (value, gtk_label_get_label (GTK_LABEL (priv->secondary_label)));
-		break;
-	case PROP_IMAGE:
-		g_value_set_object (value, priv->image);
 		break;
 	default:
 		G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
@@ -278,29 +261,6 @@ ev_message_area_new (GtkMessageType type,
 	}
 
 	return widget;
-}
-
-void
-ev_message_area_set_image (EvMessageArea *area,
-			   GtkWidget     *image)
-{
-	GtkWidget *parent;
-	EvMessageAreaPrivate *priv;
-
-	g_return_if_fail (EV_IS_MESSAGE_AREA (area));
-
-	priv = GET_PRIVATE (area);
-	priv->message_type = GTK_MESSAGE_OTHER;
-
-	parent = gtk_widget_get_parent (priv->image);
-	g_assert (GTK_IS_BOX (parent));
-	gtk_box_remove (GTK_BOX (parent), image);
-	gtk_box_prepend (GTK_BOX (parent), priv->image);
-	gtk_box_reorder_child_after (GTK_BOX (parent), image, NULL);
-
-	priv->image = image;
-
-	g_object_notify (G_OBJECT (area), "image");
 }
 
 void
