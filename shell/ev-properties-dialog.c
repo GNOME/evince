@@ -79,10 +79,18 @@ ev_properties_dialog_set_document (EvPropertiesDialog *properties,
 	info = ev_document_get_info (document);
 
 	if (properties->general_page == NULL) {
+		GtkWidget *swindow = gtk_scrolled_window_new ();
+
 		label = gtk_label_new (_("General"));
 		properties->general_page = ev_properties_view_new (document);
+		gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (swindow),
+						GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+		gtk_scrolled_window_set_propagate_natural_width (GTK_SCROLLED_WINDOW (swindow), TRUE);
+		gtk_scrolled_window_set_propagate_natural_height (GTK_SCROLLED_WINDOW (swindow), TRUE);
+		gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (swindow),
+					       properties->general_page);
 		gtk_notebook_append_page (GTK_NOTEBOOK (properties->notebook),
-					  properties->general_page, label);
+					  swindow, label);
 	}
 	ev_properties_view_set_info (EV_PROPERTIES_VIEW (properties->general_page), info);
 
