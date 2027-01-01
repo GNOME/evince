@@ -754,16 +754,15 @@ ev_application_open_uri_list (EvApplication *application,
 {
 	GFile *file;
 	guint pos = 0;
-	const char *uri;
+	gchar *uri;
 
 	while ((file = g_list_model_get_item (files, pos++)) != NULL) {
-		uri = g_file_get_uri(file);
-		if (!uri)
-			continue;
-
+		uri = g_file_get_uri (file);
 		ev_application_open_uri_at_dest (application, uri,
 						 display, NULL, 0, NULL,
 						 timestamp);
+		g_free (uri);
+		g_object_unref (file);
 	}
 }
 
