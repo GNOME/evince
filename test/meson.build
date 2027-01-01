@@ -225,7 +225,8 @@ if enable_viewer and enable_pdf
                  'test-ev-containing-folder', 'test-ev-sidebar-layers',
                  'test-ev-sidebar-links', 'test-ev-sidebar-bookmarks',
                  'test-ev-sidebar-attachments', 'test-ev-find-results',
-                 'test-ev-file-dialogs', 'test-ev-properties-dialog']
+                 'test-ev-file-dialogs', 'test-ev-properties-dialog',
+                 'test-ev-message-area']
   if backends.has_key('dvi')
     shell_tests += 'test-ev-missing-fonts'
   endif
@@ -258,7 +259,8 @@ if enable_viewer and enable_pdf
       is_parallel: name not in ['test-ev-sidebar-bookmarks',
                                 'test-ev-sidebar-attachments',
                                 'test-ev-find-results',
-                                'test-ev-properties-dialog'],
+                                'test-ev-properties-dialog',
+                                'test-ev-message-area'],
     )
 
     # The scale of the tests above depends on the display; GDK_SCALE only

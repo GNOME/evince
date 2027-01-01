@@ -5793,7 +5793,7 @@ ev_window_caret_navigation_message_area_response_cb (EvMessageArea *area,
 		ev_window_set_caret_navigation_enabled (window, TRUE);
 
 	/* Turn the confirmation dialog off if the user has requested not to show it again */
-	if (gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (priv->ask_caret_navigation_check))) {
+	if (gtk_check_button_get_active (GTK_CHECK_BUTTON (priv->ask_caret_navigation_check))) {
 		g_settings_set_boolean (ev_window_ensure_settings (window), "show-caret-navigation-message", FALSE);
 		g_settings_apply (priv->settings);
 	}
