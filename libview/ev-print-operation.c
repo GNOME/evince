@@ -2226,7 +2226,7 @@ struct _EvPrintOperationPrint {
 	gchar             *job_name;
 
         /* Page handling tab */
-        GtkWidget   *scale_combo;
+        GtkWidget   *scale_drop_down;
         EvPrintScale page_scale;
 	GtkWidget   *autorotate_button;
 	gboolean     autorotate;
@@ -2625,6 +2625,13 @@ ev_print_operation_print_create_custom_widget (EvPrintOperationPrint *print,
 	GtkPrintSettings *settings;
 	GtkWidget        *label;
 	GtkWidget        *grid;
+	const gchar      *page_scales[] = {
+		/* translators: Value for 'Page Scaling:' to not scale the document pages on printing */
+		_("None"),
+		_("Shrink to Printable Area"),
+		_("Fit to Printable Area"),
+		NULL
+	};
 
 	settings = gtk_print_operation_get_print_settings (print->op);
 
@@ -2640,13 +2647,9 @@ ev_print_operation_print_create_custom_widget (EvPrintOperationPrint *print,
 	gtk_grid_attach (GTK_GRID (grid), label, 0, 0, 1, 1);
 	gtk_widget_set_visible (label, TRUE);
 
-	print->scale_combo = gtk_combo_box_text_new ();
-	/* translators: Value for 'Page Scaling:' to not scale the document pages on printing */
-	gtk_combo_box_text_append_text (GTK_COMBO_BOX_TEXT (print->scale_combo), _("None"));
-	gtk_combo_box_text_append_text (GTK_COMBO_BOX_TEXT (print->scale_combo), _("Shrink to Printable Area"));
-	gtk_combo_box_text_append_text (GTK_COMBO_BOX_TEXT (print->scale_combo), _("Fit to Printable Area"));
-	gtk_combo_box_set_active (GTK_COMBO_BOX (print->scale_combo), print->page_scale);
-	gtk_widget_set_tooltip_text (print->scale_combo,
+	print->scale_drop_down = gtk_drop_down_new_from_strings (page_scales);
+	gtk_drop_down_set_selected (GTK_DROP_DOWN (print->scale_drop_down), print->page_scale);
+	gtk_widget_set_tooltip_text (print->scale_drop_down,
 		_("Scale document pages to fit the selected printer page. Select from one of the following:\n"
 		  "\n"
 		  "• “None”: No page scaling is performed.\n"
@@ -2656,8 +2659,8 @@ ev_print_operation_print_create_custom_widget (EvPrintOperationPrint *print,
 		  "\n"
 		  "• “Fit to Printable Area”: Document pages are enlarged or reduced as"
 		  " required to fit the printable area of the printer page.\n"));
-	gtk_grid_attach (GTK_GRID (grid), print->scale_combo, 1, 0, 1, 1);
-	gtk_widget_set_visible (print->scale_combo, TRUE);
+	gtk_grid_attach (GTK_GRID (grid), print->scale_drop_down, 1, 0, 1, 1);
+	gtk_widget_set_visible (print->scale_drop_down, TRUE);
 
 	print->autorotate_button = gtk_check_button_new_with_label (_("Auto Rotate and Center"));
 	gtk_check_button_set_active (GTK_CHECK_BUTTON (print->autorotate_button), print->autorotate);
@@ -2692,7 +2695,7 @@ ev_print_operation_print_custom_widget_apply (EvPrintOperationPrint *print,
 {
 	GtkPrintSettings *settings;
 
-	print->page_scale = gtk_combo_box_get_active (GTK_COMBO_BOX (print->scale_combo));
+	print->page_scale = gtk_drop_down_get_selected (GTK_DROP_DOWN (print->scale_drop_down));
 	print->autorotate = gtk_check_button_get_active (GTK_CHECK_BUTTON (print->autorotate_button));
 	print->use_source_size = gtk_check_button_get_active (GTK_CHECK_BUTTON (print->source_button));
 	print->draw_borders = gtk_check_button_get_active (GTK_CHECK_BUTTON (print->borders_button));

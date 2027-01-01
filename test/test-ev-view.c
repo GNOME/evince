@@ -2209,22 +2209,28 @@ get_gtk_operation_cb (GSignalInvocationHint *hint,
 	return FALSE;
 }
 
-static gint
-get_page_scaling (GtkWidget *widget)
+/* The dialog of GTK has more widgets of this type */
+static GtkWidget *
+find_page_scaling (GtkWidget *widget)
 {
 	GtkWidget *child;
-	gint       scaling = -1;
+	GtkWidget *found = NULL;
 
-	/* The dialog of GTK does not use this widget */
-	if (GTK_IS_COMBO_BOX_TEXT (widget))
-		return gtk_combo_box_get_active (GTK_COMBO_BOX (widget));
+	if (GTK_IS_DROP_DOWN (widget)) {
+		GListModel *model = gtk_drop_down_get_model (GTK_DROP_DOWN (widget));
+
+		if (GTK_IS_STRING_LIST (model) &&
+		    g_strcmp0 (gtk_string_list_get_string (GTK_STRING_LIST (model), 1),
+			       "Shrink to Printable Area") == 0)
+			return widget;
+	}
 
 	for (child = gtk_widget_get_first_child (widget);
-	     child != NULL && scaling == -1;
+	     child != NULL && found == NULL;
 	     child = gtk_widget_get_next_sibling (child))
-		scaling = get_page_scaling (child);
+		found = find_page_scaling (child);
 
-	return scaling;
+	return found;
 }
 
 static gboolean
@@ -2260,6 +2266,7 @@ test_print_page_handling_not_applied (gconstpointer data)
 	GtkPrintOperation *gtk_op = NULL;
 	GtkPrintSettings  *settings;
 	PrintDialogs       dialogs = { NULL, NULL };
+	GtkWidget         *page_scaling;
 	g_autoptr(GtkPageSetup) setup = gtk_page_setup_new ();
 	g_autoptr(GtkPaperSize) paper = gtk_paper_size_copy (gtk_page_setup_get_paper_size (setup));
 
@@ -2303,7 +2310,16 @@ test_print_page_handling_not_applied (gconstpointer data)
 	g_assert_cmpint (is_option_active (dialogs.print_dialog,
 					   "Draw border around pages"), ==, saved);
 	/* Shrink by default, or the saved Fit to Printable Area */
-	g_assert_cmpint (get_page_scaling (dialogs.print_dialog), ==, saved ? 2 : 1);
+	page_scaling = find_page_scaling (dialogs.print_dialog);
+	g_assert_nonnull (page_scaling);
+	g_assert_cmpuint (gtk_drop_down_get_selected (GTK_DROP_DOWN (page_scaling)), ==, saved ? 2 : 1);
+
+	/* Now with the widget applied */
+	gtk_drop_down_set_selected (GTK_DROP_DOWN (page_scaling), 0);
+	g_signal_emit_by_name (gtk_op, "custom-widget-apply", page_scaling);
+	settings = ev_print_operation_get_print_settings (op);
+	g_assert_cmpint (gtk_print_settings_get_int_with_default (settings, "evince-print-setting-page-scale", -1), ==, 0);
+
 	gtk_dialog_response (GTK_DIALOG (dialogs.print_dialog), GTK_RESPONSE_CANCEL);
 	g_object_unref (gtk_op);
 	g_object_unref (op);
