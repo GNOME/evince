@@ -308,6 +308,25 @@ cancel_file_dialog (EvWindow *window)
 	g_assert_null (find_dialog (window));
 }
 
+/* GTK 4 cannot synthesize events: emit the signal of the controller */
+static gboolean
+press_key (GtkWidget *widget,
+	   guint      keyval)
+{
+	g_autoptr(GListModel) controllers = gtk_widget_observe_controllers (widget);
+	gboolean              handled = FALSE;
+	guint                 i;
+
+	for (i = 0; i < g_list_model_get_n_items (controllers) && !handled; i++) {
+		g_autoptr(GtkEventController) controller = g_list_model_get_item (controllers, i);
+
+		if (GTK_IS_EVENT_CONTROLLER_KEY (controller))
+			g_signal_emit_by_name (controller, "key-pressed", keyval, 0, 0, &handled);
+	}
+
+	return handled;
+}
+
 typedef struct {
 	const gchar *filename;
 	GType      (*get_type) (void);
@@ -353,8 +372,7 @@ test_window_close_editing_form_field (gconstpointer data)
 		gtk_editable_set_position (GTK_EDITABLE (focus), 1);
 	} else {
 		/* As the Down key does, without opening the list */
-		g_signal_emit_by_name (field, "move-active", GTK_SCROLL_STEP_DOWN);
-		g_assert_cmpint (gtk_combo_box_get_active (GTK_COMBO_BOX (field)), ==, 2);
+		g_assert_true (press_key (field, GDK_KEY_Down));
 	}
 
 	g_action_group_activate_action (G_ACTION_GROUP (window), "close", NULL);
@@ -1372,8 +1390,8 @@ main (int argc, char *argv[])
 {
 	static const FormFieldTest text_field = { "test-more.pdf", gtk_entry_get_type };
 	static const FormFieldTest multiline_field = { "test-more.pdf", gtk_text_view_get_type };
-	static const FormFieldTest choice_field = { "test-more.pdf", gtk_combo_box_get_type };
-	static const FormFieldTest list_field = { "test-combo.pdf", gtk_combo_box_get_type };
+	static const FormFieldTest choice_field = { "test-more.pdf", gtk_box_get_type };
+	static const FormFieldTest list_field = { "test-combo.pdf", gtk_box_get_type };
 	EvApplication *application = NULL;
 	GError        *error = NULL;
 	gchar         *local_uri;

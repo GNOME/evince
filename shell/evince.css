@@ -29,7 +29,8 @@ evpresentationview.white-mode {
     border-radius: 0;
 }
 
-.content-view .combo {
+.content-view > .combo > entry,
+.content-view > .combo > menubutton > button {
     padding-left: 2px;
     padding-right: 2px;
 }

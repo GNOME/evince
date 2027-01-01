@@ -2644,6 +2644,8 @@ test_view_form_field_text_multiline (void)
  * the buttons it hands out for the first page */
 static EvDocumentFormsInterface *recording_parent_forms_iface;
 static GPtrArray *recording_buttons;
+/* The choice that has no text, if it is not -1 */
+static gint recording_choice_without_text = -1;
 
 static EvMappingList *
 recording_get_form_fields (EvDocumentForms *forms,
@@ -2667,10 +2669,22 @@ recording_get_form_fields (EvDocumentForms *forms,
 	return fields;
 }
 
+static gchar *
+recording_choice_get_item (EvDocumentForms *forms,
+			   EvFormField     *field,
+			   gint             index)
+{
+	if (index == recording_choice_without_text)
+		return NULL;
+
+	return recording_parent_forms_iface->form_field_choice_get_item (forms, field, index);
+}
+
 static void
 recording_forms_iface_init (EvDocumentFormsInterface *iface)
 {
 	recording_parent_forms_iface = g_type_interface_peek_parent (iface);
+	iface->form_field_choice_get_item = recording_choice_get_item;
 	iface->get_form_fields = recording_get_form_fields;
 }
 
@@ -5982,6 +5996,24 @@ get_form_field_widget (GtkWidget *view)
 	return child;
 }
 
+static gboolean
+has_open_popup (GtkWidget *widget)
+{
+	GtkWidget *child;
+
+	if (GTK_IS_POPOVER (widget))
+		return gtk_widget_get_mapped (widget);
+
+	for (child = gtk_widget_get_first_child (widget);
+	     child != NULL;
+	     child = gtk_widget_get_next_sibling (child)) {
+		if (has_open_popup (child))
+			return TRUE;
+	}
+
+	return FALSE;
+}
+
 /* Focus with the keyboard the choice field whose first item is @item, which
  * adds its widget to the view */
 static EvFormField *
@@ -6031,7 +6063,214 @@ assert_choice_selected (ViewFixture *f,
 	}
 	g_assert_cmpstr (selected->str, ==, expected);
 }
+
+static void
+assert_choice_text (ViewFixture *f,
+		    EvFormField *field,
+		    const gchar *expected)
+{
+	g_autofree gchar *text = ev_document_forms_form_field_choice_get_text (EV_DOCUMENT_FORMS (f->document),
+									       field);
+
+	g_assert_cmpstr (text, ==, expected);
+}
+
+/* Whether @widget closes: the focus may open the field again */
+static void
+assert_key_closes_form_field (ViewFixture *f,
+			      KeySym       keysym)
+{
+	GtkWidget *widget = get_form_field_widget (f->view);
+
+	g_object_add_weak_pointer (G_OBJECT (widget), (gpointer *) &widget);
+	xtest_key (f->view, NoSymbol, keysym);
+	ev_test_wait_until (widget == NULL);
+	g_assert_null (widget);
+}
+
+static GtkWidget *
+find_label (GtkWidget   *widget,
+	    const gchar *text)
+{
+	GtkWidget *child;
+	GtkWidget *label = NULL;
+
+	if (GTK_IS_LABEL (widget))
+		return g_str_equal (gtk_label_get_text (GTK_LABEL (widget)), text) ? widget : NULL;
+
+	for (child = gtk_widget_get_first_child (widget);
+	     child != NULL && label == NULL;
+	     child = gtk_widget_get_next_sibling (child))
+		label = find_label (child, text);
+
+	return label;
+}
+
+static void
+open_form_field_popup (ViewFixture *f)
+{
+	GtkWidget *widget = get_form_field_widget (f->view);
+
+	xtest_key (f->view, XK_Alt_L, XK_Down);
+	ev_test_wait_until (has_open_popup (widget));
+	g_assert_true (has_open_popup (widget));
+	run_main_loop_for (300);
+}
 #endif
+
+/* A list of choices that cannot be edited */
+static void
+test_view_form_field_choice (void)
+{
+#ifdef EV_TEST_HAVE_XTEST
+	ViewFixture  f;
+	EvFormField *field;
+	GtkWidget   *widget;
+
+	if (!view_fixture_init (&f, "test-combo.pdf"))
+		return;
+	if (!xtest_available (f.view)) {
+		g_test_skip ("Synthesizing input needs X11 with XTEST");
+		view_fixture_clear (&f);
+		return;
+	}
+
+	field = focus_choice_form_field (&f, "Red");
+	g_assert_false (has_open_popup (get_form_field_widget (f.view)));
+	assert_choice_selected (&f, field, "Green;");
+
+	/* Without the popup, the value is saved when the focus is lost */
+	xtest_key (f.view, NoSymbol, XK_Down);
+	xtest_key (f.view, NoSymbol, XK_Down);
+	assert_choice_selected (&f, field, "Green;");
+	gtk_window_set_focus (GTK_WINDOW (f.window), NULL);
+	assert_choice_selected (&f, field, "Blue;");
+	g_object_unref (field);
+
+	/* The wheel, also over a field without the focus */
+	field = focus_choice_form_field (&f, "Red");
+	widget = get_form_field_widget (f.view);
+	xtest_wheel (widget, gtk_widget_get_width (widget) / 2,
+		     gtk_widget_get_height (widget) / 2, 4, NoSymbol);
+	run_main_loop_for (100);
+	gtk_window_set_focus (GTK_WINDOW (f.window), NULL);
+	assert_choice_selected (&f, field, "Green;");
+	g_object_unref (field);
+
+	/* Issue #294: closing the popup removes the widget, with Escape or
+	 * with the same item, which change nothing */
+	field = focus_choice_form_field (&f, "Red");
+	open_form_field_popup (&f);
+	assert_key_closes_form_field (&f, XK_Escape);
+	assert_choice_selected (&f, field, "Green;");
+	g_object_unref (field);
+
+	field = focus_choice_form_field (&f, "Red");
+	open_form_field_popup (&f);
+	assert_key_closes_form_field (&f, XK_Return);
+	assert_choice_selected (&f, field, "Green;");
+	g_object_unref (field);
+
+	field = focus_choice_form_field (&f, "Red");
+	open_form_field_popup (&f);
+	xtest_key (f.view, NoSymbol, XK_Up);
+	assert_key_closes_form_field (&f, XK_Return);
+	assert_choice_selected (&f, field, "Red;");
+	g_object_unref (field);
+
+	/* With the mouse */
+	field = focus_choice_form_field (&f, "Red");
+	widget = get_form_field_widget (f.view);
+	xtest_click (widget, gtk_widget_get_width (widget) / 2,
+		     gtk_widget_get_height (widget) / 2, GDK_BUTTON_PRIMARY);
+	ev_test_wait_until (has_open_popup (widget));
+	g_assert_true (has_open_popup (widget));
+	run_main_loop_for (300);
+	g_object_add_weak_pointer (G_OBJECT (widget), (gpointer *) &widget);
+	xtest_click (find_label (widget, "Blue"), 5, 5, GDK_BUTTON_PRIMARY);
+	ev_test_wait_until (widget == NULL);
+	g_assert_null (widget);
+	assert_choice_selected (&f, field, "Blue;");
+	g_object_unref (field);
+
+	/* The window is closed with the popup open */
+	field = focus_choice_form_field (&f, "Red");
+	open_form_field_popup (&f);
+	g_object_unref (field);
+
+	view_fixture_clear (&f);
+#else
+	g_test_skip ("Built without XTEST");
+#endif
+}
+
+static void
+test_view_form_field_choice_editable (void)
+{
+#ifdef EV_TEST_HAVE_XTEST
+	ViewFixture  f;
+	EvFormField *field;
+
+	if (!view_fixture_init (&f, "test-more.pdf"))
+		return;
+	if (!xtest_available (f.view)) {
+		g_test_skip ("Synthesizing input needs X11 with XTEST");
+		view_fixture_clear (&f);
+		return;
+	}
+
+	/* The focus selects the text */
+	field = focus_choice_form_field (&f, "Red");
+	xtest_key (f.view, NoSymbol, XK_x);
+	assert_key_closes_form_field (&f, XK_Return);
+	assert_choice_text (&f, field, "x");
+	g_object_unref (field);
+
+	/* Saved also when losing the focus */
+	field = focus_choice_form_field (&f, "Red");
+	xtest_key (f.view, NoSymbol, XK_y);
+	gtk_window_set_focus (GTK_WINDOW (f.window), NULL);
+	assert_choice_text (&f, field, "y");
+	g_object_unref (field);
+
+	field = focus_choice_form_field (&f, "Red");
+	xtest_key (f.view, NoSymbol, XK_Down);
+	xtest_key (f.view, NoSymbol, XK_Down);
+	assert_key_closes_form_field (&f, XK_Return);
+	assert_choice_text (&f, field, "Green");
+	g_object_unref (field);
+
+	/* A choice can be edited before saving it */
+	field = focus_choice_form_field (&f, "Red");
+	open_form_field_popup (&f);
+	xtest_key (f.view, NoSymbol, XK_Down);
+	xtest_key (f.view, NoSymbol, XK_Return);
+	run_main_loop_for (500);
+	g_assert_nonnull (get_form_field_widget (f.view));
+	g_assert_false (has_open_popup (get_form_field_widget (f.view)));
+	assert_choice_text (&f, field, "Green");
+	xtest_key (f.view, NoSymbol, XK_End);
+	xtest_key (f.view, NoSymbol, XK_z);
+	assert_key_closes_form_field (&f, XK_Return);
+	assert_choice_text (&f, field, "Bluez");
+	g_object_unref (field);
+
+	/* Escape only closes the popup */
+	field = focus_choice_form_field (&f, "Red");
+	open_form_field_popup (&f);
+	xtest_key (f.view, NoSymbol, XK_Escape);
+	run_main_loop_for (500);
+	g_assert_nonnull (get_form_field_widget (f.view));
+	g_assert_false (has_open_popup (get_form_field_widget (f.view)));
+	gtk_window_set_focus (GTK_WINDOW (f.window), NULL);
+	assert_choice_text (&f, field, "Bluez");
+	g_object_unref (field);
+
+	view_fixture_clear (&f);
+#else
+	g_test_skip ("Built without XTEST");
+#endif
+}
 
 static void
 test_view_form_field_choice_list (void)
@@ -6067,6 +6306,45 @@ test_view_form_field_choice_list (void)
 	view_fixture_clear (&f);
 #else
 	g_test_skip ("Built without XTEST");
+#endif
+}
+
+/* The choices without text are not shown: the position in the list is not the
+ * one in the document */
+static void
+test_view_form_field_choice_without_text (void)
+{
+#if EV_TEST_HAVE_PDF && defined (EV_TEST_HAVE_XTEST)
+	ViewFixture  f = { 0 };
+	EvFormField *field;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	recording_buttons = g_ptr_array_new_with_free_func (g_object_unref);
+	recording_choice_without_text = 0;
+	f.document = load_recording_document ("test-combo.pdf");
+	f.view = create_form_field_view (f.document, &f.model);
+	f.window = GTK_WIDGET (gtk_widget_get_root (f.view));
+
+	if (xtest_available (f.view)) {
+		field = focus_choice_form_field (&f, NULL);
+		xtest_key (f.view, NoSymbol, XK_Down);
+		gtk_window_set_focus (GTK_WINDOW (f.window), NULL);
+		g_assert_true (ev_document_forms_form_field_choice_is_item_selected (EV_DOCUMENT_FORMS (f.document),
+										     field, 2));
+		g_object_unref (field);
+	} else {
+		g_test_skip ("Synthesizing input needs X11 with XTEST");
+	}
+
+	view_fixture_clear (&f);
+	recording_choice_without_text = -1;
+	g_clear_pointer (&recording_buttons, g_ptr_array_unref);
+#else
+	g_test_skip ("Built without XTEST or the PDF backend");
 #endif
 }
 
@@ -6671,6 +6949,12 @@ main (int argc, char *argv[])
 			 test_view_form_field_text_case);
 	g_test_add_func ("/libview/view/form-field-text-multiline",
 			 test_view_form_field_text_multiline);
+	g_test_add_func ("/libview/view/form-field-choice",
+			 test_view_form_field_choice);
+	g_test_add_func ("/libview/view/form-field-choice-without-text",
+			 test_view_form_field_choice_without_text);
+	g_test_add_func ("/libview/view/form-field-choice-editable",
+			 test_view_form_field_choice_editable);
 	g_test_add_func ("/libview/view/form-field-choice-list",
 			 test_view_form_field_choice_list);
 	g_test_add_func ("/libview/view/form-field-radio-checked",

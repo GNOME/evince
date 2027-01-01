@@ -2992,13 +2992,11 @@ ev_view_form_field_choice_save (EvView    *view,
 /* Save before removing the widget: without it, the focus can go to the same
  * field again, which reads the selection of the document */
 static void
-ev_view_form_field_choice_list_changed (GtkTreeSelection *selection,
-					EvView           *view)
+ev_view_form_field_choice_save_and_destroy (EvView    *view,
+					    GtkWidget *widget)
 {
-	GtkWidget *tree_view = GTK_WIDGET (gtk_tree_selection_get_tree_view (selection));
-
-	ev_view_form_field_choice_save (view, gtk_widget_get_parent (tree_view));
-	ev_view_form_field_destroy (tree_view, view);
+	ev_view_form_field_choice_save (view, widget);
+	ev_view_form_field_destroy (widget, view);
 }
 
 static void
@@ -3010,236 +3008,490 @@ ev_view_form_field_choice_focus_out (GtkEventControllerFocus *self,
 	ev_view_form_field_choice_save (view, widget);
 }
 
+/* The index in the document: the lists do not have the items without text */
+static gint
+ev_view_form_field_choice_get_item_index (GtkStringObject *item)
+{
+	return GPOINTER_TO_INT (g_object_get_data (G_OBJECT (item), "choice-index"));
+}
+
+static GListModel *
+ev_view_form_field_choice_create_items (EvView            *view,
+					EvFormFieldChoice *field_choice)
+{
+	EvViewPrivate   *priv = GET_PRIVATE (view);
+	EvDocumentForms *forms = EV_DOCUMENT_FORMS (priv->document);
+	EvFormField     *field = EV_FORM_FIELD (field_choice);
+	GListStore      *items = g_list_store_new (GTK_TYPE_STRING_OBJECT);
+	gint             n_items, i;
+
+	g_clear_pointer (&field_choice->selected_items, g_list_free);
+
+	n_items = ev_document_forms_form_field_choice_get_n_items (forms, field);
+	for (i = 0; i < n_items; i++) {
+		g_autofree gchar *text = NULL;
+
+		text = ev_document_forms_form_field_choice_get_item (forms, field, i);
+		if (ev_document_forms_form_field_choice_is_item_selected (forms, field, i)) {
+			/* FIXME: we need a get_selected_items function in poppler */
+			field_choice->selected_items = g_list_prepend (field_choice->selected_items,
+								       GINT_TO_POINTER (i));
+		}
+
+		if (text != NULL) {
+			g_autoptr (GtkStringObject) item = gtk_string_object_new (text);
+
+			g_object_set_data (G_OBJECT (item), "choice-index", GINT_TO_POINTER (i));
+			g_list_store_append (items, item);
+		}
+	}
+
+	return G_LIST_MODEL (items);
+}
+
 static void
-ev_view_form_field_choice_changed (GtkWidget   *widget,
-				   EvFormField *field)
+setup_choice_item_cb (GtkListItemFactory *factory,
+		      GtkListItem        *list_item)
+{
+	GtkWidget *label = gtk_label_new (NULL);
+
+	gtk_label_set_xalign (GTK_LABEL (label), 0);
+	gtk_list_item_set_child (list_item, label);
+}
+
+static void
+bind_choice_item_cb (GtkListItemFactory *factory,
+		     GtkListItem        *list_item)
+{
+	gtk_label_set_text (GTK_LABEL (gtk_list_item_get_child (list_item)),
+			    gtk_string_object_get_string (gtk_list_item_get_item (list_item)));
+}
+
+static GtkSelectionModel *
+ev_view_form_field_choice_create_single_selection (GListModel *items)
+{
+	GtkSingleSelection *selection = gtk_single_selection_new (NULL);
+
+	gtk_single_selection_set_autoselect (selection, FALSE);
+	gtk_single_selection_set_model (selection, items);
+
+	return GTK_SELECTION_MODEL (selection);
+}
+
+/* Takes the selection, as gtk_list_view_new () does */
+static GtkWidget *
+ev_view_form_field_choice_create_list_view (GtkSelectionModel *selection)
+{
+	GtkListItemFactory *factory = gtk_signal_list_item_factory_new ();
+
+	g_signal_connect (factory, "setup", G_CALLBACK (setup_choice_item_cb), NULL);
+	g_signal_connect (factory, "bind", G_CALLBACK (bind_choice_item_cb), NULL);
+
+	return gtk_list_view_new (selection, factory);
+}
+
+static void
+ev_view_form_field_choice_list_changed (GtkSelectionModel *selection,
+					guint              position,
+					guint              n_changed,
+					GtkWidget         *widget)
+{
+	EvFormField           *field = g_object_get_data (G_OBJECT (widget), "form-field");
+	EvFormFieldChoice     *field_choice = EV_FORM_FIELD_CHOICE (field);
+	g_autoptr (GtkBitset)  selected = gtk_selection_model_get_selection (selection);
+	GtkBitsetIter          iter;
+	gboolean               valid;
+
+	g_clear_pointer (&field_choice->selected_items, g_list_free);
+	for (valid = gtk_bitset_iter_init_first (&iter, selected, &position);
+	     valid;
+	     valid = gtk_bitset_iter_next (&iter, &position)) {
+		g_autoptr (GtkStringObject) item = g_list_model_get_item (G_LIST_MODEL (selection), position);
+		gint index = ev_view_form_field_choice_get_item_index (item);
+
+		field_choice->selected_items = g_list_prepend (field_choice->selected_items,
+							       GINT_TO_POINTER (index));
+	}
+	field->changed = TRUE;
+
+	ev_view_form_field_choice_save_and_destroy (EV_VIEW (gtk_widget_get_parent (widget)),
+						    widget);
+}
+
+static GtkWidget *
+ev_view_form_field_choice_create_list (EvFormFieldChoice *field_choice,
+				       GListModel        *items)
+{
+	GtkSelectionModel *selection;
+	GtkWidget         *choice;
+
+	if (field_choice->multi_select)
+		selection = GTK_SELECTION_MODEL (gtk_multi_selection_new (g_object_ref (items)));
+	else
+		selection = ev_view_form_field_choice_create_single_selection (items);
+
+	/* TODO: set selected items */
+
+	choice = gtk_scrolled_window_new ();
+	g_signal_connect_object (selection, "selection-changed",
+				 G_CALLBACK (ev_view_form_field_choice_list_changed),
+				 choice, 0);
+	gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (choice),
+				       ev_view_form_field_choice_create_list_view (selection));
+
+	return choice;
+}
+
+/* A box with the entry, if the field is editable, and the button of the popup.
+ * GtkDropDown has no entry, and does not tell when its popup is closed */
+typedef struct {
+	EvFormField *field;
+	GListModel  *items;
+	GtkWidget   *entry; /* NULL if it is not editable */
+	GtkWidget   *label;
+	GtkWidget   *button;
+	GtkWidget   *popover;
+	GtkWidget   *list_view;
+} ChoiceCombo;
+
+static guint
+choice_combo_get_position (ChoiceCombo *combo)
+{
+	EvFormFieldChoice *field_choice = EV_FORM_FIELD_CHOICE (combo->field);
+	guint              n_items = g_list_model_get_n_items (combo->items);
+	guint              i;
+
+	for (i = 0; i < n_items; i++) {
+		g_autoptr (GtkStringObject) item = g_list_model_get_item (combo->items, i);
+
+		if (combo->entry != NULL) {
+			if (g_str_equal (gtk_string_object_get_string (item),
+					 gtk_editable_get_text (GTK_EDITABLE (combo->entry))))
+				return i;
+		} else if (field_choice->selected_items != NULL &&
+			   GPOINTER_TO_INT (field_choice->selected_items->data) ==
+			   ev_view_form_field_choice_get_item_index (item)) {
+			return i;
+		}
+	}
+
+	return GTK_INVALID_LIST_POSITION;
+}
+
+static void
+choice_combo_select (ChoiceCombo *combo,
+		     guint        position)
+{
+	EvFormFieldChoice           *field_choice = EV_FORM_FIELD_CHOICE (combo->field);
+	g_autoptr (GtkStringObject)  item = NULL;
+
+	if (position == choice_combo_get_position (combo))
+		return;
+
+	item = g_list_model_get_item (combo->items, position);
+	if (combo->entry != NULL) {
+		gtk_editable_set_text (GTK_EDITABLE (combo->entry),
+				       gtk_string_object_get_string (item));
+		return;
+	}
+
+	gtk_label_set_text (GTK_LABEL (combo->label), gtk_string_object_get_string (item));
+	g_clear_pointer (&field_choice->selected_items, g_list_free);
+	field_choice->selected_items =
+		g_list_prepend (NULL, GINT_TO_POINTER (ev_view_form_field_choice_get_item_index (item)));
+	combo->field->changed = TRUE;
+}
+
+static void
+choice_combo_entry_changed_cb (GtkEditable *entry,
+			       EvFormField *field)
 {
 	EvFormFieldChoice *field_choice = EV_FORM_FIELD_CHOICE (field);
 
-	if (GTK_IS_COMBO_BOX (widget)) {
-		gint item;
-
-		item = gtk_combo_box_get_active (GTK_COMBO_BOX (widget));
-		if (item != -1 && (!field_choice->selected_items ||
-		    GPOINTER_TO_INT (field_choice->selected_items->data) != item)) {
-			g_clear_pointer (&field_choice->selected_items, g_list_free);
-			field_choice->selected_items = g_list_prepend (field_choice->selected_items,
-								       GINT_TO_POINTER (item));
-			field->changed = TRUE;
-		}
-
-		if (gtk_combo_box_get_has_entry (GTK_COMBO_BOX (widget))) {
-			const gchar *text;
-
-			text = gtk_editable_get_text (GTK_EDITABLE (gtk_combo_box_get_child (GTK_COMBO_BOX (widget))));
-			if (g_strcmp0 (field_choice->text, text) != 0) {
-				g_free (field_choice->text);
-				field_choice->text = g_strdup (text);
-				field->changed = TRUE;
-			}
-		}
-	} else if (GTK_IS_TREE_SELECTION (widget)) {
-		GtkTreeSelection *selection = GTK_TREE_SELECTION (widget);
-		GtkTreeModel     *model;
-		GList            *items, *l;
-
-		items = gtk_tree_selection_get_selected_rows (selection, &model);
-		g_clear_pointer (&field_choice->selected_items, g_list_free);
-
-		for (l = items; l && l->data; l = g_list_next (l)) {
-			GtkTreeIter  iter;
-			GtkTreePath *path = (GtkTreePath *)l->data;
-			gint         item;
-
-			gtk_tree_model_get_iter (model, &iter, path);
-			gtk_tree_model_get (model, &iter, 1, &item, -1);
-
-			field_choice->selected_items = g_list_prepend (field_choice->selected_items,
-								       GINT_TO_POINTER (item));
-
-			gtk_tree_path_free (path);
-		}
-
-		g_list_free (items);
-
+	if (g_set_str (&field_choice->text, gtk_editable_get_text (entry)))
 		field->changed = TRUE;
+}
+
+static void
+choice_combo_popover_show_cb (GtkWidget   *popover,
+			      ChoiceCombo *combo)
+{
+	guint position = choice_combo_get_position (combo);
+
+	gtk_widget_set_size_request (popover,
+				     gtk_widget_get_width (gtk_widget_get_parent (combo->button)),
+				     -1);
+	if (position != GTK_INVALID_LIST_POSITION)
+		gtk_list_view_scroll_to (GTK_LIST_VIEW (combo->list_view), position,
+					 GTK_LIST_SCROLL_FOCUS | GTK_LIST_SCROLL_SELECT, NULL);
+}
+
+static void
+choice_combo_item_activated_cb (GtkListView *list_view,
+				guint        position,
+				ChoiceCombo *combo)
+{
+	choice_combo_select (combo, position);
+	gtk_popover_popdown (GTK_POPOVER (combo->popover));
+}
+
+/* See issue #294: closing the popup without a change removes the widget too */
+static void
+choice_combo_popover_closed_cb (GtkPopover *popover,
+				GtkWidget  *choice)
+{
+	ev_view_form_field_choice_save_and_destroy (EV_VIEW (gtk_widget_get_parent (choice)),
+						    choice);
+}
+
+static gboolean
+grab_focus_idle_cb (GtkWidget *widget)
+{
+	gtk_widget_grab_focus (widget);
+
+	return G_SOURCE_REMOVE;
+}
+
+/* Later, because GTK gives the focus to the button after closing the popup */
+static void
+choice_combo_popover_closed_editable_cb (GtkPopover  *popover,
+					 ChoiceCombo *combo)
+{
+	g_idle_add_full (G_PRIORITY_DEFAULT_IDLE,
+			 (GSourceFunc) grab_focus_idle_cb,
+			 g_object_ref (combo->entry),
+			 g_object_unref);
+}
+
+/* As GtkComboBox, the keys and the wheel change the value without the popup */
+static gboolean
+choice_combo_key_pressed_cb (GtkEventControllerKey *controller,
+			     guint                  keyval,
+			     guint                  keycode,
+			     GdkModifierType        state,
+			     ChoiceCombo           *combo)
+{
+	guint n_items = g_list_model_get_n_items (combo->items);
+	guint position;
+
+	state &= gtk_accelerator_get_default_mod_mask ();
+	if (n_items == 0 || gtk_widget_get_visible (combo->popover))
+		return GDK_EVENT_PROPAGATE;
+
+	if (state == GDK_ALT_MASK && (keyval == GDK_KEY_Down || keyval == GDK_KEY_KP_Down)) {
+		gtk_menu_button_popup (GTK_MENU_BUTTON (combo->button));
+		return GDK_EVENT_STOP;
 	}
+
+	if (state != 0)
+		return GDK_EVENT_PROPAGATE;
+
+	position = choice_combo_get_position (combo);
+	switch (keyval) {
+	case GDK_KEY_Up:
+	case GDK_KEY_KP_Up:
+		if (position == GTK_INVALID_LIST_POSITION)
+			position = n_items - 1;
+		else if (position > 0)
+			position--;
+		break;
+	case GDK_KEY_Down:
+	case GDK_KEY_KP_Down:
+		if (position == GTK_INVALID_LIST_POSITION)
+			position = 0;
+		else if (position < n_items - 1)
+			position++;
+		break;
+	case GDK_KEY_Home:
+	case GDK_KEY_KP_Home:
+	case GDK_KEY_Page_Up:
+	case GDK_KEY_KP_Page_Up:
+		position = 0;
+		break;
+	case GDK_KEY_End:
+	case GDK_KEY_KP_End:
+	case GDK_KEY_Page_Down:
+	case GDK_KEY_KP_Page_Down:
+		position = n_items - 1;
+		break;
+	default:
+		return GDK_EVENT_PROPAGATE;
+	}
+	choice_combo_select (combo, position);
+
+	return GDK_EVENT_STOP;
 }
 
-typedef struct _PopupShownData {
-	GtkWidget   *choice;
-	EvFormField *field;
-	EvView      *view;
-} PopupShownData;
-
-static void
-ev_view_form_field_choice_popup_shown_real (PopupShownData *data)
+static gboolean
+choice_combo_scroll_cb (GtkEventControllerScroll *controller,
+			gdouble                   dx,
+			gdouble                   dy,
+			ChoiceCombo              *combo)
 {
-	ev_view_form_field_choice_changed (data->choice, data->field);
-	ev_view_form_field_destroy (data->choice, data->view);
+	guint position = choice_combo_get_position (combo);
 
-	g_object_unref (data->choice);
-	g_object_unref (data->field);
-	g_object_unref (data->view);
-	g_free (data);
+	if (position == GTK_INVALID_LIST_POSITION || gtk_widget_get_visible (combo->popover))
+		return GDK_EVENT_PROPAGATE;
+
+	if (dy < 0 && position > 0)
+		position--;
+	else if (dy > 0 && position < g_list_model_get_n_items (combo->items) - 1)
+		position++;
+	else
+		return GDK_EVENT_PROPAGATE;
+	choice_combo_select (combo, position);
+
+	return GDK_EVENT_STOP;
 }
 
 static void
-ev_view_form_field_choice_popup_shown_cb (GObject    *self,
-					  GParamSpec *pspec,
-					  EvView     *view)
+choice_combo_free (ChoiceCombo *combo)
 {
-	EvFormField *field;
-	GtkWidget *choice;
-	gboolean shown;
-	PopupShownData *data;
+	g_object_unref (combo->items);
+	g_free (combo);
+}
 
-	g_object_get (self, "popup-shown", &shown, NULL);
-	if (shown)
-		return; /* popup is already opened */
+static GtkWidget *
+ev_view_form_field_choice_create_combo (EvView            *view,
+					EvFormFieldChoice *field_choice,
+					GListModel        *items)
+{
+	EvViewPrivate      *priv = GET_PRIVATE (view);
+	ChoiceCombo        *combo = g_new0 (ChoiceCombo, 1);
+	GtkWidget          *choice;
+	GtkWidget          *scrolled_window;
+	GtkEventController *controller;
 
-	/* Popup has been closed */
-	field = g_object_get_data (self, "form-field");
-	choice = GTK_WIDGET (self);
+	choice = g_object_new (GTK_TYPE_BOX,
+			       "accessible-role", GTK_ACCESSIBLE_ROLE_COMBO_BOX,
+			       NULL);
+	gtk_widget_add_css_class (choice, "combo");
+	g_object_set_data_full (G_OBJECT (choice), "choice-combo",
+				combo, (GDestroyNotify) choice_combo_free);
 
-	data = g_new0 (PopupShownData, 1);
-	data->choice = g_object_ref (choice);
-	data->field = g_object_ref (field);
-	data->view = g_object_ref (view);
-	/* We need to use an idle here because combobox "active" item is not updated yet */
-	g_idle_add_once ((GSourceOnceFunc) ev_view_form_field_choice_popup_shown_real,
-			 (gpointer) data);
+	combo->field = EV_FORM_FIELD (field_choice);
+	combo->items = g_object_ref (items);
+	combo->list_view = ev_view_form_field_choice_create_list_view (ev_view_form_field_choice_create_single_selection (items));
+	gtk_list_view_set_single_click_activate (GTK_LIST_VIEW (combo->list_view), TRUE);
+	g_signal_connect (combo->list_view, "activate",
+			  G_CALLBACK (choice_combo_item_activated_cb), combo);
+
+	scrolled_window = gtk_scrolled_window_new ();
+	gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (scrolled_window),
+					GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+	gtk_scrolled_window_set_max_content_height (GTK_SCROLLED_WINDOW (scrolled_window), 400);
+	gtk_scrolled_window_set_propagate_natural_height (GTK_SCROLLED_WINDOW (scrolled_window), TRUE);
+	gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (scrolled_window), combo->list_view);
+
+	combo->popover = gtk_popover_new ();
+	gtk_popover_set_has_arrow (GTK_POPOVER (combo->popover), FALSE);
+	gtk_popover_set_child (GTK_POPOVER (combo->popover), scrolled_window);
+	gtk_widget_add_css_class (combo->popover, "menu");
+	g_signal_connect (combo->popover, "show",
+			  G_CALLBACK (choice_combo_popover_show_cb), combo);
+
+	/* The label of the button is empty if there is an entry */
+	combo->label = gtk_label_new (NULL);
+	gtk_label_set_xalign (GTK_LABEL (combo->label), 0);
+	gtk_label_set_ellipsize (GTK_LABEL (combo->label), PANGO_ELLIPSIZE_END);
+	combo->button = gtk_menu_button_new ();
+	gtk_menu_button_set_child (GTK_MENU_BUTTON (combo->button), combo->label);
+	gtk_menu_button_set_always_show_arrow (GTK_MENU_BUTTON (combo->button), TRUE);
+	gtk_menu_button_set_popover (GTK_MENU_BUTTON (combo->button), combo->popover);
+
+	if (field_choice->is_editable) {
+		g_autofree gchar *text = NULL;
+
+		combo->entry = gtk_entry_new ();
+		/* This sets GtkEntry's minimum-width to be 1 char long, short enough
+		 * to workaround gtk issue gtk#1422 . Evince issue #1002 */
+		gtk_editable_set_width_chars (GTK_EDITABLE (combo->entry), 1);
+		gtk_widget_set_hexpand (combo->entry, TRUE);
+		gtk_box_append (GTK_BOX (choice), combo->entry);
+		gtk_widget_add_css_class (choice, "linked");
+		gtk_widget_set_halign (combo->popover, GTK_ALIGN_END);
+
+		text = ev_document_forms_form_field_choice_get_text (EV_DOCUMENT_FORMS (priv->document),
+								     combo->field);
+		if (text != NULL)
+			gtk_editable_set_text (GTK_EDITABLE (combo->entry), text);
+
+		g_signal_connect (combo->entry, "changed",
+				  G_CALLBACK (choice_combo_entry_changed_cb),
+				  combo->field);
+		g_signal_connect_after (combo->entry, "activate",
+					G_CALLBACK (ev_view_form_field_destroy),
+					view);
+		g_signal_connect (combo->popover, "closed",
+				  G_CALLBACK (choice_combo_popover_closed_editable_cb),
+				  combo);
+	} else {
+		guint position = choice_combo_get_position (combo);
+
+		gtk_widget_set_hexpand (combo->label, TRUE);
+		gtk_widget_set_hexpand (combo->button, TRUE);
+		gtk_widget_set_halign (combo->popover, GTK_ALIGN_START);
+		if (position != GTK_INVALID_LIST_POSITION) {
+			g_autoptr (GtkStringObject) item = g_list_model_get_item (items, position);
+
+			gtk_label_set_text (GTK_LABEL (combo->label),
+					    gtk_string_object_get_string (item));
+		}
+
+		g_signal_connect (combo->popover, "closed",
+				  G_CALLBACK (choice_combo_popover_closed_cb),
+				  choice);
+	}
+	gtk_box_append (GTK_BOX (choice), combo->button);
+
+	controller = gtk_event_controller_key_new ();
+	g_signal_connect (controller, "key-pressed",
+			  G_CALLBACK (choice_combo_key_pressed_cb), combo);
+	gtk_widget_add_controller (choice, controller);
+
+	controller = gtk_event_controller_scroll_new (GTK_EVENT_CONTROLLER_SCROLL_VERTICAL |
+						      GTK_EVENT_CONTROLLER_SCROLL_DISCRETE);
+	g_signal_connect (controller, "scroll",
+			  G_CALLBACK (choice_combo_scroll_cb), combo);
+	gtk_widget_add_controller (choice, controller);
+
+	controller = gtk_event_controller_focus_new ();
+	g_signal_connect (controller, "leave",
+			  G_CALLBACK (ev_view_form_field_choice_focus_out),
+			  view);
+	gtk_widget_add_controller (choice, controller);
+
+	return choice;
+}
+
+static gboolean
+stop_button_press_cb (GtkEventControllerLegacy *controller,
+		      GdkEvent                 *event,
+		      gpointer                  user_data)
+{
+	return gdk_event_get_event_type (event) == GDK_BUTTON_PRESS;
 }
 
 static GtkWidget *
 ev_view_form_field_choice_create_widget (EvView      *view,
 					 EvFormField *field)
 {
-	EvViewPrivate *priv = GET_PRIVATE (view);
-	EvFormFieldChoice *field_choice = EV_FORM_FIELD_CHOICE (field);
-	GtkWidget         *choice;
-	GtkTreeModel      *model;
-	gint               n_items, i;
-	gint               selected_item = -1;
+	EvFormFieldChoice  *field_choice = EV_FORM_FIELD_CHOICE (field);
+	GListModel         *items = ev_view_form_field_choice_create_items (view, field_choice);
+	GtkWidget          *choice;
+	GtkEventController *controller;
 
-	g_clear_pointer (&field_choice->selected_items, g_list_free);
+	if (field_choice->type == EV_FORM_FIELD_CHOICE_LIST)
+		choice = ev_view_form_field_choice_create_list (field_choice, items);
+	else
+		choice = ev_view_form_field_choice_create_combo (view, field_choice, items);
+	g_object_unref (items);
 
-	n_items = ev_document_forms_form_field_choice_get_n_items (EV_DOCUMENT_FORMS (priv->document),
-								   field);
-	model = GTK_TREE_MODEL (gtk_list_store_new (2, G_TYPE_STRING, G_TYPE_INT));
-	for (i = 0; i < n_items; i++) {
-		GtkTreeIter iter;
-		gchar      *item;
-
-		item = ev_document_forms_form_field_choice_get_item (EV_DOCUMENT_FORMS (priv->document),
-								     field, i);
-		if (ev_document_forms_form_field_choice_is_item_selected (
-			    EV_DOCUMENT_FORMS (priv->document), field, i)) {
-			selected_item = i;
-			/* FIXME: we need a get_selected_items function in poppler */
-			field_choice->selected_items = g_list_prepend (field_choice->selected_items,
-								       GINT_TO_POINTER (i));
-		}
-
-		if (item) {
-			gtk_list_store_append (GTK_LIST_STORE (model), &iter);
-			gtk_list_store_set (GTK_LIST_STORE (model), &iter,
-					    0, item,
-					    1, i,
-					    -1);
-			g_free (item);
-		}
-	}
-
-	if (field_choice->type == EV_FORM_FIELD_CHOICE_LIST) {
-		GtkCellRenderer  *renderer;
-		GtkWidget        *tree_view;
-		GtkTreeSelection *selection;
-
-		tree_view = gtk_tree_view_new_with_model (model);
-		gtk_tree_view_set_headers_visible (GTK_TREE_VIEW (tree_view), FALSE);
-
-		selection = gtk_tree_view_get_selection (GTK_TREE_VIEW (tree_view));
-		if (field_choice->multi_select) {
-			gtk_tree_selection_set_mode (selection, GTK_SELECTION_MULTIPLE);
-		}
-
-		/* TODO: set selected items */
-
-		renderer = gtk_cell_renderer_text_new ();
-		gtk_tree_view_insert_column_with_attributes (GTK_TREE_VIEW (tree_view),
-							     0,
-							     "choix", renderer,
-							     "text", 0,
-							     NULL);
-
-		choice = gtk_scrolled_window_new ();
-		gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (choice), tree_view);
-
-		g_signal_connect (selection, "changed",
-				  G_CALLBACK (ev_view_form_field_choice_changed),
-				  field);
-		g_signal_connect_after (selection, "changed",
-					G_CALLBACK (ev_view_form_field_choice_list_changed),
-					view);
-	} else if (field_choice->is_editable) { /* ComboBoxEntry */
-		GtkEntry *combo_entry;
-		gchar *text;
-
-		choice = gtk_combo_box_new_with_model_and_entry (model);
-		combo_entry = GTK_ENTRY (gtk_combo_box_get_child (GTK_COMBO_BOX (choice)));
-		/* This sets GtkEntry's minimum-width to be 1 char long, short enough
-		 * to workaround gtk issue gtk#1422 . Evince issue #1002 */
-		gtk_editable_set_width_chars (GTK_EDITABLE (combo_entry), 1);
-		gtk_combo_box_set_entry_text_column (GTK_COMBO_BOX (choice), 0);
-
-		text = ev_document_forms_form_field_choice_get_text (EV_DOCUMENT_FORMS (priv->document), field);
-		if (text) {
-			gtk_editable_set_text (GTK_EDITABLE (combo_entry), text);
-			g_free (text);
-		}
-
-		g_signal_connect (choice, "changed",
-				  G_CALLBACK (ev_view_form_field_choice_changed),
-				  field);
-		g_signal_connect_after (gtk_combo_box_get_child (GTK_COMBO_BOX (choice)),
-					"activate",
-					G_CALLBACK (ev_view_form_field_destroy),
-					view);
-	} else { /* ComboBoxText */
-		GtkCellRenderer *renderer;
-
-		choice = gtk_combo_box_new_with_model (model);
-		renderer = gtk_cell_renderer_text_new ();
-		gtk_cell_layout_pack_start (GTK_CELL_LAYOUT (choice),
-					    renderer, TRUE);
-		gtk_cell_layout_set_attributes (GTK_CELL_LAYOUT (choice),
-						renderer,
-						"text", 0,
-						NULL);
-		gtk_combo_box_set_active (GTK_COMBO_BOX (choice), selected_item);
-		gtk_combo_box_popup (GTK_COMBO_BOX (choice));
-
-		/* The keyboard and the wheel change the value without the popup */
-		g_signal_connect (choice, "changed",
-				  G_CALLBACK (ev_view_form_field_choice_changed),
-				  field);
-		/* See issue #294 for why the popup does not rely on "changed" */
-		g_signal_connect (choice, "notify::popup-shown",
-				  G_CALLBACK (ev_view_form_field_choice_popup_shown_cb),
-				  view);
-	}
-
-	if (GTK_IS_COMBO_BOX (choice)) {
-		GtkEventController *controller = gtk_event_controller_focus_new ();
-
-		g_signal_connect (controller, "leave",
-				  G_CALLBACK (ev_view_form_field_choice_focus_out),
-				  view);
-		gtk_widget_add_controller (choice, controller);
-	}
-
-	g_object_unref (model);
+	/* The view removes the field when a button is pressed, before the widgets
+	 * handle the click */
+	controller = gtk_event_controller_legacy_new ();
+	g_signal_connect (controller, "event", G_CALLBACK (stop_button_press_cb), NULL);
+	gtk_widget_add_controller (choice, controller);
 
 	g_object_weak_ref (G_OBJECT (choice),
 			   (GWeakNotify)ev_view_form_field_choice_save,
@@ -3289,7 +3541,9 @@ _ev_view_focus_form_field (EvView      *view,
 	_ev_view_set_focused_element (view, mapping, field->page->index);
 	ev_view_put_to_doc_rect (view, field_widget, field->page->index, &mapping->area);
 	gtk_widget_set_visible (field_widget, TRUE);
-	gtk_widget_grab_focus (field_widget);
+	/* GtkBox does not pass the focus to its children */
+	if (!gtk_widget_grab_focus (field_widget))
+		gtk_widget_child_focus (field_widget, GTK_DIR_TAB_FORWARD);
 }
 
 static void
