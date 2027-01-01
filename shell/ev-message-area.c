@@ -24,8 +24,8 @@
 #include "ev-message-area.h"
 
 typedef struct {
-	GtkWidget *info_bar;
 	GtkWidget *main_box;
+	GtkWidget *buttons_box;
 	GtkWidget *image;
 	GtkWidget *label;
 	GtkWidget *secondary_label;
@@ -36,6 +36,13 @@ enum {
 	PROP_TEXT,
 	PROP_SECONDARY_TEXT
 };
+
+enum {
+	RESPONSE,
+	N_SIGNALS
+};
+
+static guint signals[N_SIGNALS];
 
 static void ev_message_area_set_property (GObject      *object,
 					  guint         prop_id,
@@ -55,6 +62,31 @@ G_DEFINE_TYPE_WITH_CODE (EvMessageArea, ev_message_area, ADW_TYPE_BIN,
 #define GET_PRIVATE(o) ev_message_area_get_instance_private (o);
 
 static void
+button_clicked_cb (GtkWidget     *button,
+		   EvMessageArea *area)
+{
+	gint response_id = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (button), "response-id"));
+
+	g_signal_emit (area, signals[RESPONSE], 0, response_id);
+}
+
+static void
+close_button_clicked_cb (EvMessageArea *area)
+{
+	g_signal_emit (area, signals[RESPONSE], 0, GTK_RESPONSE_CLOSE);
+}
+
+static gboolean
+escape_cb (GtkWidget *widget,
+	   GVariant  *args,
+	   gpointer   user_data)
+{
+	g_signal_emit (widget, signals[RESPONSE], 0, GTK_RESPONSE_CANCEL);
+
+	return GDK_EVENT_STOP;
+}
+
+static void
 ev_message_area_class_init (EvMessageAreaClass *class)
 {
 	GObjectClass *gobject_class = G_OBJECT_CLASS (class);
@@ -64,13 +96,26 @@ ev_message_area_class_init (EvMessageAreaClass *class)
 	gobject_class->get_property = ev_message_area_get_property;
 
 	gtk_widget_class_set_template_from_resource (widget_class, "/org/gnome/evince/ui/message-area.ui");
-	gtk_widget_class_bind_template_child_private (widget_class, EvMessageArea, info_bar);
 	gtk_widget_class_bind_template_child_private (widget_class, EvMessageArea, main_box);
+	gtk_widget_class_bind_template_child_private (widget_class, EvMessageArea, buttons_box);
 	gtk_widget_class_bind_template_child_private (widget_class, EvMessageArea, image);
 	gtk_widget_class_bind_template_child_private (widget_class, EvMessageArea, label);
 	gtk_widget_class_bind_template_child_private (widget_class, EvMessageArea, secondary_label);
 
+	gtk_widget_class_bind_template_callback (widget_class, close_button_clicked_cb);
+
+	/* The name and the children of GtkInfoBar, which has a style in libadwaita */
+	gtk_widget_class_set_css_name (widget_class, "infobar");
 	gtk_widget_class_set_accessible_role (widget_class, GTK_ACCESSIBLE_ROLE_ALERT);
+	gtk_widget_class_add_binding (widget_class, GDK_KEY_Escape, GDK_NO_MODIFIER_MASK,
+				      escape_cb, NULL);
+
+	signals[RESPONSE] =
+		g_signal_new ("response",
+			      G_TYPE_FROM_CLASS (class),
+			      G_SIGNAL_RUN_LAST,
+			      0, NULL, NULL, NULL,
+			      G_TYPE_NONE, 1, G_TYPE_INT);
 
 	g_object_class_install_property (gobject_class,
 					 PROP_TEXT,
@@ -97,24 +142,29 @@ ev_message_area_init (EvMessageArea *area)
 }
 
 static void
-ev_message_area_set_image_for_type (EvMessageArea *area,
-				    GtkMessageType type)
+ev_message_area_set_message_type (EvMessageArea *area,
+				  GtkMessageType type)
 {
 	const gchar *icon_name = NULL;
+	const gchar *css_class = NULL;
 	EvMessageAreaPrivate *priv = GET_PRIVATE (area);
 
 	switch (type) {
 	case GTK_MESSAGE_INFO:
 		icon_name = "dialog-information-symbolic";
+		css_class = "info";
 		break;
 	case GTK_MESSAGE_QUESTION:
 		icon_name = "dialog-question-symbolic";
+		css_class = "question";
 		break;
 	case GTK_MESSAGE_WARNING:
 		icon_name = "dialog-warning-symbolic";
+		css_class = "warning";
 		break;
 	case GTK_MESSAGE_ERROR:
 		icon_name = "dialog-error-symbolic";
+		css_class = "error";
 		break;
 	case GTK_MESSAGE_OTHER:
 		break;
@@ -123,12 +173,12 @@ ev_message_area_set_image_for_type (EvMessageArea *area,
 		break;
 	}
 
-	if (icon_name)
-		gtk_image_set_from_icon_name (GTK_IMAGE (priv->image),
-					      icon_name);
+	if (icon_name == NULL)
+		return;
 
-	if (icon_name)
-		gtk_accessible_update_property (GTK_ACCESSIBLE (area),
+	gtk_image_set_from_icon_name (GTK_IMAGE (priv->image), icon_name);
+	gtk_widget_add_css_class (GTK_WIDGET (area), css_class);
+	gtk_accessible_update_property (GTK_ACCESSIBLE (area),
 			GTK_ACCESSIBLE_PROPERTY_LABEL, icon_name, -1);
 }
 
@@ -214,7 +264,11 @@ _ev_message_area_add_buttons_valist (EvMessageArea *area,
 	response_id = va_arg (args, gint);
 
 	while (text != NULL) {
-		gtk_info_bar_add_button (GTK_INFO_BAR (priv->info_bar), text, response_id);
+		GtkWidget *button = gtk_button_new_with_mnemonic (text);
+
+		g_object_set_data (G_OBJECT (button), "response-id", GINT_TO_POINTER (response_id));
+		g_signal_connect (button, "clicked", G_CALLBACK (button_clicked_cb), area);
+		gtk_box_append (GTK_BOX (priv->buttons_box), button);
 
 		text = va_arg (args, gchar*);
 		if (text == NULL)
@@ -234,23 +288,14 @@ _ev_message_area_get_main_box (EvMessageArea *area)
 }
 
 GtkWidget *
-ev_message_area_get_info_bar (EvMessageArea *area)
-{
-	EvMessageAreaPrivate *priv = GET_PRIVATE (area);
-
-	return priv->info_bar;
-}
-
-GtkWidget *
 ev_message_area_new (GtkMessageType type,
 		     const gchar   *text,
 		     const gchar   *first_button_text,
 		     ...)
 {
 	GtkWidget *widget = g_object_new (EV_TYPE_MESSAGE_AREA, "text", text, NULL);
-	GtkWidget *info_bar = ev_message_area_get_info_bar (EV_MESSAGE_AREA (widget));
-	gtk_info_bar_set_message_type (GTK_INFO_BAR (info_bar), type);
-	ev_message_area_set_image_for_type (EV_MESSAGE_AREA (widget), type);
+
+	ev_message_area_set_message_type (EV_MESSAGE_AREA (widget), type);
 	if (first_button_text) {
 		va_list args;
 

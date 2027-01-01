@@ -3,57 +3,83 @@
   <template class="EvMessageArea" parent="AdwBin">
     <property name="visible">True</property>
     <child>
-      <object class="GtkInfoBar" id="info_bar">
-        <property name="show-close-button">True</property>
-        <property name="visible">True</property>
+      <object class="GtkRevealer">
+        <property name="reveal-child">True</property>
         <child>
-          <object class="GtkBox" id="main_box">
-            <property name="orientation">vertical</property>
-            <property name="spacing">12</property>
+          <object class="GtkBox">
             <child>
-              <object class="GtkBox" id="hbox">
-                <property name="orientation">horizontal</property>
-                <property name="spacing">12</property>
+              <object class="GtkBox">
+                <property name="hexpand">True</property>
                 <child>
-                  <object class="GtkImage" id="image">
-                    <property name="pixel-size">48</property>
-                    <property name="margin-top">6</property>
-                    <property name="margin-bottom">6</property>
-                    <property name="margin-start">6</property>
-                    <property name="margin-end">6</property>
-                  </object>
-                </child>
-                <child>
-                  <object class="GtkBox" id="vbox">
+                  <object class="GtkBox" id="main_box">
                     <property name="orientation">vertical</property>
                     <property name="spacing">12</property>
-                    <property name="hexpand">True</property>
-                    <property name="vexpand">False</property>
-                    <property name="halign">fill</property>
                     <child>
-                      <object class="GtkLabel" id="label">
-                        <property name="use-markup">True</property>
-                        <property name="wrap">True</property>
-                        <property name="selectable">True</property>
-                        <property name="xalign">0.0</property>
-                        <property name="yalign">0.5</property>
-                        <property name="can-focus">True</property>
-                        <property name="vexpand">True</property>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkLabel" id="secondary_label">
-                        <property name="use-markup">True</property>
-                        <property name="wrap">True</property>
-                        <property name="selectable">True</property>
-                        <property name="xalign">0.0</property>
-                        <property name="yalign">0.5</property>
-                        <property name="can-focus">True</property>
-                        <property name="visible">False</property>
+                      <object class="GtkBox" id="hbox">
+                        <property name="orientation">horizontal</property>
+                        <property name="spacing">12</property>
+                        <child>
+                          <object class="GtkImage" id="image">
+                            <property name="pixel-size">48</property>
+                            <property name="margin-top">6</property>
+                            <property name="margin-bottom">6</property>
+                            <property name="margin-start">6</property>
+                            <property name="margin-end">6</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkBox" id="vbox">
+                            <property name="orientation">vertical</property>
+                            <property name="spacing">12</property>
+                            <property name="hexpand">True</property>
+                            <property name="vexpand">False</property>
+                            <property name="halign">fill</property>
+                            <child>
+                              <object class="GtkLabel" id="label">
+                                <property name="use-markup">True</property>
+                                <property name="wrap">True</property>
+                                <property name="selectable">True</property>
+                                <property name="xalign">0.0</property>
+                                <property name="yalign">0.5</property>
+                                <property name="can-focus">True</property>
+                                <property name="vexpand">True</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkLabel" id="secondary_label">
+                                <property name="use-markup">True</property>
+                                <property name="wrap">True</property>
+                                <property name="selectable">True</property>
+                                <property name="xalign">0.0</property>
+                                <property name="yalign">0.5</property>
+                                <property name="can-focus">True</property>
+                                <property name="visible">False</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
                       </object>
                     </child>
                   </object>
                 </child>
+              </object>
+            </child>
+            <child>
+              <object class="GtkBox" id="buttons_box">
+                <property name="valign">center</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkButton">
+                <property name="icon-name">window-close-symbolic</property>
+                <property name="valign">center</property>
+                <accessibility>
+                  <property name="label" translatable="yes">Close</property>
+                </accessibility>
+                <signal name="clicked" handler="close_button_clicked_cb" swapped="yes"/>
+                <style>
+                  <class name="close"/>
+                </style>
               </object>
             </child>
           </object>

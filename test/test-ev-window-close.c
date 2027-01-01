@@ -1373,6 +1373,24 @@ find_labelled_button (GtkWidget   *widget,
 	return button;
 }
 
+static GtkWidget *
+find_button_with_class (GtkWidget   *widget,
+			const gchar *css_class)
+{
+	GtkWidget *child;
+	GtkWidget *button = NULL;
+
+	if (GTK_IS_BUTTON (widget) && gtk_widget_has_css_class (widget, css_class))
+		return widget;
+
+	for (child = gtk_widget_get_first_child (widget);
+	     child != NULL && button == NULL;
+	     child = gtk_widget_get_next_sibling (child))
+		button = find_button_with_class (child, css_class);
+
+	return button;
+}
+
 /* The question can be in the window or in a dialog of its own */
 static GtkWidget *
 find_button_in_windows (const gchar *label)
@@ -1391,12 +1409,14 @@ find_button_in_windows (const gchar *label)
 }
 
 /* The window waited for the print job to be cancelled without returning to
- * the main loop, where it is cancelled */
+ * the main loop, where it is cancelled. With @from_message, it is cancelled
+ * in the message of the window instead, after hiding it */
 static void
-test_window_close_cancel_print (void)
+test_window_close_cancel_print (gconstpointer from_message)
 {
 	EvWindow           *window;
 	GtkPrintUnixDialog *dialog;
+	GtkWidget          *area;
 	GtkWidget          *button;
 	GError             *error = NULL;
 	g_autoptr(GKeyFile) settings = g_key_file_new ();
@@ -1429,13 +1449,25 @@ test_window_close_cancel_print (void)
 
 	ev_test_ignore_leaks (TRUE);
 	gtk_dialog_response (GTK_DIALOG (dialog), GTK_RESPONSE_OK);
-	ev_test_wait_until (find_widget_of_type (GTK_WIDGET (window),
-						 EV_TYPE_PROGRESS_MESSAGE_AREA) != NULL);
+	ev_test_wait_until ((area = find_widget_of_type (GTK_WIDGET (window),
+							 EV_TYPE_PROGRESS_MESSAGE_AREA)) != NULL);
+
+	if (from_message != NULL) {
+		g_assert_nonnull (area);
+		g_object_add_weak_pointer (G_OBJECT (area), (gpointer *) &area);
+		g_signal_emit_by_name (find_button_with_class (area, "close"), "clicked");
+		g_assert_false (gtk_widget_is_visible (find_labelled_button (area, "C_ancel")));
+		g_signal_emit_by_name (find_labelled_button (area, "C_ancel"), "clicked");
+		ev_test_wait_until (area == NULL);
+		g_assert_null (area);
+	}
 
 	g_action_group_activate_action (G_ACTION_GROUP (window), "close", NULL);
-	button = find_button_in_windows ("Cancel _print and Close");
-	g_assert_nonnull (button);
-	g_signal_emit_by_name (button, "clicked");
+	if (from_message == NULL) {
+		button = find_button_in_windows ("Cancel _print and Close");
+		g_assert_nonnull (button);
+		g_signal_emit_by_name (button, "clicked");
+	}
 
 	ev_test_wait_until (window == NULL);
 	ev_test_ignore_leaks (FALSE);
@@ -1527,8 +1559,10 @@ main (int argc, char *argv[])
 #if GTKUNIXPRINT_ENABLED
 	g_test_add_func ("/shell/window/print-settings-reverse",
 			 test_print_settings_reverse);
-	g_test_add_func ("/shell/window/close-cancel-print",
-			 test_window_close_cancel_print);
+	g_test_add_data_func ("/shell/window/close-cancel-print",
+			      NULL, test_window_close_cancel_print);
+	g_test_add_data_func ("/shell/window/cancel-print-in-message",
+			      GINT_TO_POINTER (TRUE), test_window_close_cancel_print);
 #endif
 
 	g_test_add_func ("/shell/window/dual-page-state",

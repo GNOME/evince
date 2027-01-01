@@ -60,6 +60,5 @@ void      _ev_message_area_add_buttons_valist       (EvMessageArea *area,
 						     const gchar   *first_button_text,
 						     va_list        args);
 GtkWidget *_ev_message_area_get_main_box            (EvMessageArea *area);
-GtkWidget *ev_message_area_get_info_bar             (EvMessageArea *area);
 
 G_END_DECLS

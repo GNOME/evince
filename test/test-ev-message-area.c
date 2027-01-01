@@ -113,7 +113,7 @@ test_responses (void)
 						       "_Yes", GTK_RESPONSE_YES,
 						       "_No", GTK_RESPONSE_NO,
 						       NULL));
-	g_signal_connect (ev_message_area_get_info_bar (EV_MESSAGE_AREA (area)), "response", G_CALLBACK (response_cb), &response);
+	g_signal_connect (area, "response", G_CALLBACK (response_cb), &response);
 	click_button (area, "_Yes");
 	g_assert_cmpint (response, ==, GTK_RESPONSE_YES);
 	click_button (area, "_No");
@@ -125,7 +125,7 @@ test_responses (void)
 	area = g_object_ref_sink (ev_progress_message_area_new ("document-open-symbolic", "Loading",
 								"C_ancel", GTK_RESPONSE_CANCEL,
 								NULL));
-	g_signal_connect (ev_message_area_get_info_bar (EV_MESSAGE_AREA (area)), "response", G_CALLBACK (response_cb), &response);
+	g_signal_connect (area, "response", G_CALLBACK (response_cb), &response);
 	click_button (area, "C_ancel");
 	g_assert_cmpint (response, ==, GTK_RESPONSE_CANCEL);
 	g_object_unref (area);
@@ -361,7 +361,7 @@ test_input (void)
 	 * recent documents */
 	plain_window = gtk_window_new ();
 	area = ev_message_area_new (GTK_MESSAGE_ERROR, "Error", NULL);
-	g_signal_connect (ev_message_area_get_info_bar (EV_MESSAGE_AREA (area)), "response", G_CALLBACK (response_cb), &response);
+	g_signal_connect (area, "response", G_CALLBACK (response_cb), &response);
 	gtk_window_set_child (GTK_WINDOW (plain_window), area);
 	gtk_window_present (GTK_WINDOW (plain_window));
 	wait_for_layout (area);

@@ -101,6 +101,8 @@ test_missing_fonts_message (void)
 	open_document (window, "test-missing-subfont.dvi");
 	ev_test_wait_until ((area = find_message_area (GTK_WIDGET (window))) != NULL);
 	assert_missing_fonts_message (area);
+	g_signal_emit_by_name (area, "response", GTK_RESPONSE_CLOSE);
+	g_assert_null (find_message_area (GTK_WIDGET (window)));
 
 	gtk_window_destroy (GTK_WINDOW (window));
 	ev_test_wait_until (window == NULL);
