@@ -1662,6 +1662,51 @@ test_view_link_after_document_changed (void)
 	g_object_unref (document);
 }
 
+/* The document changes before the view is laid out, as when a file is
+ * reloaded right after opening it */
+static void
+test_view_document_changed_before_layout (void)
+{
+#if EV_TEST_HAVE_PDF
+	gint page;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	for (page = 0; page < 2; page++) {
+		EvDocument *document = ev_test_load_document_or_fail ("4-page.pdf");
+		EvDocument *reloaded = ev_test_load_document_or_fail ("4-page.pdf");
+		EvDocumentModel *model = ev_document_model_new_with_document (document);
+		GtkWidget *view = GTK_WIDGET (ev_view_new ());
+		GtkWidget *scrolled = gtk_scrolled_window_new ();
+		GtkWidget *window = gtk_window_new ();
+
+		ev_document_model_set_page (model, page);
+		ev_view_set_model (EV_VIEW (view), model);
+		ev_document_model_set_document (model, reloaded);
+
+		gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (scrolled), view);
+		gtk_window_set_default_size (GTK_WINDOW (window), 400, 600);
+		gtk_window_set_child (GTK_WINDOW (window), scrolled);
+		gtk_window_present (GTK_WINDOW (window));
+		ev_test_wait_until (gtk_widget_get_height (view) > 0);
+		process_events ();
+
+		g_assert_cmpint (ev_document_model_get_page (model), ==, page);
+
+		gtk_window_destroy (GTK_WINDOW (window));
+		process_events ();
+		g_object_unref (model);
+		g_object_unref (reloaded);
+		g_object_unref (document);
+	}
+#else
+	g_test_skip ("PDF backend not built");
+#endif
+}
+
 static void
 test_print_operation (void)
 {
@@ -6102,6 +6147,8 @@ main (int argc, char *argv[])
 			 test_view_link_before_layout);
 	g_test_add_func ("/libview/view/link-after-document-changed",
 			 test_view_link_after_document_changed);
+	g_test_add_func ("/libview/view/document-changed-before-layout",
+			 test_view_document_changed_before_layout);
 	/* Before the print operations: after them, process_events () does
 	 * not return */
 	g_test_add_data_func ("/libview/presentation/fractional-scale",

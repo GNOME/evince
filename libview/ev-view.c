@@ -8967,7 +8967,8 @@ ev_view_document_changed_cb (EvDocumentModel *model,
 		if (priv->current_page != current_page) {
 			ev_view_change_page (view, current_page);
 		} else {
-			priv->pending_scroll = SCROLL_TO_KEEP_POSITION;
+			/* Keep the position, or the scroll pending if the view
+			 * has not been laid out yet */
 			gtk_widget_queue_resize (GTK_WIDGET (view));
 		}
 
