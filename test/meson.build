@@ -220,7 +220,8 @@ if enable_viewer and enable_pdf
                  'test-ev-sidebar-thumbnails', 'test-ev-window-annotations',
                  'test-ev-containing-folder', 'test-ev-sidebar-layers',
                  'test-ev-sidebar-links', 'test-ev-sidebar-bookmarks',
-                 'test-ev-sidebar-attachments', 'test-ev-find-results']
+                 'test-ev-sidebar-attachments', 'test-ev-find-results',
+                 'test-ev-file-dialogs']
   if backends.has_key('dvi')
     shell_tests += 'test-ev-missing-fonts'
   endif
@@ -245,8 +246,10 @@ if enable_viewer and enable_pdf
       protocol: 'tap',
       args: ['--tap'],
       suite: 'shell',
-      # The sidebar tests wait for frames and render thumbnails
-      timeout: name == 'test-ev-sidebar-thumbnails' ? 120 : 30,
+      # The sidebar tests wait for frames and render thumbnails, and the
+      # file dialogs have to list their folder
+      timeout: name in ['test-ev-sidebar-thumbnails',
+                        'test-ev-file-dialogs'] ? 120 : 30,
       # The windows of other tests in the same display get the input
       is_parallel: name not in ['test-ev-sidebar-bookmarks',
                                 'test-ev-sidebar-attachments',

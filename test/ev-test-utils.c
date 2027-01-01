@@ -409,3 +409,71 @@ ev_test_count_unscaled_textures (GtkWidget *widget)
 
 	return count;
 }
+
+static GtkWidget *
+find_widget (GtkWidget *widget,
+	     GType      type)
+{
+	GtkWidget *child, *found = NULL;
+
+	if (G_TYPE_CHECK_INSTANCE_TYPE (widget, type))
+		return widget;
+
+	for (child = gtk_widget_get_first_child (widget);
+	     child != NULL && found == NULL;
+	     child = gtk_widget_get_next_sibling (child))
+		found = find_widget (child, type);
+
+	return found;
+}
+
+/* The button of the current folder in the path bar, or NULL if it shows
+ * another folder */
+static GtkWidget *
+find_folder_button (GtkWidget *dialog)
+{
+	GtkWidget *path_bar = find_widget (dialog, g_type_from_name ("GtkPathBar"));
+	GtkWidget *button, *label;
+	g_autoptr (GFile) folder = NULL;
+	g_autofree gchar *name = NULL;
+
+	G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+	folder = gtk_file_chooser_get_current_folder (GTK_FILE_CHOOSER (dialog));
+	G_GNUC_END_IGNORE_DEPRECATIONS
+	if (path_bar == NULL || folder == NULL)
+		return NULL;
+
+	button = find_widget (path_bar, GTK_TYPE_TOGGLE_BUTTON);
+	while (button != NULL && !gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (button)))
+		button = gtk_widget_get_next_sibling (button);
+	if (button == NULL)
+		return NULL;
+
+	label = find_widget (button, GTK_TYPE_LABEL);
+	name = g_file_get_basename (folder);
+
+	return label != NULL && g_strcmp0 (gtk_label_get_text (GTK_LABEL (label)), name) == 0 ?
+		button : NULL;
+}
+
+/* Waits until the dialog has read its folder, in the background and maybe
+ * twice. Until then, GTK ignores another folder, and crashes if the dialog is
+ * closed: gtk_path_bar_set_file_finish () uses the path bar that was freed */
+void
+ev_test_wait_for_file_dialog (GtkWidget *dialog)
+{
+	GtkWidget *button = NULL;
+	gint64     since = 0;
+
+	ev_test_wait_until (({
+		GtkWidget *current = find_folder_button (dialog);
+
+		if (current != button) {
+			button = current;
+			since = g_get_monotonic_time ();
+		}
+
+		button != NULL && g_get_monotonic_time () - since > 300000;
+	}));
+	g_assert_nonnull (button);
+}

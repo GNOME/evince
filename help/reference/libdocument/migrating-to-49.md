@@ -230,7 +230,7 @@ There is one function to search, [method@DocumentFind.find_text], which works as
 ## Other changes
 
 * [method@Attachment.open] takes a [class@Gio.AppLaunchContext] instead of a `GdkScreen` and a timestamp.
-* `ev_document_factory_add_filters()` takes a `GtkFileChooser`, which is not a widget in GTK 4.
+* `ev_document_factory_add_filters()` takes a `GtkFileDialog` instead of a `GtkFileChooser`, and replaces the filters it had.
 * `ev_document_misc_get_screen_dpi()` was removed. Use `ev_document_misc_get_widget_dpi()`.
 * The functions that draw thumbnails in a `GdkPixbuf` were removed. Use the ones with a cairo surface: `ev_document_misc_render_thumbnail_surface_with_frame()`, `ev_document_misc_render_loading_thumbnail_surface()` and `ev_document_misc_invert_surface()`.
 * The `ev_backends_manager` functions, which were deprecated, were removed. Use the `ev_document_factory` ones.

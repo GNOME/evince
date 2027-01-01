@@ -650,13 +650,24 @@ file_filter_add_mime_types (EvBackendInfo *info, GtkFileFilter *filter)
                 gtk_file_filter_add_mime_type (filter, mime_types[i]);
 }
 
+static GtkFileFilter *
+file_filter_new_for_backend (EvBackendInfo *info)
+{
+	GtkFileFilter *filter = gtk_file_filter_new ();
+
+	gtk_file_filter_set_name (filter, info->type_desc);
+	file_filter_add_mime_types (info, filter);
+
+	return filter;
+}
+
 /**
  * ev_document_factory_add_filters:
- * @chooser: a #GtkFileChooser
+ * @dialog: a #GtkFileDialog
  * @document: a #EvDocument, or %NULL
  *
- * Adds some file filters to @chooser.
-
+ * Sets the file filters of @dialog, and the one selected by default.
+ *
  * Always add a "All documents" format.
  *
  * If @document is not %NULL, adds a #GtkFileFilter for @document's MIME type.
@@ -665,51 +676,46 @@ file_filter_add_mime_types (EvBackendInfo *info, GtkFileFilter *filter)
  * can handle.
  */
 void
-ev_document_factory_add_filters (GtkFileChooser *chooser, EvDocument *document)
+ev_document_factory_add_filters (GtkFileDialog *dialog, EvDocument *document)
 {
-	GtkFileFilter *filter;
-	GtkFileFilter *default_filter;
-	GtkFileFilter *document_filter;
+	g_autoptr (GListStore) filters = NULL;
+	g_autoptr (GtkFileFilter) all_documents = NULL;
+	g_autoptr (GtkFileFilter) all_files = NULL;
 
-        g_return_if_fail (GTK_IS_FILE_CHOOSER (chooser));
+        g_return_if_fail (GTK_IS_FILE_DIALOG (dialog));
         g_return_if_fail (document == NULL || EV_IS_DOCUMENT (document));
 
-	default_filter = document_filter = filter = gtk_file_filter_new ();
-	gtk_file_filter_set_name (filter, _("All Documents"));
-	g_list_foreach (ev_backends_list, (GFunc)file_filter_add_mime_types, filter);
-	gtk_file_chooser_add_filter (chooser, filter);
-	g_object_unref (filter);
+	filters = g_list_store_new (GTK_TYPE_FILE_FILTER);
+
+	all_documents = gtk_file_filter_new ();
+	gtk_file_filter_set_name (all_documents, _("All Documents"));
+	g_list_foreach (ev_backends_list, (GFunc)file_filter_add_mime_types, all_documents);
+	g_list_store_append (filters, all_documents);
+	gtk_file_dialog_set_default_filter (dialog, all_documents);
 
 	if (document) {
 		EvBackendInfo *info;
+		g_autoptr (GtkFileFilter) filter = NULL;
 
 		info = get_backend_info_for_document (document);
                 g_assert (info != NULL);
-		default_filter = filter = gtk_file_filter_new ();
-		gtk_file_filter_set_name (filter, info->type_desc);
-		file_filter_add_mime_types (info, filter);
-		gtk_file_chooser_add_filter (chooser, filter);
-		g_object_unref (filter);
+		filter = file_filter_new_for_backend (info);
+		g_list_store_append (filters, filter);
+		gtk_file_dialog_set_default_filter (dialog, filter);
 	} else {
 		GList *l;
 
 		for (l = ev_backends_list; l; l = l->next) {
-                        EvBackendInfo *info = (EvBackendInfo *) l->data;
+			g_autoptr (GtkFileFilter) filter = file_filter_new_for_backend (l->data);
 
-			default_filter = filter = gtk_file_filter_new ();
-			gtk_file_filter_set_name (filter, info->type_desc);
-			file_filter_add_mime_types (info, filter);
-			gtk_file_chooser_add_filter (chooser, filter);
-			g_object_unref (filter);
+			g_list_store_append (filters, filter);
 		}
 	}
 
-	filter = gtk_file_filter_new ();
-	gtk_file_filter_set_name (filter, _("All Files"));
-	gtk_file_filter_add_pattern (filter, "*");
-	gtk_file_chooser_add_filter (chooser, filter);
-	g_object_unref (filter);
+	all_files = gtk_file_filter_new ();
+	gtk_file_filter_set_name (all_files, _("All Files"));
+	gtk_file_filter_add_pattern (all_files, "*");
+	g_list_store_append (filters, all_files);
 
-	gtk_file_chooser_set_filter (chooser,
-				     document == NULL ? document_filter : default_filter);
+	gtk_file_dialog_set_filters (dialog, G_LIST_MODEL (filters));
 }

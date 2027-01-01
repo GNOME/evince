@@ -51,5 +51,6 @@ gboolean         ev_test_init_gtk               (void);
 void             ev_test_ignore_leaks           (gboolean         ignore);
 gdouble          ev_test_change_monitor_scale   (gdouble          new_scale);
 guint            ev_test_count_unscaled_textures (GtkWidget      *widget);
+void             ev_test_wait_for_file_dialog   (GtkWidget       *dialog);
 
 G_END_DECLS

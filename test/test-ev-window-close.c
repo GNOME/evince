@@ -301,12 +301,10 @@ wait_for_view (EvWindow *window)
 static void
 cancel_file_dialog (EvWindow *window)
 {
-	/* GTK leaks an error if it was still listing the folder */
-	ev_test_ignore_leaks (TRUE);
+	ev_test_wait_for_file_dialog (GTK_WIDGET (find_dialog (window)));
 	gtk_dialog_response (GTK_DIALOG (find_dialog (window)), GTK_RESPONSE_CANCEL);
 	ev_test_wait_until (find_dialog (window) == NULL);
 	run_main_loop (200);
-	ev_test_ignore_leaks (FALSE);
 	g_assert_null (find_dialog (window));
 }
 

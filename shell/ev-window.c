@@ -2727,9 +2727,9 @@ get_settings_key_for_directory (GUserDirectory directory)
 }
 
 static void
-ev_window_file_chooser_restore_folder (EvWindow       *window,
-                                       GtkFileChooser *file_chooser,
-                                       GUserDirectory  directory)
+ev_window_file_dialog_restore_folder (EvWindow       *window,
+                                      GtkFileDialog  *dialog,
+                                      GUserDirectory  directory)
 {
         const gchar *dir;
         gchar *folder_path;
@@ -2743,28 +2743,22 @@ ev_window_file_chooser_restore_folder (EvWindow       *window,
         folder_path = folder_path ?: g_strdup (dir) ?: g_strdup (g_get_home_dir ());
 
         folder = g_file_new_for_path (folder_path);
-        gtk_file_chooser_set_current_folder (file_chooser, folder, NULL);
+        gtk_file_dialog_set_initial_folder (dialog, folder);
 
         g_free (folder_path);
         g_object_unref (folder);
 }
 
 static void
-ev_window_file_chooser_save_folder (EvWindow       *window,
-                                    GtkFileChooser *file_chooser,
-                                    GUserDirectory  directory)
+ev_window_file_dialog_save_folder (EvWindow       *window,
+                                   GFile          *folder,
+                                   GUserDirectory  directory)
 {
-        gchar *path = NULL;
-        GFile *folder;
-
-        folder = gtk_file_chooser_get_current_folder (file_chooser);
+        gchar *path = folder != NULL ? g_file_get_path (folder) : NULL;
 
 	/* Store 'nothing' if the folder is the default one */
-        if (folder && g_strcmp0 (g_file_get_path (folder), g_get_user_special_dir (directory)) != 0)
-                path = g_file_get_path (folder);
-
-        if (folder)
-                g_object_unref (folder);
+        if (g_strcmp0 (path, g_get_user_special_dir (directory)) == 0)
+                g_clear_pointer (&path, g_free);
 
         g_settings_set (ev_window_ensure_settings (window),
                         get_settings_key_for_directory (directory),
@@ -2773,25 +2767,26 @@ ev_window_file_chooser_save_folder (EvWindow       *window,
 }
 
 static void
-file_open_dialog_response_cb (GtkWidget *chooser,
-			      gint       response_id,
-			      EvWindow  *ev_window)
+file_open_dialog_ready_cb (GtkFileDialog *dialog,
+			   GAsyncResult  *result,
+			   EvWindow      *window)
 {
-	if (response_id == GTK_RESPONSE_ACCEPT) {
-		GListModel *files;
+	g_autoptr (EvWindow) ev_window = window;
+	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
+	g_autoptr (GListModel) files = gtk_file_dialog_open_multiple_finish (dialog, result, NULL);
+	g_autoptr (GFile) file = NULL;
+	g_autoptr (GFile) folder = NULL;
 
-                ev_window_file_chooser_save_folder (ev_window, GTK_FILE_CHOOSER (chooser),
-                                                    G_USER_DIRECTORY_DOCUMENTS);
+	if (files == NULL || priv->closed)
+		return;
 
-		files = gtk_file_chooser_get_files (GTK_FILE_CHOOSER (chooser));
+	file = g_list_model_get_item (files, 0);
+	folder = g_file_get_parent (file);
+	ev_window_file_dialog_save_folder (ev_window, folder, G_USER_DIRECTORY_DOCUMENTS);
 
-		ev_application_open_uri_list (EV_APP, files,
-                                                gtk_widget_get_display(GTK_WIDGET (ev_window)),
-					      0);
-                g_object_unref (files);
-	}
-
-	g_object_unref (chooser);
+	ev_application_open_uri_list (EV_APP, files,
+				      gtk_widget_get_display (GTK_WIDGET (ev_window)),
+				      0);
 }
 
 static void
@@ -2812,25 +2807,15 @@ ev_window_cmd_file_open (GSimpleAction *action,
 			 gpointer       user_data)
 {
 	EvWindow  *window = user_data;
-	GtkFileChooserNative *chooser;
+	g_autoptr (GtkFileDialog) dialog = gtk_file_dialog_new ();
 
-	chooser = gtk_file_chooser_native_new (_("Open Document"),
-					       GTK_WINDOW (window),
-					       GTK_FILE_CHOOSER_ACTION_OPEN,
-					       _("_Open"),
-					       _("_Cancel"));
+	gtk_file_dialog_set_title (dialog, _("Open Document"));
+	ev_document_factory_add_filters (dialog, NULL);
+	ev_window_file_dialog_restore_folder (window, dialog, G_USER_DIRECTORY_DOCUMENTS);
 
-	ev_document_factory_add_filters (GTK_FILE_CHOOSER (chooser), NULL);
-	gtk_file_chooser_set_select_multiple (GTK_FILE_CHOOSER (chooser), TRUE);
-
-        ev_window_file_chooser_restore_folder (window, GTK_FILE_CHOOSER (chooser),
-                                               G_USER_DIRECTORY_DOCUMENTS);
-
-	g_signal_connect (chooser, "response",
-			  G_CALLBACK (file_open_dialog_response_cb),
-			  window);
-	gtk_native_dialog_set_modal (GTK_NATIVE_DIALOG (chooser), TRUE);
-	gtk_native_dialog_show (GTK_NATIVE_DIALOG (chooser));
+	gtk_file_dialog_open_multiple (dialog, GTK_WINDOW (window), NULL,
+				       (GAsyncReadyCallback) file_open_dialog_ready_cb,
+				       g_object_ref (window));
 }
 
 static void
@@ -3054,24 +3039,24 @@ ev_window_save_job_cb (EvJob     *job,
 }
 
 static void
-file_save_dialog_response_cb (GtkWidget *fc,
-			      gint       response_id,
-			      EvWindow  *ev_window)
+file_save_dialog_ready_cb (GtkFileDialog *dialog,
+			   GAsyncResult  *result,
+			   EvWindow      *window)
 {
+	g_autoptr (EvWindow) ev_window = window;
 	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
-	GFile *file;
-	gchar *uri;
+	g_autoptr (GFile) file = gtk_file_dialog_save_finish (dialog, result, NULL);
+	g_autoptr (GFile) folder = NULL;
+	g_autofree gchar *uri = NULL;
 
-	if (response_id != GTK_RESPONSE_ACCEPT) {
+	if (file == NULL || priv->closed) {
 		priv->close_after_save = FALSE;
-		g_object_unref (fc);
 		return;
 	}
 
-        ev_window_file_chooser_save_folder (ev_window, GTK_FILE_CHOOSER (fc),
-                                            G_USER_DIRECTORY_DOCUMENTS);
+	folder = g_file_get_parent (file);
+	ev_window_file_dialog_save_folder (ev_window, folder, G_USER_DIRECTORY_DOCUMENTS);
 
-	file = gtk_file_chooser_get_file (GTK_FILE_CHOOSER (fc));
 	uri = g_file_get_uri (file);
 
 	/* FIXME: remote copy should be done here rather than in the save job,
@@ -3086,9 +3071,6 @@ file_save_dialog_response_cb (GtkWidget *fc,
 			  ev_window);
 	/* The priority doesn't matter for this job */
 	ev_job_scheduler_push_job (priv->save_job, EV_JOB_PRIORITY_NONE);
-
-	g_free (uri);
-	g_object_unref (fc);
 }
 
 /* The view saves a form field in the document when it loses the focus */
@@ -3114,27 +3096,20 @@ static void
 ev_window_save_as (EvWindow *ev_window)
 {
 	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
-	GtkFileChooserNative *fc;
-	gchar *base_name, *dir_name;
+	g_autoptr (GtkFileDialog) dialog = gtk_file_dialog_new ();
+	gchar *dir_name;
 	GFile *file, *parent, *dest_file;
 	const gchar *default_dir, *documents_dir;
 
 	ev_window_save_focused_form_field (ev_window);
 
-	fc = gtk_file_chooser_native_new (
-		_("Save As…"),
-		GTK_WINDOW (ev_window), GTK_FILE_CHOOSER_ACTION_SAVE,
-		_("_Save"),
-		_("_Cancel"));
-
-	ev_document_factory_add_filters (GTK_FILE_CHOOSER (fc), priv->document);
+	gtk_file_dialog_set_title (dialog, _("Save As…"));
+	gtk_file_dialog_set_initial_name (dialog, priv->edit_name);
+	ev_document_factory_add_filters (dialog, priv->document);
 
 	file = g_file_new_for_uri (priv->uri);
-	base_name = priv->edit_name;
 	parent = g_file_get_parent (file);
 	dir_name = parent != NULL ? g_file_get_path (parent) : NULL;
-
-	gtk_file_chooser_set_current_name (GTK_FILE_CHOOSER (fc), base_name);
 
 	documents_dir = g_get_user_special_dir (G_USER_DIRECTORY_DOCUMENTS);
 	default_dir = documents_dir != NULL && g_file_test (documents_dir, G_FILE_TEST_IS_DIR) ?
@@ -3144,20 +3119,16 @@ ev_window_save_as (EvWindow *ev_window)
 		dest_file = g_object_ref (parent);
 	else
 		dest_file = g_file_new_for_path (default_dir);
-	gtk_file_chooser_set_current_folder (GTK_FILE_CHOOSER (fc),
-					     dest_file, NULL);
+	gtk_file_dialog_set_initial_folder (dialog, dest_file);
 
 	g_object_unref (file);
 	g_clear_object (&parent);
 	g_object_unref (dest_file);
 	g_free (dir_name);
 
-	g_signal_connect (fc, "response",
-			  G_CALLBACK (file_save_dialog_response_cb),
-			  ev_window);
-
-	gtk_native_dialog_set_modal (GTK_NATIVE_DIALOG (fc), TRUE);
-	gtk_native_dialog_show (GTK_NATIVE_DIALOG (fc));
+	gtk_file_dialog_save (dialog, GTK_WINDOW (ev_window), NULL,
+			      (GAsyncReadyCallback) file_save_dialog_ready_cb,
+			      g_object_ref (ev_window));
 }
 
 static void
@@ -6688,38 +6659,31 @@ create_file_from_uri_for_format (const gchar     *uri,
 }
 
 static void
-image_save_dialog_response_cb (GtkFileChooserNative *fc,
-			       gint       response_id,
-			       EvWindow  *ev_window)
+image_save_dialog_ready_cb (GtkFileDialog *dialog,
+			    GAsyncResult  *result,
+			    EvWindow      *window)
 {
+	g_autoptr (EvWindow) ev_window = window;
 	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
 	GFile           *target_file;
 	gboolean         is_native;
 	GError          *error = NULL;
 	GdkPixbuf       *pixbuf;
-	gchar           *uri;
+	g_autofree gchar *uri = NULL;
 	gchar           *filename;
 	gchar           *file_format;
 	GdkPixbufFormat *format;
-	GtkFileFilter   *filter;
-	GFile		*file;
+	g_autoptr (GFile) file = gtk_file_dialog_save_finish (dialog, result, NULL);
+	g_autoptr (GFile) folder = NULL;
 
-	if (response_id != GTK_RESPONSE_ACCEPT) {
-		g_object_unref (fc);
+	if (file == NULL || priv->closed)
 		return;
-	}
 
-	ev_window_file_chooser_save_folder (ev_window, GTK_FILE_CHOOSER (fc),
-                                            G_USER_DIRECTORY_PICTURES);
+	folder = g_file_get_parent (file);
+	ev_window_file_dialog_save_folder (ev_window, folder, G_USER_DIRECTORY_PICTURES);
 
-	file = gtk_file_chooser_get_file (GTK_FILE_CHOOSER (fc));
 	uri = g_file_get_uri (file);
-	filter = gtk_file_chooser_get_filter (GTK_FILE_CHOOSER (fc));
-	format = g_object_get_data (G_OBJECT (filter), "pixbuf-format");
-
-	if (format == NULL) {
-		format = get_gdk_pixbuf_format_by_extension (uri);
-	}
+	format = get_gdk_pixbuf_format_by_extension (uri);
 
 	if (format == NULL && g_strrstr (uri, ".") == NULL) {
 		/* no extension found and no extension provided within uri */
@@ -6734,15 +6698,10 @@ image_save_dialog_response_cb (GtkFileChooserNative *fc,
 		ev_window_error_message (ev_window, NULL,
 					 "%s",
 					 _("Couldn’t find appropriate format to save image"));
-		g_free (uri);
-		g_object_unref (fc);
-
 		return;
 	}
 
 	target_file = create_file_from_uri_for_format (uri, format);
-	g_object_unref (file);
-	g_free (uri);
 
 	is_native = g_file_is_native (target_file);
 	if (is_native) {
@@ -6770,7 +6729,6 @@ image_save_dialog_response_cb (GtkFileChooserNative *fc,
 		g_error_free (error);
 		g_free (filename);
 		g_object_unref (target_file);
-		g_object_unref (fc);
 
 		return;
 	}
@@ -6787,7 +6745,6 @@ image_save_dialog_response_cb (GtkFileChooserNative *fc,
 
 	g_free (filename);
 	g_object_unref (target_file);
-	g_object_unref (fc);
 }
 
 static void
@@ -6795,30 +6752,21 @@ ev_window_popup_cmd_save_image_as (GSimpleAction *action,
 				   GVariant      *parameter,
 				   gpointer       user_data)
 {
-	GtkFileChooserNative *fc;
+	g_autoptr (GtkFileDialog) dialog = NULL;
 	EvWindow  *window = user_data;
 	EvWindowPrivate *priv = GET_PRIVATE (window);
 
 	if (!priv->image)
 		return;
 
-	fc = gtk_file_chooser_native_new (_("Save Image"),
-					  GTK_WINDOW (window),
-					  GTK_FILE_CHOOSER_ACTION_SAVE,
-					  _("_Save"),
-					  _("_Cancel"));
+	dialog = gtk_file_dialog_new ();
+	gtk_file_dialog_set_title (dialog, _("Save Image"));
+	file_dialog_add_writable_pixbuf_formats (dialog);
+	ev_window_file_dialog_restore_folder (window, dialog, G_USER_DIRECTORY_PICTURES);
 
-	file_chooser_dialog_add_writable_pixbuf_formats (GTK_FILE_CHOOSER (fc));
-
-        ev_window_file_chooser_restore_folder (window, GTK_FILE_CHOOSER (fc),
-                                               G_USER_DIRECTORY_PICTURES);
-
-	g_signal_connect (fc, "response",
-			  G_CALLBACK (image_save_dialog_response_cb),
-			  window);
-
-	gtk_native_dialog_set_modal (GTK_NATIVE_DIALOG (fc), TRUE);
-	gtk_native_dialog_show (GTK_NATIVE_DIALOG (fc));
+	gtk_file_dialog_save (dialog, GTK_WINDOW (window), NULL,
+			      (GAsyncReadyCallback) image_save_dialog_ready_cb,
+			      g_object_ref (window));
 }
 
 
@@ -6987,29 +6935,13 @@ ev_window_popup_cmd_open_attachment (GSimpleAction *action,
 }
 
 static void
-attachment_save_dialog_response_cb (GtkWidget *fc,
-				    gint       response_id,
-				    EvWindow  *ev_window)
+ev_window_save_attachments (EvWindow *ev_window,
+			    GFile    *target_file,
+			    gboolean  is_dir)
 {
 	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
-	GFile                *target_file;
-	GList                *l;
-	GtkFileChooserAction  fc_action;
-	gboolean              is_dir;
-	gboolean              is_native;
-
-	if (response_id != GTK_RESPONSE_ACCEPT) {
-		g_object_unref (fc);
-		return;
-	}
-
-	ev_window_file_chooser_save_folder (ev_window, GTK_FILE_CHOOSER (fc),
-                                            G_USER_DIRECTORY_DOCUMENTS);
-
-	target_file = gtk_file_chooser_get_file (GTK_FILE_CHOOSER (fc));
-	g_object_get (G_OBJECT (fc), "action", &fc_action, NULL);
-	is_dir = (fc_action == GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER);
-	is_native = g_file_is_native (target_file);
+	gboolean         is_native = g_file_is_native (target_file);
+	GList           *l;
 
 	for (l = priv->attach_list; l && l->data; l = g_list_next (l)) {
 		EvAttachment *attachment;
@@ -7022,9 +6954,40 @@ attachment_save_dialog_response_cb (GtkWidget *fc,
 		                                is_native,
 		                                ev_window);
 	}
+}
 
-	g_object_unref (target_file);
-	g_object_unref (fc);
+static void
+attachment_save_dialog_ready_cb (GtkFileDialog *dialog,
+				 GAsyncResult  *result,
+				 EvWindow      *window)
+{
+	g_autoptr (EvWindow) ev_window = window;
+	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
+	g_autoptr (GFile) file = gtk_file_dialog_save_finish (dialog, result, NULL);
+	g_autoptr (GFile) folder = NULL;
+
+	if (file == NULL || priv->closed)
+		return;
+
+	folder = g_file_get_parent (file);
+	ev_window_file_dialog_save_folder (ev_window, folder, G_USER_DIRECTORY_DOCUMENTS);
+	ev_window_save_attachments (ev_window, file, FALSE);
+}
+
+static void
+attachments_folder_dialog_ready_cb (GtkFileDialog *dialog,
+				    GAsyncResult  *result,
+				    EvWindow      *window)
+{
+	g_autoptr (EvWindow) ev_window = window;
+	EvWindowPrivate *priv = GET_PRIVATE (ev_window);
+	g_autoptr (GFile) folder = gtk_file_dialog_select_folder_finish (dialog, result, NULL);
+
+	if (folder == NULL || priv->closed)
+		return;
+
+	ev_window_file_dialog_save_folder (ev_window, folder, G_USER_DIRECTORY_DOCUMENTS);
+	ev_window_save_attachments (ev_window, folder, TRUE);
 }
 
 static void
@@ -7032,37 +6995,29 @@ ev_window_popup_cmd_save_attachment_as (GSimpleAction *action,
 					GVariant      *parameter,
 					gpointer       user_data)
 {
-	GtkFileChooserNative    *fc;
-	EvAttachment *attachment = NULL;
+	g_autoptr (GtkFileDialog) dialog = NULL;
 	EvWindow     *window = user_data;
 	EvWindowPrivate *priv = GET_PRIVATE (window);
 
 	if (!priv->attach_list)
 		return;
 
-	if (g_list_length (priv->attach_list) == 1)
-		attachment = (EvAttachment *) priv->attach_list->data;
+	dialog = gtk_file_dialog_new ();
+	gtk_file_dialog_set_title (dialog, _("Save Attachment"));
+	ev_window_file_dialog_restore_folder (window, dialog, G_USER_DIRECTORY_DOCUMENTS);
 
-	fc = gtk_file_chooser_native_new (
-		_("Save Attachment"),
-		GTK_WINDOW (window),
-		attachment ? GTK_FILE_CHOOSER_ACTION_SAVE : GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER,
-		_("_Save"),
-		_("_Cancel"));
-
-	if (attachment)
-		gtk_file_chooser_set_current_name (GTK_FILE_CHOOSER (fc),
-						   ev_attachment_get_name (attachment));
-
-        ev_window_file_chooser_restore_folder (window, GTK_FILE_CHOOSER (fc),
-                                               G_USER_DIRECTORY_DOCUMENTS);
-
-	g_signal_connect (fc, "response",
-			  G_CALLBACK (attachment_save_dialog_response_cb),
-			  window);
-
-	gtk_native_dialog_set_modal (GTK_NATIVE_DIALOG (fc), TRUE);
-	gtk_native_dialog_show (GTK_NATIVE_DIALOG (fc));
+	if (g_list_length (priv->attach_list) == 1) {
+		gtk_file_dialog_set_initial_name (dialog,
+						  ev_attachment_get_name (priv->attach_list->data));
+		gtk_file_dialog_save (dialog, GTK_WINDOW (window), NULL,
+				      (GAsyncReadyCallback) attachment_save_dialog_ready_cb,
+				      g_object_ref (window));
+	} else {
+		gtk_file_dialog_set_accept_label (dialog, _("_Save"));
+		gtk_file_dialog_select_folder (dialog, GTK_WINDOW (window), NULL,
+					       (GAsyncReadyCallback) attachments_folder_dialog_ready_cb,
+					       g_object_ref (window));
+	}
 }
 
 #ifdef ENABLE_DBUS
