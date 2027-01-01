@@ -27,6 +27,9 @@
 
 #include "ev-document-misc.h"
 
+/* The width of the frame of a thumbnail, in logical pixels */
+#define THUMBNAIL_BORDER 1
+
 /* The scale of the surface the widget is drawn on, which can be
  * fractional, unlike gtk_widget_get_scale_factor().
  */
@@ -50,15 +53,13 @@ ev_document_misc_render_thumbnail_frame (GtkWidget       *widget,
                                          GdkPixbuf       *source_pixbuf,
                                          cairo_surface_t *source_surface)
 {
-        GtkStyleContext *context = gtk_widget_get_style_context (widget);
         double           width_r, height_r;
         double           width_f, height_f;
         cairo_surface_t *surface;
         cairo_t         *cr;
         double           device_scale_x;
         double           device_scale_y;
-        double           frame_scale;
-        GtkBorder        border = {0, };
+        double           border;
 
         device_scale_x = device_scale_y = get_surface_scale (widget);
 
@@ -81,17 +82,10 @@ ev_document_misc_render_thumbnail_frame (GtkWidget       *widget,
 
         /* The border takes whole device pixels, or it would be blurred at
          * fractional scales */
-        frame_scale = MAX (floor (device_scale_x), 1) / device_scale_x;
+        border = THUMBNAIL_BORDER * MAX (floor (device_scale_x), 1) / device_scale_x;
 
-        gtk_style_context_save (context);
-
-        gtk_style_context_add_class (context, "page-thumbnail");
-        if (inverted_colors)
-                gtk_style_context_add_class (context, "inverted");
-
-        gtk_style_context_get_border (context, &border);
-        width_f = width_r + (border.left + border.right) * frame_scale;
-        height_f = height_r + (border.top + border.bottom) * frame_scale;
+        width_f = width_r + 2 * border;
+        height_f = height_r + 2 * border;
 
         surface = cairo_image_surface_create (CAIRO_FORMAT_ARGB32,
                                               round (device_scale_x * width_f),
@@ -101,31 +95,30 @@ ev_document_misc_render_thumbnail_frame (GtkWidget       *widget,
 
         cr = cairo_create (surface);
         if (source_surface) {
-                cairo_set_source_surface (cr, source_surface,
-                                          border.left * frame_scale,
-                                          border.top * frame_scale);
-                cairo_paint (cr);
+                cairo_set_source_surface (cr, source_surface, border, border);
         } else if (source_pixbuf) {
-                gdk_cairo_set_source_pixbuf (cr, source_pixbuf,
-                                             border.left * frame_scale,
-                                             border.top * frame_scale);
-                cairo_paint (cr);
+                gdk_cairo_set_source_pixbuf (cr, source_pixbuf, border, border);
+        } else if (inverted_colors) {
+                cairo_set_source_rgb (cr, 0., 0., 0.);
         } else {
-                gtk_render_background (context, cr, 0, 0, width_f, height_f);
+                cairo_set_source_rgb (cr, 1., 1., 1.);
         }
-        cairo_scale (cr, frame_scale, frame_scale);
-        gtk_render_frame (context, cr, 0, 0,
-                          width_f / frame_scale, height_f / frame_scale);
-        cairo_destroy (cr);
+        cairo_paint (cr);
 
-        gtk_style_context_restore (context);
+        /* The frame is what is between the two rectangles */
+        cairo_rectangle (cr, 0, 0, width_f, height_f);
+        cairo_rectangle (cr, border, border, width_r, height_r);
+        cairo_set_fill_rule (cr, CAIRO_FILL_RULE_EVEN_ODD);
+        cairo_set_source_rgb (cr, 0., 0., 0.);
+        cairo_fill (cr);
+        cairo_destroy (cr);
 
         return surface;
 }
 
 /**
  * ev_document_misc_render_loading_thumbnail_surface:
- * @widget: a #GtkWidget to use for style information
+ * @widget: a #GtkWidget to get the scale from
  * @width: the desired width
  * @height: the desired height
  * @inverted_colors: whether to invert colors
@@ -145,7 +138,7 @@ ev_document_misc_render_loading_thumbnail_surface (GtkWidget *widget,
 
 /**
  * ev_document_misc_render_thumbnail_surface_with_frame:
- * @widget: a #GtkWidget to use for style information
+ * @widget: a #GtkWidget to get the scale from
  * @source_surface: a #cairo_surface_t
  * @width: the desired width
  * @height: the desired height

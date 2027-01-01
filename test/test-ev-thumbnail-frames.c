@@ -44,20 +44,12 @@ typedef struct {
 static gboolean
 fixture_init (Fixture *f)
 {
-	GtkCssProvider *provider;
-	gint            i;
+	gint i;
 
 	if (!ev_test_init_gtk ()) {
 		g_test_skip ("No display available");
 		return FALSE;
 	}
-
-	provider = gtk_css_provider_new ();
-	gtk_css_provider_load_from_resource (provider, "/org/gnome/evince/style.css");
-	gtk_style_context_add_provider_for_display (gdk_display_get_default (),
-						    GTK_STYLE_PROVIDER (provider),
-						    GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-	g_object_unref (provider);
 
 	f->model = ev_document_model_new ();
 	f->sidebar = ev_sidebar_thumbnails_new ();
@@ -154,6 +146,32 @@ test_frame_at_surface_scale (void)
 	fixture_clear (&f);
 }
 
+/* The page is white, or black with inverted colors, until there is a
+ * thumbnail. The frame is always black */
+static void
+test_loading_page_color (void)
+{
+	Fixture          f;
+	cairo_surface_t *frame;
+
+	if (!fixture_init (&f))
+		return;
+
+	frame = ev_document_misc_render_loading_thumbnail_surface (f.sidebar, PAGE_WIDTH,
+								   PAGE_HEIGHT, FALSE);
+	ev_test_assert_pixel (frame, 0, 0, 0x000000);
+	ev_test_assert_pixel (frame, PAGE_WIDTH / 2, PAGE_HEIGHT / 2, 0xffffff);
+	cairo_surface_destroy (frame);
+
+	frame = ev_document_misc_render_loading_thumbnail_surface (f.sidebar, PAGE_WIDTH,
+								   PAGE_HEIGHT, TRUE);
+	ev_test_assert_pixel (frame, 0, 0, 0x000000);
+	ev_test_assert_pixel (frame, PAGE_WIDTH / 2, PAGE_HEIGHT / 2, 0x000000);
+	cairo_surface_destroy (frame);
+
+	fixture_clear (&f);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -166,6 +184,8 @@ main (int argc, char *argv[])
 
 	g_test_add_func ("/shell/thumbnail-frames/surface-scale",
 			 test_frame_at_surface_scale);
+	g_test_add_func ("/shell/thumbnail-frames/loading-page-color",
+			 test_loading_page_color);
 
 	result = g_test_run ();
 
