@@ -26,6 +26,7 @@
 #include <gtk/gtk.h>
 
 #include "ev-document-misc.h"
+#include "ev-document-misc-private.h"
 
 /* The width of the frame of a thumbnail, in logical pixels */
 #define THUMBNAIL_BORDER 1
@@ -50,7 +51,6 @@ ev_document_misc_render_thumbnail_frame (GtkWidget       *widget,
                                          int              width,
                                          int              height,
                                          gboolean         inverted_colors,
-                                         GdkPixbuf       *source_pixbuf,
                                          cairo_surface_t *source_surface)
 {
         double           width_r, height_r;
@@ -67,11 +67,6 @@ ev_document_misc_render_thumbnail_frame (GtkWidget       *widget,
                 width_r = cairo_image_surface_get_width (source_surface);
                 height_r = cairo_image_surface_get_height (source_surface);
                 cairo_surface_get_device_scale (source_surface, &device_scale_x, &device_scale_y);
-        } else if (source_pixbuf) {
-                g_return_val_if_fail (GDK_IS_PIXBUF (source_pixbuf), NULL);
-
-                width_r = gdk_pixbuf_get_width (source_pixbuf);
-                height_r = gdk_pixbuf_get_height (source_pixbuf);
         } else {
                 width_r = width;
                 height_r = height;
@@ -96,8 +91,6 @@ ev_document_misc_render_thumbnail_frame (GtkWidget       *widget,
         cr = cairo_create (surface);
         if (source_surface) {
                 cairo_set_source_surface (cr, source_surface, border, border);
-        } else if (source_pixbuf) {
-                gdk_cairo_set_source_pixbuf (cr, source_pixbuf, border, border);
         } else if (inverted_colors) {
                 cairo_set_source_rgb (cr, 0., 0., 0.);
         } else {
@@ -133,7 +126,7 @@ ev_document_misc_render_loading_thumbnail_surface (GtkWidget *widget,
                                                    int        height,
                                                    gboolean   inverted_colors)
 {
-        return ev_document_misc_render_thumbnail_frame (widget, width, height, inverted_colors, NULL, NULL);
+        return ev_document_misc_render_thumbnail_frame (widget, width, height, inverted_colors, NULL);
 }
 
 /**
@@ -153,14 +146,14 @@ ev_document_misc_render_thumbnail_surface_with_frame (GtkWidget       *widget,
                                                       int              width,
                                                       int              height)
 {
-        return ev_document_misc_render_thumbnail_frame (widget, width, height, FALSE, NULL, source_surface);
+        return ev_document_misc_render_thumbnail_frame (widget, width, height, FALSE, source_surface);
 }
 
 cairo_surface_t *
 ev_document_misc_surface_from_pixbuf (GdkPixbuf *pixbuf)
 {
-	cairo_surface_t *surface;
-	cairo_t         *cr;
+	cairo_surface_t        *surface;
+	g_autoptr (GdkTexture)  texture = NULL;
 
 	g_return_val_if_fail (GDK_IS_PIXBUF (pixbuf), NULL);
 
@@ -168,12 +161,48 @@ ev_document_misc_surface_from_pixbuf (GdkPixbuf *pixbuf)
 					      CAIRO_FORMAT_ARGB32 : CAIRO_FORMAT_RGB24,
 					      gdk_pixbuf_get_width (pixbuf),
 					      gdk_pixbuf_get_height (pixbuf));
-	cr = cairo_create (surface);
-	gdk_cairo_set_source_pixbuf (cr, pixbuf, 0, 0);
+	if (cairo_surface_status (surface) != CAIRO_STATUS_SUCCESS)
+		return surface;
+
+	texture = _ev_document_misc_texture_from_pixbuf (pixbuf);
+	gdk_texture_download (texture,
+			      cairo_image_surface_get_data (surface),
+			      cairo_image_surface_get_stride (surface));
+	cairo_surface_mark_dirty (surface);
+
+	return surface;
+}
+
+/* Returns the surface in one of the formats that
+ * ev_document_misc_pixbuf_from_surface () reads */
+static cairo_surface_t *
+get_surface_with_format (cairo_surface_t *surface,
+			 cairo_format_t   format)
+{
+	cairo_surface_t *copy;
+	cairo_t         *cr;
+
+	if (cairo_image_surface_get_format (surface) == format)
+		return cairo_surface_reference (surface);
+
+	copy = cairo_image_surface_create (format,
+					   cairo_image_surface_get_width (surface),
+					   cairo_image_surface_get_height (surface));
+	cr = cairo_create (copy);
+	cairo_set_operator (cr, CAIRO_OPERATOR_SOURCE);
+	cairo_set_source_surface (cr, surface, 0, 0);
 	cairo_paint (cr);
 	cairo_destroy (cr);
 
-	return surface;
+	return copy;
+}
+
+/* Cairo stores the components multiplied by the alpha, GdkPixbuf does not */
+static inline guchar
+unpremultiply (guint32 value,
+	       guint32 alpha)
+{
+	return alpha == 0 ? 0 : (value * 255 + alpha / 2) / alpha;
 }
 
 /**
@@ -185,12 +214,43 @@ ev_document_misc_surface_from_pixbuf (GdkPixbuf *pixbuf)
 GdkPixbuf *
 ev_document_misc_pixbuf_from_surface (cairo_surface_t *surface)
 {
+	cairo_surface_t *source;
+	GdkPixbuf       *pixbuf = NULL;
+	gboolean         has_alpha;
+	gint             width, height;
+	gint             x, y;
+
 	g_return_val_if_fail (surface, NULL);
 
-        return gdk_pixbuf_get_from_surface (surface,
-                                            0, 0,
-                                            cairo_image_surface_get_width (surface),
-                                            cairo_image_surface_get_height (surface));
+	width = cairo_image_surface_get_width (surface);
+	height = cairo_image_surface_get_height (surface);
+	g_return_val_if_fail (width > 0 && height > 0, NULL);
+
+	has_alpha = cairo_surface_get_content (surface) != CAIRO_CONTENT_COLOR;
+	source = get_surface_with_format (surface, has_alpha ? CAIRO_FORMAT_ARGB32 : CAIRO_FORMAT_RGB24);
+	cairo_surface_flush (source);
+	if (cairo_surface_status (source) == CAIRO_STATUS_SUCCESS)
+		pixbuf = gdk_pixbuf_new (GDK_COLORSPACE_RGB, has_alpha, 8, width, height);
+
+	for (y = 0; pixbuf != NULL && y < height; y++) {
+		const guint32 *pixel = (const guint32 *) (cairo_image_surface_get_data (source) +
+							  (gsize) y * cairo_image_surface_get_stride (source));
+		guchar        *dest = gdk_pixbuf_get_pixels (pixbuf) +
+				      (gsize) y * gdk_pixbuf_get_rowstride (pixbuf);
+
+		for (x = 0; x < width; x++, pixel++) {
+			guint32 alpha = has_alpha ? *pixel >> 24 : 255;
+
+			*dest++ = unpremultiply (*pixel >> 16 & 0xff, alpha);
+			*dest++ = unpremultiply (*pixel >> 8 & 0xff, alpha);
+			*dest++ = unpremultiply (*pixel & 0xff, alpha);
+			if (has_alpha)
+				*dest++ = alpha;
+		}
+	}
+	cairo_surface_destroy (source);
+
+	return pixbuf;
 }
 
 cairo_surface_t *

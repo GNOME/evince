@@ -11,36 +11,6 @@
 
 #include "ev-sidebar-thumbnails-private.h"
 
-static guint
-count_nonwhite_pixbuf_pixels (GdkPixbuf *pixbuf)
-{
-	guchar *data;
-	gint stride;
-	gint n_channels;
-	guint count = 0;
-
-	g_assert_true (gdk_pixbuf_get_bits_per_sample (pixbuf) == 8);
-	g_assert_true (gdk_pixbuf_get_colorspace (pixbuf) == GDK_COLORSPACE_RGB);
-
-	data = gdk_pixbuf_get_pixels (pixbuf);
-	stride = gdk_pixbuf_get_rowstride (pixbuf);
-	n_channels = gdk_pixbuf_get_n_channels (pixbuf);
-
-	for (gint y = 0; y < gdk_pixbuf_get_height (pixbuf); y++) {
-		guchar *row = data + y * stride;
-
-		for (gint x = 0; x < gdk_pixbuf_get_width (pixbuf); x++) {
-			guchar *pixel = row + x * n_channels;
-
-			if (pixel[0] < 245 || pixel[1] < 245 || pixel[2] < 245) {
-				count++;
-			}
-		}
-	}
-
-	return count;
-}
-
 static void
 test_thumbnail_target_size_uses_logical_pixels (void)
 {
@@ -90,33 +60,34 @@ test_thumbnail_target_size_clamps_extreme_aspect_ratio (void)
 }
 
 static void
-test_thumbnail_pixbuf_uses_full_page_pixels_after_surface_destroy (void)
+test_thumbnail_texture_uses_page_pixels_after_surface_destroy (void)
 {
 	cairo_surface_t *surface;
 	cairo_t *cr;
-	GdkPixbuf *pixbuf;
-	guint nonwhite_pixels;
+	GdkTexture *texture;
+	guint32 *pixels;
 
-	surface = cairo_image_surface_create (CAIRO_FORMAT_ARGB32, 160, 120);
+	surface = cairo_image_surface_create (CAIRO_FORMAT_ARGB32, 161, 120);
 	cr = cairo_create (surface);
-
-	cairo_set_source_rgb (cr, 1.0, 1.0, 1.0);
+	cairo_set_source_rgb (cr, 0.0, 0.2, 1.0);
 	cairo_paint (cr);
-	cairo_set_source_rgb (cr, 0.0, 0.2, 0.7);
-	cairo_rectangle (cr, 0, 0, 160, 120);
-	cairo_fill (cr);
 	cairo_destroy (cr);
+	/* The size is in device pixels */
+	cairo_surface_set_device_scale (surface, 2, 2);
 
-	pixbuf = ev_sidebar_thumbnails_pixbuf_new_for_surface (surface);
+	texture = ev_sidebar_thumbnails_texture_new_for_surface (surface);
 	cairo_surface_destroy (surface);
 
-	g_assert_cmpint (gdk_pixbuf_get_width (pixbuf), ==, 160);
-	g_assert_cmpint (gdk_pixbuf_get_height (pixbuf), ==, 120);
+	g_assert_cmpint (gdk_texture_get_width (texture), ==, 161);
+	g_assert_cmpint (gdk_texture_get_height (texture), ==, 120);
 
-	nonwhite_pixels = count_nonwhite_pixbuf_pixels (pixbuf);
-	g_assert_cmpuint (nonwhite_pixels, >, 160 * 120 / 2);
+	pixels = g_new (guint32, 161 * 120);
+	gdk_texture_download (texture, (guchar *) pixels, 161 * 4);
+	for (gint i = 0; i < 161 * 120; i++)
+		g_assert_cmphex (pixels[i], ==, 0xff0033ff);
 
-	g_object_unref (pixbuf);
+	g_free (pixels);
+	g_object_unref (texture);
 }
 
 int
@@ -132,8 +103,8 @@ main (int argc, char **argv)
 			 test_thumbnail_target_size_fits_portrait_pages);
 	g_test_add_func ("/sidebar-thumbnails/target-size/clamps-extreme-aspect-ratio",
 			 test_thumbnail_target_size_clamps_extreme_aspect_ratio);
-	g_test_add_func ("/sidebar-thumbnails/pixbuf/full-page-pixels-after-surface-destroy",
-			 test_thumbnail_pixbuf_uses_full_page_pixels_after_surface_destroy);
+	g_test_add_func ("/sidebar-thumbnails/texture/page-pixels-after-surface-destroy",
+			 test_thumbnail_texture_uses_page_pixels_after_surface_destroy);
 
 	return g_test_run ();
 }

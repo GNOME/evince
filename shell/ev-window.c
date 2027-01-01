@@ -53,6 +53,7 @@
 #include "ev-document-links.h"
 #include "ev-document-annotations.h"
 #include "ev-document-misc.h"
+#include "ev-document-misc-private.h"
 #include "ev-document-private.h"
 #include "ev-file-exporter.h"
 #include "ev-file-helpers.h"
@@ -6793,7 +6794,7 @@ ev_window_popup_cmd_copy_image (GSimpleAction *action,
 	if (pixbuf == NULL)
 		return;
 
-	texture = gdk_texture_new_for_pixbuf (pixbuf);
+	texture = _ev_document_misc_texture_from_pixbuf (pixbuf);
 	gdk_clipboard_set_texture (clipboard, texture);
 	g_object_unref (texture);
 	g_object_unref (pixbuf);

@@ -29,6 +29,7 @@
 #include "ev-thumbnail-item.h"
 #include "ev-file-helpers.h"
 #include "ev-document-misc.h"
+#include "ev-document-misc-private.h"
 #include "ev-document-model.h"
 #include "ev-jobs.h"
 #include "ev-job-scheduler.h"
@@ -256,7 +257,7 @@ add_thumbnail_to_model (GetDocumentInfoAsyncData *data,
 
         data->needs_thumbnail = FALSE;
 
-	texture = gdk_texture_new_for_pixbuf (thumbnail);
+	texture = _ev_document_misc_texture_from_pixbuf (thumbnail);
 	ev_thumbnail_item_set_paintable (data->item, GDK_PAINTABLE (texture));
 	g_object_unref (texture);
 }
@@ -294,9 +295,7 @@ save_thumbnail_in_cache_thread (GTask                    *task,
 #endif
 
 	surface = EV_JOB_THUMBNAIL_CAIRO (data->job)->thumbnail_surface;
-        thumbnail = gdk_pixbuf_get_from_surface (surface, 0, 0,
-                                                 cairo_image_surface_get_width (surface),
-                                                 cairo_image_surface_get_height (surface));
+        thumbnail = ev_document_misc_pixbuf_from_surface (surface);
 
 #if defined(GNOME_DESKTOP_PLATFORM_VERSION) && GNOME_DESKTOP_PLATFORM_VERSION >= 43
         gnome_desktop_thumbnail_factory_save_thumbnail (data->thumbnail_factory,
@@ -384,9 +383,7 @@ thumbnail_job_completed_callback (EvJobThumbnailCairo      *job,
                 return;
         }
 
-	pixbuf = gdk_pixbuf_get_from_surface (job->thumbnail_surface, 0, 0,
-			cairo_image_surface_get_width (job->thumbnail_surface),
-			cairo_image_surface_get_height (job->thumbnail_surface));
+	pixbuf = ev_document_misc_pixbuf_from_surface (job->thumbnail_surface);
 
 	scaled = scale_thumbnail (pixbuf, data->scale);
 	add_thumbnail_to_model (data, scaled);

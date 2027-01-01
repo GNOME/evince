@@ -631,7 +631,6 @@ get_framed_texture (EvSidebarThumbnails *sidebar_thumbnails,
 {
 	EvSidebarThumbnailsPrivate *priv = sidebar_thumbnails->priv;
 	cairo_surface_t            *surface;
-	GdkPixbuf                  *pixbuf;
 	GdkTexture                 *texture;
 
 	cairo_surface_set_device_scale (page, priv->scale, priv->scale);
@@ -640,9 +639,7 @@ get_framed_texture (EvSidebarThumbnails *sidebar_thumbnails,
 	if (priv->inverted_colors)
 		ev_document_misc_invert_surface (surface);
 
-	pixbuf = ev_sidebar_thumbnails_pixbuf_new_for_surface (surface);
-	texture = gdk_texture_new_for_pixbuf (pixbuf);
-	g_object_unref (pixbuf);
+	texture = ev_sidebar_thumbnails_texture_new_for_surface (surface);
 	cairo_surface_destroy (surface);
 
 	return texture;

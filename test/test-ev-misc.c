@@ -79,6 +79,152 @@ test_surface_pixbuf (void)
 	g_object_unref (pixbuf);
 }
 
+/* All the values of a premultiplied component for each alpha: column a, row c */
+static cairo_surface_t *
+create_premultiplied_surface (cairo_format_t format)
+{
+	cairo_surface_t *surface = cairo_image_surface_create (format, 256, 256);
+	gint             x, y;
+
+	for (y = 0; y < 256; y++) {
+		guint32 *row = (guint32 *) (cairo_image_surface_get_data (surface) +
+					    y * cairo_image_surface_get_stride (surface));
+
+		for (x = 0; x < 256; x++) {
+			guint c = MIN (x, y);
+
+			row[x] = (guint32) x << 24 | c << 16 | (x - c) << 8 | c / 2;
+		}
+	}
+	cairo_surface_mark_dirty (surface);
+
+	return surface;
+}
+
+static guint
+unpremultiply (guint value,
+	       guint alpha)
+{
+	return alpha == 0 ? 0 : (value * 255 + alpha / 2) / alpha;
+}
+
+static void
+test_pixbuf_from_surface (void)
+{
+	g_autoptr (GdkPixbuf) alpha = NULL;
+	g_autoptr (GdkPixbuf) opaque = NULL;
+	g_autoptr (GdkPixbuf) mask = NULL;
+	g_autoptr (GdkPixbuf) rgb16 = NULL;
+	cairo_surface_t      *surface;
+	gint                  x, y;
+
+	/* The size is in device pixels */
+	surface = create_premultiplied_surface (CAIRO_FORMAT_ARGB32);
+	cairo_surface_set_device_scale (surface, 2, 2);
+	alpha = ev_document_misc_pixbuf_from_surface (surface);
+	cairo_surface_destroy (surface);
+	g_assert_true (gdk_pixbuf_get_has_alpha (alpha));
+	g_assert_cmpint (gdk_pixbuf_get_width (alpha), ==, 256);
+	g_assert_cmpint (gdk_pixbuf_get_height (alpha), ==, 256);
+
+	/* The unused byte of each pixel is ignored */
+	surface = create_premultiplied_surface (CAIRO_FORMAT_RGB24);
+	opaque = ev_document_misc_pixbuf_from_surface (surface);
+	cairo_surface_destroy (surface);
+	g_assert_false (gdk_pixbuf_get_has_alpha (opaque));
+
+	for (y = 0; y < 256; y++) {
+		for (x = 0; x < 256; x++) {
+			guchar *p = gdk_pixbuf_get_pixels (alpha) +
+				    y * gdk_pixbuf_get_rowstride (alpha) + x * 4;
+			guint   c = MIN (x, y);
+
+			g_assert_cmpuint (p[0], ==, unpremultiply (c, x));
+			g_assert_cmpuint (p[1], ==, unpremultiply (x - c, x));
+			g_assert_cmpuint (p[2], ==, unpremultiply (c / 2, x));
+			g_assert_cmpuint (p[3], ==, x);
+			g_assert_cmphex (pixbuf_rgb (opaque, x, y), ==, c << 16 | (x - c) << 8 | c / 2);
+		}
+	}
+
+	/* Other formats, with a width that is not a multiple of four */
+	surface = cairo_image_surface_create (CAIRO_FORMAT_A8, 5, 3);
+	memset (cairo_image_surface_get_data (surface), 0x80, 3 * cairo_image_surface_get_stride (surface));
+	cairo_surface_mark_dirty (surface);
+	mask = ev_document_misc_pixbuf_from_surface (surface);
+	cairo_surface_destroy (surface);
+	g_assert_true (gdk_pixbuf_get_has_alpha (mask));
+	g_assert_cmpint (gdk_pixbuf_get_width (mask), ==, 5);
+	g_assert_cmphex (pixbuf_rgb (mask, 4, 2), ==, BLACK);
+	g_assert_cmpuint (gdk_pixbuf_get_pixels (mask)[3], ==, 0x80);
+
+	surface = cairo_image_surface_create (CAIRO_FORMAT_RGB16_565, 5, 3);
+	memset (cairo_image_surface_get_data (surface), 0xff, 3 * cairo_image_surface_get_stride (surface));
+	cairo_surface_mark_dirty (surface);
+	rgb16 = ev_document_misc_pixbuf_from_surface (surface);
+	cairo_surface_destroy (surface);
+	g_assert_false (gdk_pixbuf_get_has_alpha (rgb16));
+	g_assert_cmpint (gdk_pixbuf_get_width (rgb16), ==, 5);
+	g_assert_cmphex (pixbuf_rgb (rgb16, 4, 2), ==, WHITE);
+}
+
+/* @value is already multiplied by the alpha; GTK chooses how to round it */
+static void
+assert_premultiplied (guint value,
+		      guint component,
+		      guint alpha)
+{
+	g_assert_cmpuint (value, <=, alpha);
+	g_assert_cmpint (ABS ((gint) value * 255 - (gint) (component * alpha)), <=, 255);
+}
+
+static void
+test_surface_from_pixbuf (gconstpointer data)
+{
+	gboolean              has_alpha = GPOINTER_TO_INT (data);
+	g_autoptr (GdkPixbuf) parent = gdk_pixbuf_new (GDK_COLORSPACE_RGB, has_alpha, 8, 260, 260);
+	g_autoptr (GdkPixbuf) pixbuf = NULL;
+	gint                  n_channels = gdk_pixbuf_get_n_channels (parent);
+	cairo_surface_t      *surface;
+	gint                  x, y;
+
+	gdk_pixbuf_fill (parent, 0xffffffff);
+	/* A part of another one: the rows are longer than the width */
+	pixbuf = gdk_pixbuf_new_subpixbuf (parent, 2, 1, 255, 256);
+	for (y = 0; y < 256; y++) {
+		for (x = 0; x < 255; x++) {
+			guchar *p = gdk_pixbuf_get_pixels (pixbuf) +
+				    y * gdk_pixbuf_get_rowstride (pixbuf) + x * n_channels;
+
+			p[0] = y;
+			p[1] = 255 - y;
+			p[2] = y / 2;
+			if (has_alpha)
+				p[3] = x;
+		}
+	}
+
+	surface = ev_document_misc_surface_from_pixbuf (pixbuf);
+	g_assert_cmpint (cairo_image_surface_get_width (surface), ==, 255);
+	g_assert_cmpint (cairo_image_surface_get_height (surface), ==, 256);
+	cairo_surface_flush (surface);
+	for (y = 0; y < 256; y++) {
+		guint32 *row = (guint32 *) (cairo_image_surface_get_data (surface) +
+					    y * cairo_image_surface_get_stride (surface));
+
+		for (x = 0; x < 255; x++) {
+			guint alpha = has_alpha ? x : 255;
+
+			if (has_alpha)
+				g_assert_cmpuint (row[x] >> 24, ==, alpha);
+			assert_premultiplied (row[x] >> 16 & 0xff, y, alpha);
+			assert_premultiplied (row[x] >> 8 & 0xff, 255 - y, alpha);
+			assert_premultiplied (row[x] & 0xff, y / 2, alpha);
+		}
+	}
+	cairo_surface_destroy (surface);
+}
+
 /* A 20x10 surface: red on the left half, blue on the right half */
 static cairo_surface_t *
 create_two_colour_surface (void)
@@ -1048,6 +1194,11 @@ main (int argc, char *argv[])
 		g_error ("No document backends found");
 
 	g_test_add_func ("/libdocument/misc/surface-pixbuf", test_surface_pixbuf);
+	g_test_add_func ("/libdocument/misc/pixbuf-from-surface", test_pixbuf_from_surface);
+	g_test_add_data_func ("/libdocument/misc/surface-from-pixbuf/alpha",
+			      GINT_TO_POINTER (TRUE), test_surface_from_pixbuf);
+	g_test_add_data_func ("/libdocument/misc/surface-from-pixbuf/opaque",
+			      GINT_TO_POINTER (FALSE), test_surface_from_pixbuf);
 	g_test_add_func ("/libdocument/misc/surface-rotate-and-scale", test_surface_rotate_and_scale);
 	g_test_add_func ("/libdocument/misc/invert", test_invert);
 	g_test_add_func ("/libdocument/misc/format-date", test_format_date);

@@ -8,7 +8,6 @@
 
 #include <glib.h>
 #include <gdk/gdk.h>
-#include <gdk-pixbuf/gdk-pixbuf.h>
 #include <cairo.h>
 
 #include "ev-sidebar-thumbnails.h"
@@ -67,15 +66,24 @@ ev_sidebar_thumbnails_get_target_size (gdouble page_width,
 	}
 }
 
-static inline GdkPixbuf *
-ev_sidebar_thumbnails_pixbuf_new_for_surface (cairo_surface_t *surface)
+/* The texture uses the pixels of the surface, without a copy: the surface
+ * cannot change after this */
+static inline GdkTexture *
+ev_sidebar_thumbnails_texture_new_for_surface (cairo_surface_t *surface)
 {
-	g_return_val_if_fail (cairo_surface_get_type (surface) == CAIRO_SURFACE_TYPE_IMAGE, NULL);
-	g_return_val_if_fail (cairo_image_surface_get_width (surface) > 0, NULL);
-	g_return_val_if_fail (cairo_image_surface_get_height (surface) > 0, NULL);
+	g_autoptr (GBytes) bytes = NULL;
+	gint               height, stride;
 
-	return gdk_pixbuf_get_from_surface (surface,
-					    0, 0,
-					    cairo_image_surface_get_width (surface),
-					    cairo_image_surface_get_height (surface));
+	g_return_val_if_fail (cairo_image_surface_get_format (surface) == CAIRO_FORMAT_ARGB32, NULL);
+
+	cairo_surface_flush (surface);
+	height = cairo_image_surface_get_height (surface);
+	stride = cairo_image_surface_get_stride (surface);
+	bytes = g_bytes_new_with_free_func (cairo_image_surface_get_data (surface),
+					    (gsize) height * stride,
+					    (GDestroyNotify) cairo_surface_destroy,
+					    cairo_surface_reference (surface));
+
+	return gdk_memory_texture_new (cairo_image_surface_get_width (surface), height,
+				       GDK_MEMORY_DEFAULT, bytes, stride);
 }
