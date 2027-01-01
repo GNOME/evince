@@ -2989,6 +2989,18 @@ ev_view_form_field_choice_save (EvView    *view,
 	}
 }
 
+/* Save before removing the widget: without it, the focus can go to the same
+ * field again, which reads the selection of the document */
+static void
+ev_view_form_field_choice_list_changed (GtkTreeSelection *selection,
+					EvView           *view)
+{
+	GtkWidget *tree_view = GTK_WIDGET (gtk_tree_selection_get_tree_view (selection));
+
+	ev_view_form_field_choice_save (view, gtk_widget_get_parent (tree_view));
+	ev_view_form_field_destroy (tree_view, view);
+}
+
 static void
 ev_view_form_field_choice_focus_out (GtkEventControllerFocus *self,
 				     EvView                  *view)
@@ -3110,6 +3122,8 @@ ev_view_form_field_choice_create_widget (EvView      *view,
 	gint               n_items, i;
 	gint               selected_item = -1;
 
+	g_clear_pointer (&field_choice->selected_items, g_list_free);
+
 	n_items = ev_document_forms_form_field_choice_get_n_items (EV_DOCUMENT_FORMS (priv->document),
 								   field);
 	model = GTK_TREE_MODEL (gtk_list_store_new (2, G_TYPE_STRING, G_TYPE_INT));
@@ -3166,7 +3180,7 @@ ev_view_form_field_choice_create_widget (EvView      *view,
 				  G_CALLBACK (ev_view_form_field_choice_changed),
 				  field);
 		g_signal_connect_after (selection, "changed",
-					G_CALLBACK (ev_view_form_field_destroy),
+					G_CALLBACK (ev_view_form_field_choice_list_changed),
 					view);
 	} else if (field_choice->is_editable) { /* ComboBoxEntry */
 		GtkEntry *combo_entry;

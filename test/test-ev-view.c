@@ -5954,6 +5954,106 @@ xtest_key (GtkWidget *widget,
 }
 #endif
 
+#ifdef EV_TEST_HAVE_XTEST
+static GtkWidget *
+get_form_field_widget (GtkWidget *view)
+{
+	GtkWidget *child = gtk_widget_get_first_child (view);
+
+	while (child != NULL && g_object_get_data (G_OBJECT (child), "form-field") == NULL)
+		child = gtk_widget_get_next_sibling (child);
+
+	return child;
+}
+
+/* Focus with the keyboard the choice field whose first item is @item, which
+ * adds its widget to the view */
+static EvFormField *
+focus_choice_form_field (ViewFixture *f,
+			 const gchar *item)
+{
+	gint i;
+
+	for (i = 0; i < 20; i++) {
+		GtkWidget        *widget;
+		EvFormField      *field = NULL;
+		g_autofree gchar *first = NULL;
+
+		/* After the last field, the focus moves later to the next page */
+		ev_document_model_set_page (f->model, 0);
+		g_assert_true (focus_next_form_field (f->view));
+		run_main_loop_for (100);
+		widget = get_form_field_widget (f->view);
+		if (widget != NULL)
+			field = g_object_get_data (G_OBJECT (widget), "form-field");
+		if (!EV_IS_FORM_FIELD_CHOICE (field))
+			continue;
+
+		first = ev_document_forms_form_field_choice_get_item (EV_DOCUMENT_FORMS (f->document),
+								      field, 0);
+		if (g_strcmp0 (first, item) == 0)
+			return g_object_ref (field);
+	}
+
+	g_assert_not_reached ();
+}
+
+static void
+assert_choice_selected (ViewFixture *f,
+			EvFormField *field,
+			const gchar *expected)
+{
+	EvDocumentForms     *forms = EV_DOCUMENT_FORMS (f->document);
+	g_autoptr(GString)   selected = g_string_new (NULL);
+	gint                 i;
+
+	for (i = 0; i < ev_document_forms_form_field_choice_get_n_items (forms, field); i++) {
+		g_autofree gchar *item = ev_document_forms_form_field_choice_get_item (forms, field, i);
+
+		if (ev_document_forms_form_field_choice_is_item_selected (forms, field, i))
+			g_string_append_printf (selected, "%s;", item);
+	}
+	g_assert_cmpstr (selected->str, ==, expected);
+}
+#endif
+
+static void
+test_view_form_field_choice_list (void)
+{
+#ifdef EV_TEST_HAVE_XTEST
+	ViewFixture  f;
+	EvFormField *field;
+	GtkWidget   *widget;
+
+	if (!view_fixture_init (&f, "test-more.pdf"))
+		return;
+	if (!xtest_available (f.view)) {
+		g_test_skip ("Synthesizing input needs X11 with XTEST");
+		view_fixture_clear (&f);
+		return;
+	}
+
+	field = focus_choice_form_field (&f, "Apple");
+	assert_choice_selected (&f, field, "Apple;Cherry;");
+	gtk_window_set_focus (GTK_WINDOW (f.window), NULL);
+	assert_choice_selected (&f, field, "Apple;Cherry;");
+	g_object_unref (field);
+
+	field = focus_choice_form_field (&f, "Apple");
+	widget = get_form_field_widget (f.view);
+	g_object_add_weak_pointer (G_OBJECT (widget), (gpointer *) &widget);
+	xtest_click (widget, 10, 10, GDK_BUTTON_PRIMARY);
+	ev_test_wait_until (widget == NULL);
+	g_assert_null (widget);
+	assert_choice_selected (&f, field, "Apple;");
+	g_object_unref (field);
+
+	view_fixture_clear (&f);
+#else
+	g_test_skip ("Built without XTEST");
+#endif
+}
+
 /* Shift+F10 and the Menu key show the context menu without a pointer:
  * at the caret, or else at the middle of the view */
 static void
@@ -6555,6 +6655,8 @@ main (int argc, char *argv[])
 			 test_view_form_field_text_case);
 	g_test_add_func ("/libview/view/form-field-text-multiline",
 			 test_view_form_field_text_multiline);
+	g_test_add_func ("/libview/view/form-field-choice-list",
+			 test_view_form_field_choice_list);
 	g_test_add_func ("/libview/view/form-field-radio-checked",
 			 test_view_form_field_radio_checked);
 	g_test_add_func ("/libview/view/link-preview-invalid-dest",
