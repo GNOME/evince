@@ -32,7 +32,7 @@
 #include "ev-properties-license.h"
 
 struct _EvPropertiesDialog {
-	GtkDialog base_instance;
+	GtkWindow base_instance;
 
 	EvDocument *document;
 	GtkWidget *notebook;
@@ -42,29 +42,31 @@ struct _EvPropertiesDialog {
 };
 
 struct _EvPropertiesDialogClass {
-	GtkDialogClass base_class;
+	GtkWindowClass base_class;
 };
 
-G_DEFINE_TYPE (EvPropertiesDialog, ev_properties_dialog, GTK_TYPE_DIALOG)
+G_DEFINE_TYPE (EvPropertiesDialog, ev_properties_dialog, GTK_TYPE_WINDOW)
 
 static void
 ev_properties_dialog_class_init (EvPropertiesDialogClass *properties_class)
 {
+	gtk_widget_class_add_binding_action (GTK_WIDGET_CLASS (properties_class),
+					     GDK_KEY_Escape, 0,
+					     "window.close", NULL);
 }
 
 static void
 ev_properties_dialog_init (EvPropertiesDialog *properties)
 {
-	GtkBox *content_area;
+	GtkWindow *window = GTK_WINDOW (properties);
 
-	content_area = GTK_BOX (gtk_dialog_get_content_area (GTK_DIALOG (properties)));
-
-	gtk_window_set_title (GTK_WINDOW (properties), _("Properties"));
-	gtk_window_set_destroy_with_parent (GTK_WINDOW (properties), TRUE);
+	gtk_window_set_title (window, _("Properties"));
+	gtk_window_set_destroy_with_parent (window, TRUE);
+	gtk_window_set_titlebar (window, gtk_header_bar_new ());
 
 	properties->notebook = gtk_notebook_new ();
 	gtk_notebook_set_show_border (GTK_NOTEBOOK (properties->notebook), FALSE);
-	gtk_box_prepend (content_area, properties->notebook);
+	gtk_window_set_child (window, properties->notebook);
 }
 
 void
@@ -122,10 +124,5 @@ ev_properties_dialog_set_document (EvPropertiesDialog *properties,
 GtkWidget *
 ev_properties_dialog_new (void)
 {
-	EvPropertiesDialog *properties;
-
-	properties = g_object_new (EV_TYPE_PROPERTIES_DIALOG,
-				   "use-header-bar", TRUE, NULL);
-
-	return GTK_WIDGET (properties);
+	return GTK_WIDGET (g_object_new (EV_TYPE_PROPERTIES_DIALOG, NULL));
 }
