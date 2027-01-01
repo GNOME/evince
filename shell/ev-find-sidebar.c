@@ -356,13 +356,15 @@ get_surrounding_text_markup (const gchar  *text,
 
         iter = offset;
         offset += g_utf8_strlen (find_text, -1);
+        if (has_nextline) {
+                offset += 1; /* for newline */
+                if (hyphen_was_ignored)
+                        offset += 1; /* for hyphen */
+        }
+        /* The text layout may not match the text */
+        offset = MIN (offset, log_attrs_length);
 
         if (has_nextline || g_utf8_offset_to_pointer (text, offset-1)[0] == '\n') {
-                if (has_nextline) {
-                        offset += 1; /* for newline */
-                        if (hyphen_was_ignored)
-                                offset += 1; /* for hyphen */
-                }
                 match = sanitized_substring (text, iter, offset);
         } else if (!case_sensitive)
                 match = g_utf8_substring (text, iter, offset);
@@ -508,13 +510,13 @@ process_matches_idle (EvFindSidebar *sidebar)
                                 continue; /* Skip as this is second part of a multi-line match */
 
                         new_offset = get_match_offset (areas, n_areas, match, offset);
-                        if (new_offset == -1) {
+                        if (new_offset == -1 || (gulong) new_offset >= text_log_attrs_length) {
                                 /* It may happen that a text match has no corresponding text area available,
                                  * (due to limitations/bugs of Poppler's TextPage->getSelectionWords() used by
                                  * poppler-glib poppler_page_get_text_layout_for_area() function) so in that
                                  * case we just show matched text because we cannot retrieve surrounding text.
                                  * Issue #1943 and related #1545 */
-                                markup = g_strdup_printf ("<b>%s</b>", priv->job->text);
+                                markup = g_markup_printf_escaped ("<b>%s</b>", priv->job->text);
                         } else {
                                 offset = new_offset;
                                 markup = get_surrounding_text_markup (page_text,

@@ -239,7 +239,7 @@ if enable_viewer and enable_pdf
                  'test-ev-sidebar-links', 'test-ev-sidebar-bookmarks',
                  'test-ev-sidebar-attachments', 'test-ev-find-results',
                  'test-ev-file-dialogs', 'test-ev-properties-dialog',
-                 'test-ev-message-area']
+                 'test-ev-message-area', 'test-ev-find-sidebar']
   if backends.has_key('dvi')
     shell_tests += 'test-ev-missing-fonts'
   endif
