@@ -30,7 +30,7 @@ enum {
 };
 
 struct _EvAnnotationPropertiesDialog {
-	GtkDialog        base_instance;
+	AdwDialog        base_instance;
 
 	EvAnnotationType annot_type;
 	EvAnnotation    *annot;
@@ -50,10 +50,12 @@ struct _EvAnnotationPropertiesDialog {
 };
 
 struct _EvAnnotationPropertiesDialogClass {
-	GtkDialogClass base_class;
+	AdwDialogClass base_class;
 };
 
-G_DEFINE_TYPE (EvAnnotationPropertiesDialog, ev_annotation_properties_dialog, GTK_TYPE_DIALOG)
+G_DEFINE_TYPE (EvAnnotationPropertiesDialog, ev_annotation_properties_dialog, ADW_TYPE_DIALOG)
+
+static guint apply_signal;
 
 static void
 ev_annotation_properties_dialog_dispose (GObject *object)
@@ -137,35 +139,54 @@ ev_annotation_properties_dialog_constructed (GObject *object)
 }
 
 static void
+apply_clicked_cb (EvAnnotationPropertiesDialog *dialog)
+{
+	g_signal_emit (dialog, apply_signal, 0);
+	adw_dialog_close (ADW_DIALOG (dialog));
+}
+
+static void
 ev_annotation_properties_dialog_init (EvAnnotationPropertiesDialog *annot_dialog)
 {
-	GtkDialog *dialog = GTK_DIALOG (annot_dialog);
-	GtkWidget *content_area;
+	AdwDialog *dialog = ADW_DIALOG (annot_dialog);
+	GtkWidget *toolbar_view;
+	GtkWidget *header_bar;
+	GtkWidget *button;
 	GtkWidget *label;
 	GtkWidget *grid;
         const GdkRGBA yellow = { 1., 1., 0., 1. };
 
-	gtk_window_set_title (GTK_WINDOW (annot_dialog), _("Annotation Properties"));
-	gtk_window_set_destroy_with_parent (GTK_WINDOW (annot_dialog), TRUE);
-	gtk_dialog_add_buttons (dialog,
-				_("_Close"), GTK_RESPONSE_CANCEL,
-				_("_Apply"), GTK_RESPONSE_APPLY,
-				NULL);
-	gtk_dialog_set_default_response (dialog, GTK_RESPONSE_APPLY);
+	adw_dialog_set_title (dialog, _("Annotation Properties"));
 
-	content_area = gtk_dialog_get_content_area (dialog);
-	gtk_box_set_spacing (GTK_BOX (content_area), 12);
+	toolbar_view = adw_toolbar_view_new ();
+	adw_dialog_set_child (dialog, toolbar_view);
 
-	gtk_widget_set_margin_start (content_area, 6);
-	gtk_widget_set_margin_end (content_area, 6);
-	gtk_widget_set_margin_top (content_area, 6);
-	gtk_widget_set_margin_bottom (content_area, 6);
+	header_bar = adw_header_bar_new ();
+	adw_header_bar_set_show_start_title_buttons (ADW_HEADER_BAR (header_bar), FALSE);
+	adw_header_bar_set_show_end_title_buttons (ADW_HEADER_BAR (header_bar), FALSE);
+	adw_toolbar_view_add_top_bar (ADW_TOOLBAR_VIEW (toolbar_view), header_bar);
+
+	button = gtk_button_new_with_mnemonic (_("_Close"));
+	g_signal_connect_swapped (button, "clicked",
+				  G_CALLBACK (adw_dialog_close), dialog);
+	adw_header_bar_pack_start (ADW_HEADER_BAR (header_bar), button);
+
+	button = gtk_button_new_with_mnemonic (_("_Apply"));
+	gtk_widget_add_css_class (button, "suggested-action");
+	g_signal_connect_swapped (button, "clicked",
+				  G_CALLBACK (apply_clicked_cb), dialog);
+	adw_header_bar_pack_end (ADW_HEADER_BAR (header_bar), button);
+	adw_dialog_set_default_widget (dialog, button);
 
 	grid = gtk_grid_new ();
 	annot_dialog->grid = grid;
 	gtk_grid_set_column_spacing (GTK_GRID (grid), 12);
 	gtk_grid_set_row_spacing (GTK_GRID (grid), 6);
-	gtk_box_prepend (GTK_BOX (content_area), grid);
+	gtk_widget_set_margin_start (grid, 6);
+	gtk_widget_set_margin_end (grid, 6);
+	gtk_widget_set_margin_top (grid, 6);
+	gtk_widget_set_margin_bottom (grid, 6);
+	adw_toolbar_view_set_content (ADW_TOOLBAR_VIEW (toolbar_view), grid);
 
 	label = gtk_label_new (_("Author:"));
 	g_object_set (G_OBJECT (label), "xalign", 0., "yalign", 0.5, NULL);
@@ -175,6 +196,7 @@ ev_annotation_properties_dialog_init (EvAnnotationPropertiesDialog *annot_dialog
 	gtk_editable_set_text (GTK_EDITABLE (annot_dialog->author), g_get_real_name ());
 	gtk_grid_attach (GTK_GRID (grid), annot_dialog->author, 1, 0, 1, 1);
         gtk_widget_set_hexpand (annot_dialog->author, TRUE);
+	adw_dialog_set_focus (dialog, annot_dialog->author);
 
 	label = gtk_label_new (_("Color:"));
 	g_object_set (G_OBJECT (label), "xalign", 0., "yalign", 0.5, NULL);
@@ -227,6 +249,12 @@ ev_annotation_properties_dialog_class_init (EvAnnotationPropertiesDialogClass *k
 							    EV_ANNOTATION_TYPE_TEXT,
 							    G_PARAM_WRITABLE | G_PARAM_CONSTRUCT_ONLY |
                                                             G_PARAM_STATIC_STRINGS));
+
+	apply_signal = g_signal_new ("apply",
+				     G_TYPE_FROM_CLASS (klass),
+				     G_SIGNAL_RUN_LAST,
+				     0, NULL, NULL, NULL,
+				     G_TYPE_NONE, 0);
 }
 
 GtkWidget *
@@ -234,7 +262,6 @@ ev_annotation_properties_dialog_new (EvAnnotationType annot_type)
 {
 	return GTK_WIDGET (g_object_new (EV_TYPE_ANNOTATION_PROPERTIES_DIALOG,
 					 "annot-type", annot_type,
-					 "use-header-bar", TRUE,
 					 NULL));
 }
 

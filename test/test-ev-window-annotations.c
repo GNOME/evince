@@ -18,6 +18,7 @@
 
 #include <config.h>
 
+#include <adwaita.h>
 #include <glib/gstdio.h>
 #include <gtk/gtk.h>
 #include <unistd.h>
@@ -178,28 +179,49 @@ static GtkWidget *
 open_properties (EvWindow     *window,
 		 EvAnnotation *annot)
 {
-	GListModel *toplevels = gtk_window_get_toplevels ();
-	GtkWidget  *dialog = NULL;
-	guint       i;
+	AdwDialog *dialog;
 
 	ev_window_handle_annot_popup (window, annot);
 	g_action_group_activate_action (G_ACTION_GROUP (window), "annot-properties", NULL);
 
-	for (i = 0; i < g_list_model_get_n_items (toplevels); i++) {
-		g_autoptr (GtkWidget) toplevel = g_list_model_get_item (toplevels, i);
+	dialog = adw_application_window_get_visible_dialog (ADW_APPLICATION_WINDOW (window));
+	g_assert_true (EV_IS_ANNOTATION_PROPERTIES_DIALOG (dialog));
 
-		if (EV_IS_ANNOTATION_PROPERTIES_DIALOG (toplevel))
-			dialog = toplevel;
-	}
-	g_assert_nonnull (dialog);
-
-	return dialog;
+	return GTK_WIDGET (dialog);
 }
 
-static void
-apply_properties (GtkWidget *dialog)
+static GtkWidget *
+find_button (GtkWidget   *widget,
+	     const gchar *label)
 {
-	gtk_dialog_response (GTK_DIALOG (dialog), GTK_RESPONSE_APPLY);
+	GtkWidget *child;
+	GtkWidget *button = NULL;
+
+	if (GTK_IS_BUTTON (widget) &&
+	    g_strcmp0 (gtk_button_get_label (GTK_BUTTON (widget)), label) == 0)
+		return widget;
+
+	for (child = gtk_widget_get_first_child (widget);
+	     child != NULL && button == NULL;
+	     child = gtk_widget_get_next_sibling (child))
+		button = find_button (child, label);
+
+	return button;
+}
+
+/* Clicks a button of the dialog, which closes it */
+static void
+click_button (EvWindow    *window,
+	      const gchar *label)
+{
+	AdwApplicationWindow *app_window = ADW_APPLICATION_WINDOW (window);
+	GtkWidget            *button;
+
+	button = find_button (GTK_WIDGET (adw_application_window_get_visible_dialog (app_window)), label);
+	g_assert_nonnull (button);
+	g_signal_emit_by_name (button, "clicked");
+	ev_test_wait_until (adw_application_window_get_visible_dialog (app_window) == NULL);
+	g_assert_null (adw_application_window_get_visible_dialog (app_window));
 	run_main_loop (200);
 }
 
@@ -288,7 +310,7 @@ test_annotations_highlight (void)
 	dialog = open_properties (window, get_annotation (document, 0, EV_TYPE_ANNOTATION_TEXT_MARKUP));
 	dialog_set_color (dialog, &red);
 	dialog_set_opacity (dialog, 50);
-	apply_properties (dialog);
+	click_button (window, "_Apply");
 	assert_annotation (get_annotation (document, 0, EV_TYPE_ANNOTATION_TEXT_MARKUP), &red, .5);
 	/* The annotations that exist do not change */
 	assert_annotation (get_annotation (document, 1, EV_TYPE_ANNOTATION_TEXT_MARKUP), &yellow, 1.);
@@ -340,7 +362,7 @@ test_annotations_note (void)
 	dialog = open_properties (window, annot);
 	dialog_set_color (dialog, &blue);
 	dialog_set_type (dialog, EV_ANNOTATION_TEXT_ICON_CIRCLE);
-	apply_properties (dialog);
+	click_button (window, "_Apply");
 
 	annot = add_note (window, document);
 	assert_annotation (annot, &blue, 1.);
@@ -350,6 +372,27 @@ test_annotations_note (void)
 	/* Highlights have their own */
 	add_highlights (window);
 	assert_annotation (get_annotation (document, 0, EV_TYPE_ANNOTATION_TEXT_MARKUP), &yellow, 1.);
+	close_window (window);
+}
+
+static void
+test_annotations_close_properties (void)
+{
+	EvWindow     *window;
+	EvDocument   *document;
+	EvAnnotation *annot;
+	GtkWidget    *dialog;
+
+	if (!setup ())
+		return;
+
+	window = open_window (&document);
+	annot = add_note (window, document);
+
+	dialog = open_properties (window, annot);
+	dialog_set_color (dialog, &blue);
+	click_button (window, "_Close");
+	assert_annotation (annot, &yellow, 1.);
 	close_window (window);
 }
 
@@ -371,7 +414,7 @@ test_annotations_underline (void)
 	dialog = open_properties (window, get_annotation (document, 0, EV_TYPE_ANNOTATION_TEXT_MARKUP));
 	dialog_set_color (dialog, &red);
 	dialog_set_type (dialog, EV_ANNOTATION_TEXT_MARKUP_UNDERLINE);
-	apply_properties (dialog);
+	click_button (window, "_Apply");
 	close_window (window);
 
 	window = open_window (&document);
@@ -406,6 +449,8 @@ main (int argc, char *argv[])
 			 test_annotations_highlight);
 	g_test_add_func ("/shell/window/annotations/note",
 			 test_annotations_note);
+	g_test_add_func ("/shell/window/annotations/close-properties",
+			 test_annotations_close_properties);
 	g_test_add_func ("/shell/window/annotations/underline",
 			 test_annotations_underline);
 

@@ -6795,12 +6795,9 @@ ev_window_popup_cmd_copy_image (GSimpleAction *action,
 }
 
 static void
-ev_window_popup_cmd_annot_properties_response_cb (GtkDialog	*self,
-						  gint		 response_id,
-						  gpointer	 user_data)
+annotation_properties_dialog_apply_cb (EvAnnotationPropertiesDialog *dialog,
+				       EvWindow                     *window)
 {
-	EvAnnotationPropertiesDialog *dialog = EV_ANNOTATION_PROPERTIES_DIALOG (self);
-	EvWindow                     *window = user_data;
 	EvWindowPrivate              *priv = GET_PRIVATE (window);
 
 	GdkRGBA                       rgba;
@@ -6809,11 +6806,6 @@ ev_window_popup_cmd_annot_properties_response_cb (GtkDialog	*self,
 	gboolean                      popup_is_open;
 	EvAnnotation                 *annot = priv->annot;
 	EvAnnotationsSaveMask         mask = EV_ANNOTATIONS_SAVE_NONE;
-
-	if (response_id != GTK_RESPONSE_APPLY) {
-		gtk_window_destroy (GTK_WINDOW (dialog));
-		return;
-	}
 
 	/* Set annotations changes */
 	author = ev_annotation_properties_dialog_get_author (dialog);
@@ -6861,8 +6853,6 @@ ev_window_popup_cmd_annot_properties_response_cb (GtkDialog	*self,
 
 		ev_sidebar_annotations_annot_changed (EV_SIDEBAR_ANNOTATIONS (priv->sidebar_annots), annot);
 	}
-
-	gtk_window_destroy (GTK_WINDOW (dialog));
 }
 
 static void
@@ -6872,20 +6862,16 @@ ev_window_popup_cmd_annot_properties (GSimpleAction *action,
 {
 	EvWindow                     *window = user_data;
 	EvWindowPrivate              *priv = GET_PRIVATE (window);
-	EvAnnotationPropertiesDialog *dialog;
-	EvAnnotation                 *annot = priv->annot;
+	GtkWidget                    *dialog;
 
-	if (!annot)
+	if (!priv->annot)
 		return;
 
-	dialog = EV_ANNOTATION_PROPERTIES_DIALOG (ev_annotation_properties_dialog_new_with_annotation (priv->annot));
-	gtk_window_set_transient_for (GTK_WINDOW (dialog), GTK_WINDOW (window));
-	gtk_window_set_modal (GTK_WINDOW (dialog), TRUE);
-
-	g_signal_connect (dialog, "response",
-				G_CALLBACK (ev_window_popup_cmd_annot_properties_response_cb),
-				window);
-	gtk_widget_set_visible (GTK_WIDGET (dialog), TRUE);
+	dialog = ev_annotation_properties_dialog_new_with_annotation (priv->annot);
+	g_signal_connect (dialog, "apply",
+			  G_CALLBACK (annotation_properties_dialog_apply_cb),
+			  window);
+	ev_window_present_dialog (window, ADW_DIALOG (dialog));
 }
 
 static void
