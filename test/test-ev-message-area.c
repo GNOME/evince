@@ -131,6 +131,28 @@ test_responses (void)
 	g_object_unref (area);
 }
 
+/* A screen reader reads the texts, not the name of the icon */
+static void
+test_accessible_name (void)
+{
+	GtkWidget *area;
+	GtkWidget *label;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	area = g_object_ref_sink (ev_message_area_new (GTK_MESSAGE_ERROR, "Text", NULL));
+	label = find_widget_of_type (area, GTK_TYPE_LABEL);
+	gtk_test_accessible_assert_role (area, GTK_ACCESSIBLE_ROLE_ALERT);
+	g_assert_false (gtk_test_accessible_has_property (GTK_ACCESSIBLE (area),
+							  GTK_ACCESSIBLE_PROPERTY_LABEL));
+	g_assert_cmpstr (gtk_label_get_text (GTK_LABEL (label)), ==, "Text");
+	gtk_test_accessible_assert_relation (area, GTK_ACCESSIBLE_RELATION_LABELLED_BY, label, NULL);
+	g_object_unref (area);
+}
+
 static EvWindow *
 open_window (const gchar *uri)
 {
@@ -402,6 +424,9 @@ main (int argc, char *argv[])
 
 	g_test_init (&argc, &argv, NULL);
 
+	/* The tests have no accessibility: this one does not need its bus */
+	g_setenv ("GTK_A11Y", "test", TRUE);
+
 	if (!ev_init ())
 		g_error ("No document backends found");
 
@@ -413,6 +438,7 @@ main (int argc, char *argv[])
 	}
 
 	g_test_add_func ("/shell/message-area/responses", test_responses);
+	g_test_add_func ("/shell/message-area/accessible-name", test_accessible_name);
 	g_test_add_func ("/shell/message-area/error", test_error);
 	g_test_add_func ("/shell/message-area/caret-navigation", test_caret_navigation);
 	g_test_add_func ("/shell/message-area/input", test_input);

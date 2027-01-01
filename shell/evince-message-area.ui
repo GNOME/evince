@@ -2,6 +2,10 @@
 <interface>
   <template class="EvMessageArea" parent="AdwBin">
     <property name="visible">True</property>
+    <accessibility>
+      <relation name="labelled-by">label</relation>
+      <relation name="described-by">secondary_label</relation>
+    </accessibility>
     <child>
       <object class="GtkRevealer">
         <property name="reveal-child">True</property>

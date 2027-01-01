@@ -178,8 +178,6 @@ ev_message_area_set_message_type (EvMessageArea *area,
 
 	gtk_image_set_from_icon_name (GTK_IMAGE (priv->image), icon_name);
 	gtk_widget_add_css_class (GTK_WIDGET (area), css_class);
-	gtk_accessible_update_property (GTK_ACCESSIBLE (area),
-			GTK_ACCESSIBLE_PROPERTY_LABEL, icon_name, -1);
 }
 
 static void
