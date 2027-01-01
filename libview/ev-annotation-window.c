@@ -57,6 +57,8 @@ struct _EvAnnotationWindow {
 	GtkWidget    *resize_se;
 	GtkWidget    *resize_sw;
 
+	gchar        *color_class;
+
 	gboolean      is_open;
 	EvRectangle   rect;
 };
@@ -86,35 +88,64 @@ ev_annotation_window_sync_contents (EvAnnotationWindow *window)
 	g_free (contents);
 }
 
+/* A style can only be added to a display, not to a window. Hence, each color
+ * has its own style class, which the windows of that color share.
+ */
+static gchar *
+ensure_color_class (GdkDisplay *display,
+		    GdkRGBA    *color)
+{
+	GHashTable *classes = g_object_get_data (G_OBJECT (display), "ev-annotation-colors");
+	gchar      *color_class;
+
+	if (classes == NULL) {
+		classes = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+		g_object_set_data_full (G_OBJECT (display), "ev-annotation-colors",
+					classes, (GDestroyNotify) g_hash_table_unref);
+	}
+
+	color_class = g_strdup_printf ("color-%02x%02x%02x%02x",
+				       (guint) (color->red * 255 + 0.5),
+				       (guint) (color->green * 255 + 0.5),
+				       (guint) (color->blue * 255 + 0.5),
+				       (guint) (color->alpha * 255 + 0.5));
+
+	if (g_hash_table_add (classes, g_strdup (color_class))) {
+		GtkCssProvider     *css_provider = gtk_css_provider_new ();
+		g_autofree char    *rgba_str = gdk_rgba_to_string (color);
+		g_autofree char    *css_data = NULL;
+		g_autoptr (GdkRGBA) icon_color = ev_color_contrast_get_best_foreground_color (color);
+		g_autofree char    *icon_color_str = gdk_rgba_to_string (icon_color);
+
+		css_data = g_strdup_printf ("evannotationwindow.%3$s {background: %1$s; color: %2$s; padding-left: 2px; padding-right: 2px;}\n"
+					    "evannotationwindow.%3$s:backdrop {color: alpha(%2$s, .75);}\n"
+					    "evannotationwindow.%3$s > .titlebar {background: %1$s;}\n"
+					    "evannotationwindow.%3$s > .titlebar button {background: %1$s; border-color: %1$s; color: %2$s; -gtk-icon-shadow:0 0; box-shadow:0 0;}\n"
+					    "evannotationwindow.%3$s > .titlebar button:hover {background: lighter(%1$s); border-color: darker(%1$s);}\n"
+					    "evannotationwindow.%3$s > .titlebar button:active {background: darker(%1$s);}",
+					    rgba_str, icon_color_str, color_class);
+		gtk_css_provider_load_from_string (css_provider, css_data);
+		gtk_style_context_add_provider_for_display (display,
+							    GTK_STYLE_PROVIDER (css_provider),
+							    GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+		g_object_unref (css_provider);
+	}
+
+	return color_class;
+}
+
 static void
 ev_annotation_window_set_color (EvAnnotationWindow *window,
 				GdkRGBA            *color)
 {
-	GtkCssProvider     *css_provider = gtk_css_provider_new ();
-	g_autofree char    *rgba_str = gdk_rgba_to_string (color);
-	g_autofree char    *css_data = NULL;
-	g_autoptr (GdkRGBA) icon_color = ev_color_contrast_get_best_foreground_color (color);
-	g_autofree char    *icon_color_str = gdk_rgba_to_string (icon_color);
-	css_data = g_strdup_printf ("button {border-color: %1$s; color: %2$s; -gtk-icon-shadow:0 0; box-shadow:0 0;}\n"
-				    "button:hover {background: lighter(%1$s); border-color: darker(%1$s);}\n"
-				    "button:active {background: darker(%1$s);}\n"
-				    "evannotationwindow.background { color: %2$s; }\n"
-				    "evannotationwindow.background:backdrop { color: alpha(%2$s, .75); }\n"
-				    "evannotationwindow.background, button {background: %1$s;}\n"
-				    ".titlebar:not(headerbar) {background: %1$s;}\n"
-				    "evannotationwindow {padding-left: 2px; padding-right: 2px;}",
-				    rgba_str, icon_color_str);
+	GtkWidget *widget = GTK_WIDGET (window);
 
-	gtk_css_provider_load_from_string (css_provider, css_data);
+	if (window->color_class != NULL)
+		gtk_widget_remove_css_class (widget, window->color_class);
+	g_free (window->color_class);
 
-	gtk_style_context_add_provider (gtk_widget_get_style_context (GTK_WIDGET (window)),
-					GTK_STYLE_PROVIDER (css_provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-	gtk_style_context_add_provider (gtk_widget_get_style_context (GTK_WIDGET (window->titlebar)),
-					GTK_STYLE_PROVIDER (css_provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-	gtk_style_context_add_provider (gtk_widget_get_style_context (window->close_button),
-					GTK_STYLE_PROVIDER (css_provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-
-	gtk_widget_add_css_class(window->close_button, "circular");
+	window->color_class = ensure_color_class (gtk_widget_get_display (widget), color);
+	gtk_widget_add_css_class (widget, window->color_class);
 }
 
 static void
@@ -170,6 +201,14 @@ ev_annotation_window_dispose (GObject *object)
 	}
 
 	(* G_OBJECT_CLASS (ev_annotation_window_parent_class)->dispose) (object);
+}
+
+static void
+ev_annotation_window_finalize (GObject *object)
+{
+	g_free (EV_ANNOTATION_WINDOW (object)->color_class);
+
+	G_OBJECT_CLASS (ev_annotation_window_parent_class)->finalize (object);
 }
 
 static void
@@ -257,6 +296,7 @@ ev_annotation_window_init (EvAnnotationWindow *window)
 				  G_CALLBACK (ev_annotation_window_close),
 				  window);
 	gtk_widget_set_valign (GTK_WIDGET (window->close_button), GTK_ALIGN_CENTER);
+	gtk_widget_add_css_class (window->close_button, "circular");
 	gtk_box_append (GTK_BOX (window->titlebar), window->close_button);
 
 	/* Contents */
@@ -379,6 +419,7 @@ ev_annotation_window_class_init (EvAnnotationWindowClass *klass)
 	g_object_class->constructor = ev_annotation_window_constructor;
 	g_object_class->set_property = ev_annotation_window_set_property;
 	g_object_class->dispose = ev_annotation_window_dispose;
+	g_object_class->finalize = ev_annotation_window_finalize;
 
 	gtk_widget_class_add_binding (gtk_widget_class, GDK_KEY_Escape, 0,
 				      ev_annotation_window_escape_pressed, NULL);

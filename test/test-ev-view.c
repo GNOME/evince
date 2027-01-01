@@ -6162,6 +6162,19 @@ view_frame_has_focus (GtkWidget *view,
 	return found == expected;
 }
 
+static gboolean
+window_has_background (GtkWidget     *window,
+		       const GdkRGBA *color)
+{
+	GskRenderNode *node = get_last_frame (window);
+	gboolean       found;
+
+	found = node != NULL && node_has_color (node, color);
+	g_clear_pointer (&node, gsk_render_node_unref);
+
+	return found;
+}
+
 #if ADW_CHECK_VERSION (1, 6, 0)
 /* Whether the last frame of the view has red pixels, or blue ones. The page
  * is black and white, so they come from the accent */
@@ -6273,6 +6286,70 @@ test_view_accent_color (void)
 	g_object_unref (settings);
 }
 #endif
+
+/* Each note has its color, also after changing it */
+static void
+test_view_annotation_popup_color (void)
+{
+	const GdkRGBA    red = { 1., 0., 0., 1. };
+	const GdkRGBA    yellow = { 1., 1., 0., 1. };
+	const GdkRGBA    blue = { 0., 0., 1., 1. };
+	EvRectangle      area = { 20, 20, 44, 44 };
+	EvRectangle      other_area = { 120, 20, 144, 44 };
+	EvDocument      *document;
+	EvDocumentModel *model;
+	EvMappingList   *annots;
+	EvPage          *page;
+	EvAnnotation    *first, *second;
+	GtkWidget       *window, *view, *first_window, *second_window;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	document = load_shapes_with_open_note_or_skip (&area);
+	if (document == NULL)
+		return;
+	add_open_note (document, 0, &other_area);
+
+	page = ev_document_get_page (document, 0);
+	annots = ev_document_annotations_get_annotations (EV_DOCUMENT_ANNOTATIONS (document), page);
+	g_object_unref (page);
+	first = ev_mapping_list_nth (annots, 0)->data;
+	second = ev_mapping_list_nth (annots, 1)->data;
+	ev_annotation_markup_set_label (EV_ANNOTATION_MARKUP (first), "First");
+	ev_annotation_markup_set_label (EV_ANNOTATION_MARKUP (second), "Second");
+	ev_annotation_set_rgba (first, &blue);
+	ev_annotation_set_rgba (second, &yellow);
+
+	model = ev_document_model_new_with_document (document);
+	window = create_view_window (model, &view);
+	g_assert_cmpint (wait_for_shown_annotation_windows (window, 2, 10000), ==, 2);
+	first_window = find_annotation_window (window, "First");
+	second_window = find_annotation_window (window, "Second");
+	g_assert_nonnull (first_window);
+	g_assert_nonnull (second_window);
+
+	ev_test_wait_until (window_has_background (first_window, &blue) &&
+			    window_has_background (second_window, &yellow));
+	g_assert_true (window_has_background (first_window, &blue));
+	g_assert_false (window_has_background (first_window, &yellow));
+	g_assert_true (window_has_background (second_window, &yellow));
+	g_assert_false (window_has_background (second_window, &blue));
+
+	ev_annotation_set_rgba (first, &red);
+	ev_test_wait_until (window_has_background (first_window, &red));
+	g_assert_true (window_has_background (first_window, &red));
+	g_assert_false (window_has_background (first_window, &blue));
+	g_assert_true (window_has_background (second_window, &yellow));
+
+	gtk_window_destroy (GTK_WINDOW (window));
+	process_events ();
+	ev_mapping_list_unref (annots);
+	g_object_unref (model);
+	g_object_unref (document);
+}
 
 /* The left side of the border of the focus, or -1 without it */
 static gfloat
@@ -6519,6 +6596,8 @@ main (int argc, char *argv[])
 	g_test_add_func ("/libview/view/accent-color", test_view_accent_color);
 #endif
 	g_test_add_func ("/libview/view/draws-focus", test_view_draws_focus);
+	g_test_add_func ("/libview/view/annotation-popup-color",
+			 test_view_annotation_popup_color);
 	g_test_add_func ("/libview/view/fractional-scale",
 			 test_view_fractional_scale);
 	g_test_add_func ("/libview/view/fractional-scale-change",
