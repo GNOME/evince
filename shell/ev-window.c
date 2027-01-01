@@ -6777,6 +6777,7 @@ ev_window_popup_cmd_copy_image (GSimpleAction *action,
 {
 	GdkClipboard *clipboard;
 	GdkPixbuf    *pixbuf;
+	GdkTexture   *texture;
 	EvWindow     *window = user_data;
 	EvWindowPrivate *priv = GET_PRIVATE (window);
 
@@ -6789,8 +6790,12 @@ ev_window_popup_cmd_copy_image (GSimpleAction *action,
 					       priv->image);
 	ev_document_doc_mutex_unlock ();
 
-	gdk_clipboard_set_texture (clipboard,
-			gdk_texture_new_for_pixbuf (pixbuf));
+	if (pixbuf == NULL)
+		return;
+
+	texture = gdk_texture_new_for_pixbuf (pixbuf);
+	gdk_clipboard_set_texture (clipboard, texture);
+	g_object_unref (texture);
 	g_object_unref (pixbuf);
 }
 

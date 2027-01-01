@@ -27,6 +27,7 @@
 
 #include "ev-application.h"
 #include "ev-document-factory.h"
+#include "ev-document-images.h"
 #include "ev-file-helpers.h"
 #include "ev-init.h"
 #include "ev-job-scheduler.h"
@@ -914,6 +915,78 @@ test_window_search_outline (void)
 	g_assert_null (window);
 }
 
+static void
+test_window_copy_image (void)
+{
+	EvWindow               *window;
+	g_autofree gchar       *uri = NULL;
+	g_autoptr (EvDocument)  document = NULL;
+	g_autoptr (EvPage)      page = NULL;
+	g_autoptr (GdkPixbuf)   pixbuf = NULL;
+	g_autofree guchar      *pixels = NULL;
+	EvMappingList          *images;
+	GList                   items = { NULL, };
+	GdkClipboard           *clipboard;
+	GdkTexture             *texture;
+	GValue                  value = G_VALUE_INIT;
+	GError                 *error = NULL;
+	guchar                 *expected;
+	guint32                 pixel;
+
+	if (!ev_test_init_gtk ()) {
+		g_test_skip ("No display available");
+		return;
+	}
+
+	document = ev_test_load_document_or_fail ("test-more.pdf");
+	ev_document_doc_mutex_lock ();
+	page = ev_document_get_page (document, 0);
+	images = ev_document_images_get_image_mapping (EV_DOCUMENT_IMAGES (document), page);
+	items.data = ev_mapping_list_nth (images, 0)->data;
+	pixbuf = ev_document_images_get_image (EV_DOCUMENT_IMAGES (document), items.data);
+	ev_document_doc_mutex_unlock ();
+
+	uri = ev_test_get_uri ("test-more.pdf");
+	window = ev_window_new ();
+	g_object_add_weak_pointer (G_OBJECT (window), (gpointer *) &window);
+	ev_window_open_uri (window, uri, NULL, EV_WINDOW_MODE_NORMAL, NULL);
+	gtk_window_present (GTK_WINDOW (window));
+	wait_for_view (window);
+
+	/* GTK may leak the layout of the menu */
+	ev_test_ignore_leaks (TRUE);
+	g_signal_emit_by_name (find_widget_of_type (GTK_WIDGET (window), EV_TYPE_VIEW),
+			       "popup", &items, 0., 0.);
+	ev_test_ignore_leaks (FALSE);
+	g_action_group_activate_action (G_ACTION_GROUP (window), "copy-image", NULL);
+
+	clipboard = gtk_widget_get_clipboard (GTK_WIDGET (window));
+	g_value_init (&value, GDK_TYPE_TEXTURE);
+	gdk_content_provider_get_value (gdk_clipboard_get_content (clipboard), &value, &error);
+	g_assert_no_error (error);
+	texture = g_value_get_object (&value);
+	g_assert_cmpint (gdk_texture_get_width (texture), ==, gdk_pixbuf_get_width (pixbuf));
+	g_assert_cmpint (gdk_texture_get_height (texture), ==, gdk_pixbuf_get_height (pixbuf));
+	pixels = g_malloc (gdk_texture_get_width (texture) * gdk_texture_get_height (texture) * 4);
+	gdk_texture_download (texture, pixels, gdk_texture_get_width (texture) * 4);
+	expected = gdk_pixbuf_get_pixels (pixbuf);
+	pixel = *(guint32 *) pixels;
+	g_assert_cmphex (pixel & 0xffffff, ==, expected[0] << 16 | expected[1] << 8 | expected[2]);
+
+	/* Only the clipboard keeps it */
+	g_object_add_weak_pointer (G_OBJECT (texture), (gpointer *) &texture);
+	g_value_unset (&value);
+	g_assert_nonnull (texture);
+	gdk_clipboard_set_content (clipboard, NULL);
+	ev_test_wait_until (texture == NULL);
+	g_assert_null (texture);
+
+	ev_mapping_list_unref (images);
+	gtk_window_destroy (GTK_WINDOW (window));
+	ev_test_wait_until (window == NULL);
+	g_assert_null (window);
+}
+
 /* The results of the search were as narrow as an ellipsis */
 static void
 test_search_outline_width (void)
@@ -1444,6 +1517,7 @@ main (int argc, char *argv[])
 			 test_window_search_outline);
 	g_test_add_func ("/shell/window/search-outline-width",
 			 test_search_outline_width);
+	g_test_add_func ("/shell/window/copy-image", test_window_copy_image);
 	g_test_add_func ("/shell/window/modified-after-close",
 			 test_window_modified_after_close);
 	g_test_add_func ("/shell/window/close-compressed",
