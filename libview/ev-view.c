@@ -3501,6 +3501,11 @@ ev_view_form_field_choice_create_combo (EvView            *view,
 
 		text = ev_document_forms_form_field_choice_get_text (EV_DOCUMENT_FORMS (priv->document),
 								     combo->field);
+		/* The document only has a text if it is not one of the items */
+		if (text == NULL && field_choice->selected_items != NULL)
+			text = ev_document_forms_form_field_choice_get_item (EV_DOCUMENT_FORMS (priv->document),
+									     combo->field,
+									     GPOINTER_TO_INT (field_choice->selected_items->data));
 		if (text != NULL)
 			gtk_editable_set_text (GTK_EDITABLE (combo->entry), text);
 

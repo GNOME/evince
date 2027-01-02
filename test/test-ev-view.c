@@ -6272,6 +6272,15 @@ test_view_form_field_choice_editable (void)
 		return;
 	}
 
+	/* The entry has the value, also if it is one of the items */
+	field = focus_choice_form_field (&f, "Red");
+	assert_choice_selected (&f, field, "Green;");
+	widget = gtk_widget_get_first_child (get_form_field_widget (f.view));
+	g_assert_cmpstr (gtk_editable_get_text (GTK_EDITABLE (widget)), ==, "Green");
+	gtk_window_set_focus (GTK_WINDOW (f.window), NULL);
+	assert_choice_selected (&f, field, "Green;");
+	g_object_unref (field);
+
 	/* The focus selects the text */
 	field = focus_choice_form_field (&f, "Red");
 	xtest_key (f.view, NoSymbol, XK_x);
