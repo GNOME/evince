@@ -6116,6 +6116,32 @@ open_form_field_popup (ViewFixture *f)
 	g_assert_true (has_open_popup (widget));
 	run_main_loop_for (300);
 }
+
+/* Click on the field that has the focus as if its widget was not shown yet, as
+ * when the page is clicked for the first time. Returns the new widget */
+static GtkWidget *
+click_form_field (ViewFixture *f)
+{
+	GtkWidget       *widget = get_form_field_widget (f->view);
+	graphene_point_t center;
+
+	g_assert_true (gtk_widget_compute_point (widget, f->view,
+						 &GRAPHENE_POINT_INIT (gtk_widget_get_width (widget) / 2,
+								       gtk_widget_get_height (widget) / 2),
+						 &center));
+	xtest_click (f->view, 2, 2, GDK_BUTTON_PRIMARY);
+	ev_test_wait_until (get_form_field_widget (f->view) == NULL);
+	g_assert_null (get_form_field_widget (f->view));
+	/* Not a double click */
+	run_main_loop_for (500);
+
+	xtest_click (f->view, center.x, center.y, GDK_BUTTON_PRIMARY);
+	ev_test_wait_until (get_form_field_widget (f->view) != NULL);
+	widget = get_form_field_widget (f->view);
+	g_assert_nonnull (widget);
+
+	return widget;
+}
 #endif
 
 /* A list of choices that cannot be edited */
@@ -6178,7 +6204,20 @@ test_view_form_field_choice (void)
 	assert_choice_selected (&f, field, "Red;");
 	g_object_unref (field);
 
-	/* With the mouse */
+	/* With the mouse, with the field open and with the first click */
+	field = focus_choice_form_field (&f, "Red");
+	widget = click_form_field (&f);
+	ev_test_wait_until (has_open_popup (widget));
+	g_assert_true (has_open_popup (widget));
+	run_main_loop_for (300);
+	g_assert_true (has_open_popup (widget));
+	g_object_add_weak_pointer (G_OBJECT (widget), (gpointer *) &widget);
+	xtest_click (find_label (widget, "Green"), 5, 5, GDK_BUTTON_PRIMARY);
+	ev_test_wait_until (widget == NULL);
+	g_assert_null (widget);
+	assert_choice_selected (&f, field, "Green;");
+	g_object_unref (field);
+
 	field = focus_choice_form_field (&f, "Red");
 	widget = get_form_field_widget (f.view);
 	xtest_click (widget, gtk_widget_get_width (widget) / 2,
@@ -6210,6 +6249,7 @@ test_view_form_field_choice_editable (void)
 #ifdef EV_TEST_HAVE_XTEST
 	ViewFixture  f;
 	EvFormField *field;
+	GtkWidget   *widget;
 
 	if (!view_fixture_init (&f, "test-more.pdf"))
 		return;
@@ -6255,6 +6295,20 @@ test_view_form_field_choice_editable (void)
 	assert_choice_text (&f, field, "Bluez");
 	g_object_unref (field);
 
+	/* The first click opens the popup, and typing goes to the entry */
+	field = focus_choice_form_field (&f, "Red");
+	widget = click_form_field (&f);
+	ev_test_wait_until (has_open_popup (widget));
+	g_assert_true (has_open_popup (widget));
+	run_main_loop_for (300);
+	xtest_key (f.view, NoSymbol, XK_v);
+	run_main_loop_for (500);
+	g_assert_false (has_open_popup (get_form_field_widget (f.view)));
+	xtest_key (f.view, NoSymbol, XK_w);
+	assert_key_closes_form_field (&f, XK_Return);
+	assert_choice_text (&f, field, "vw");
+	g_object_unref (field);
+
 	/* Escape only closes the popup */
 	field = focus_choice_form_field (&f, "Red");
 	open_form_field_popup (&f);
@@ -6263,7 +6317,7 @@ test_view_form_field_choice_editable (void)
 	g_assert_nonnull (get_form_field_widget (f.view));
 	g_assert_false (has_open_popup (get_form_field_widget (f.view)));
 	gtk_window_set_focus (GTK_WINDOW (f.window), NULL);
-	assert_choice_text (&f, field, "Bluez");
+	assert_choice_text (&f, field, "vw");
 	g_object_unref (field);
 
 	view_fixture_clear (&f);

@@ -3152,6 +3152,7 @@ typedef struct {
 	GtkWidget   *button;
 	GtkWidget   *popover;
 	GtkWidget   *list_view;
+	gboolean     typed;   /* The popup was closed by typing */
 } ChoiceCombo;
 
 static guint
@@ -3252,15 +3253,63 @@ grab_focus_idle_cb (GtkWidget *widget)
 	return G_SOURCE_REMOVE;
 }
 
+static gboolean
+grab_focus_without_selecting_idle_cb (GtkEntry *entry)
+{
+	gtk_entry_grab_focus_without_selecting (entry);
+
+	return G_SOURCE_REMOVE;
+}
+
 /* Later, because GTK gives the focus to the button after closing the popup */
 static void
 choice_combo_popover_closed_editable_cb (GtkPopover  *popover,
 					 ChoiceCombo *combo)
 {
 	g_idle_add_full (G_PRIORITY_DEFAULT_IDLE,
-			 (GSourceFunc) grab_focus_idle_cb,
+			 combo->typed ? (GSourceFunc) grab_focus_without_selecting_idle_cb :
+			                (GSourceFunc) grab_focus_idle_cb,
 			 g_object_ref (combo->entry),
 			 g_object_unref);
+	combo->typed = FALSE;
+}
+
+/* Typing with the popup open goes to the entry. The space is for the list */
+static gboolean
+choice_combo_popover_key_pressed_cb (GtkEventControllerKey *controller,
+				     guint                  keyval,
+				     guint                  keycode,
+				     GdkModifierType        state,
+				     ChoiceCombo           *combo)
+{
+	if ((state & (GDK_CONTROL_MASK | GDK_ALT_MASK)) != 0 ||
+	    !g_unichar_isgraph (gdk_keyval_to_unicode (keyval)))
+		return GDK_EVENT_PROPAGATE;
+
+	gtk_widget_grab_focus (combo->entry);
+	gtk_event_controller_key_forward (controller,
+					  GTK_WIDGET (gtk_editable_get_delegate (GTK_EDITABLE (combo->entry))));
+	combo->typed = TRUE;
+	gtk_popover_popdown (GTK_POPOVER (combo->popover));
+
+	return GDK_EVENT_STOP;
+}
+
+/* The popup needs the position of the field, which is not known before the
+ * first frame */
+static gboolean
+choice_combo_popup_tick_cb (GtkWidget     *choice,
+			    GdkFrameClock *frame_clock,
+			    gpointer       user_data)
+{
+	ChoiceCombo *combo = user_data;
+
+	if (gtk_widget_get_width (combo->button) == 0)
+		return G_SOURCE_CONTINUE;
+
+	gtk_menu_button_popup (GTK_MENU_BUTTON (combo->button));
+
+	return G_SOURCE_REMOVE;
 }
 
 /* As GtkComboBox, the keys and the wheel change the value without the popup */
@@ -3425,6 +3474,12 @@ ev_view_form_field_choice_create_combo (EvView            *view,
 		g_signal_connect (combo->popover, "closed",
 				  G_CALLBACK (choice_combo_popover_closed_editable_cb),
 				  combo);
+
+		controller = gtk_event_controller_key_new ();
+		gtk_event_controller_set_propagation_phase (controller, GTK_PHASE_CAPTURE);
+		g_signal_connect (controller, "key-pressed",
+				  G_CALLBACK (choice_combo_popover_key_pressed_cb), combo);
+		gtk_widget_add_controller (combo->popover, controller);
 	} else {
 		guint position = choice_combo_get_position (combo);
 
@@ -3561,6 +3616,24 @@ ev_view_handle_form_field (EvView      *view,
 	if (EV_IS_FORM_FIELD_BUTTON (field))
 		ev_view_form_field_button_toggle (view, field);
 
+}
+
+/* A click on a choice opens its popup. It waits for the release of the button
+ * so that the view gets it, and not the popup */
+static void
+ev_view_form_field_choice_popup (EvView      *view,
+				 EvFormField *field)
+{
+	GtkWidget *child;
+
+	for (child = gtk_widget_get_first_child (GTK_WIDGET (view));
+	     child != NULL;
+	     child = gtk_widget_get_next_sibling (child)) {
+		ChoiceCombo *combo = g_object_get_data (G_OBJECT (child), "choice-combo");
+
+		if (combo != NULL && combo->field == field)
+			gtk_widget_add_tick_callback (child, choice_combo_popup_tick_cb, combo, NULL);
+	}
 }
 
 /* Media */
@@ -6922,9 +6995,12 @@ ev_view_button_release_event(GtkGestureClick		*self,
 
 	if (priv->pressed_button == GDK_BUTTON_PRIMARY) {
 		EvAnnotation *annot = ev_view_get_annotation_at_location (view, x, y);
+		EvFormField  *field = ev_view_get_form_field_at_location (view, x, y);
 
 		if (annot)
 			ev_view_handle_annotation (view, annot, x, y, time);
+		else if (EV_IS_FORM_FIELD_CHOICE (field))
+			ev_view_form_field_choice_popup (view, field);
 	}
 
 	if (priv->pressed_button == GDK_BUTTON_MIDDLE) {
