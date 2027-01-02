@@ -117,7 +117,7 @@ ensure_color_class (GdkDisplay *display,
 		g_autoptr (GdkRGBA) icon_color = ev_color_contrast_get_best_foreground_color (color);
 		g_autofree char    *icon_color_str = gdk_rgba_to_string (icon_color);
 
-		css_data = g_strdup_printf ("evannotationwindow.%3$s {background: %1$s; color: %2$s; padding-left: 2px; padding-right: 2px;}\n"
+		css_data = g_strdup_printf ("evannotationwindow.%3$s {background: %1$s; color: %2$s; padding: 0 2px 2px;}\n"
 					    "evannotationwindow.%3$s:backdrop {color: alpha(%2$s, .75);}\n"
 					    "evannotationwindow.%3$s > .titlebar {background: %1$s;}\n"
 					    "evannotationwindow.%3$s > .titlebar button {background: %1$s; border-color: %1$s; color: %2$s; -gtk-icon-shadow:0 0; box-shadow:0 0;}\n"
