@@ -5985,6 +5985,17 @@ xtest_key (GtkWidget *widget,
 #endif
 
 #ifdef EV_TEST_HAVE_XTEST
+static void
+xtest_modifier (GtkWidget *widget,
+		KeySym     keysym,
+		gboolean   pressed)
+{
+	Display *xdisplay = gdk_x11_display_get_xdisplay (gtk_widget_get_display (widget));
+
+	XTestFakeKeyEvent (xdisplay, XKeysymToKeycode (xdisplay, keysym), pressed, CurrentTime);
+	XSync (xdisplay, False);
+}
+
 static GtkWidget *
 get_form_field_widget (GtkWidget *view)
 {
@@ -6333,6 +6344,7 @@ test_view_form_field_choice_list (void)
 	ViewFixture  f;
 	EvFormField *field;
 	GtkWidget   *widget;
+	GtkWidget   *label;
 
 	if (!view_fixture_init (&f, "test-more.pdf"))
 		return;
@@ -6348,12 +6360,32 @@ test_view_form_field_choice_list (void)
 	assert_choice_selected (&f, field, "Apple;Cherry;");
 	g_object_unref (field);
 
+	/* The list shows the selection, and stays open when it changes */
 	field = focus_choice_form_field (&f, "Apple");
 	widget = get_form_field_widget (f.view);
-	g_object_add_weak_pointer (G_OBJECT (widget), (gpointer *) &widget);
-	xtest_click (widget, 10, 10, GDK_BUTTON_PRIMARY);
-	ev_test_wait_until (widget == NULL);
-	g_assert_null (widget);
+	label = find_label (widget, "Banana");
+	xtest_modifier (f.view, XK_Control_L, TRUE);
+	xtest_click (label, 5, 5, GDK_BUTTON_PRIMARY);
+	run_main_loop_for (300);
+	xtest_modifier (f.view, XK_Control_L, FALSE);
+	assert_choice_selected (&f, field, "Apple;Banana;Cherry;");
+	g_assert_true (get_form_field_widget (f.view) == widget);
+
+	run_main_loop_for (500);
+	xtest_click (label, 5, 5, GDK_BUTTON_PRIMARY);
+	run_main_loop_for (300);
+	assert_choice_selected (&f, field, "Banana;");
+
+	/* With the keyboard */
+	xtest_key (f.view, XK_Shift_L, XK_Down);
+	assert_choice_selected (&f, field, "Banana;Cherry;");
+	assert_key_closes_form_field (&f, XK_Return);
+	assert_choice_selected (&f, field, "Banana;Cherry;");
+	g_object_unref (field);
+
+	/* The focus starts in the first selected item */
+	field = focus_choice_form_field (&f, "Apple");
+	xtest_key (f.view, NoSymbol, XK_Up);
 	assert_choice_selected (&f, field, "Apple;");
 	g_object_unref (field);
 

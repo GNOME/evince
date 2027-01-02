@@ -3090,6 +3090,7 @@ ev_view_form_field_choice_create_list_view (GtkSelectionModel *selection)
 	return gtk_list_view_new (selection, factory);
 }
 
+/* The list stays open, as more items can be selected */
 static void
 ev_view_form_field_choice_list_changed (GtkSelectionModel *selection,
 					guint              position,
@@ -3114,8 +3115,27 @@ ev_view_form_field_choice_list_changed (GtkSelectionModel *selection,
 	}
 	field->changed = TRUE;
 
-	ev_view_form_field_choice_save_and_destroy (EV_VIEW (gtk_widget_get_parent (widget)),
-						    widget);
+	ev_view_form_field_choice_save (EV_VIEW (gtk_widget_get_parent (widget)), widget);
+}
+
+/* Enter or a double click */
+static void
+ev_view_form_field_choice_list_activated (GtkListView *list_view,
+					  guint        position,
+					  GtkWidget   *widget)
+{
+	ev_view_form_field_destroy (widget, EV_VIEW (gtk_widget_get_parent (widget)));
+}
+
+static void
+ev_view_form_field_choice_list_map (GtkListView *list_view)
+{
+	GtkSelectionModel     *selection = gtk_list_view_get_model (list_view);
+	g_autoptr (GtkBitset)  selected = gtk_selection_model_get_selection (selection);
+
+	if (!gtk_bitset_is_empty (selected))
+		gtk_list_view_scroll_to (list_view, gtk_bitset_get_minimum (selected),
+					 GTK_LIST_SCROLL_FOCUS, NULL);
 }
 
 static GtkWidget *
@@ -3123,21 +3143,36 @@ ev_view_form_field_choice_create_list (EvFormFieldChoice *field_choice,
 				       GListModel        *items)
 {
 	GtkSelectionModel *selection;
+	GtkWidget         *list_view;
 	GtkWidget         *choice;
+	guint              i;
 
 	if (field_choice->multi_select)
 		selection = GTK_SELECTION_MODEL (gtk_multi_selection_new (g_object_ref (items)));
 	else
 		selection = ev_view_form_field_choice_create_single_selection (items);
 
-	/* TODO: set selected items */
+	for (i = 0; i < g_list_model_get_n_items (items); i++) {
+		g_autoptr (GtkStringObject) item = g_list_model_get_item (items, i);
+		gint index = ev_view_form_field_choice_get_item_index (item);
+
+		if (g_list_find (field_choice->selected_items, GINT_TO_POINTER (index)) != NULL)
+			gtk_selection_model_select_item (selection, i, FALSE);
+	}
 
 	choice = gtk_scrolled_window_new ();
+	/* The focus goes to the items */
+	gtk_widget_set_focusable (choice, FALSE);
 	g_signal_connect_object (selection, "selection-changed",
 				 G_CALLBACK (ev_view_form_field_choice_list_changed),
 				 choice, 0);
-	gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (choice),
-				       ev_view_form_field_choice_create_list_view (selection));
+
+	list_view = ev_view_form_field_choice_create_list_view (selection);
+	g_signal_connect (list_view, "activate",
+			  G_CALLBACK (ev_view_form_field_choice_list_activated), choice);
+	g_signal_connect (list_view, "map",
+			  G_CALLBACK (ev_view_form_field_choice_list_map), NULL);
+	gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (choice), list_view);
 
 	return choice;
 }
