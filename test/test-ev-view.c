@@ -5984,6 +5984,8 @@ xtest_key (GtkWidget *widget,
 }
 #endif
 
+static GskRenderNode *get_last_frame (GtkWidget *widget);
+
 #ifdef EV_TEST_HAVE_XTEST
 static void
 xtest_modifier (GtkWidget *widget,
@@ -6388,6 +6390,74 @@ test_view_form_field_choice_list (void)
 	xtest_key (f.view, NoSymbol, XK_Up);
 	assert_choice_selected (&f, field, "Apple;");
 	g_object_unref (field);
+
+	view_fixture_clear (&f);
+#else
+	g_test_skip ("Built without XTEST");
+#endif
+}
+
+/* The page has the value of the field too, and libadwaita has entries and
+ * buttons that are not opaque */
+static void
+test_view_form_field_opaque (void)
+{
+#ifdef EV_TEST_HAVE_XTEST
+	ViewFixture f;
+	gboolean    has_choice = FALSE;
+	gboolean    has_entry = FALSE;
+	gint        i;
+
+	/* The other tests do not use libadwaita. Skip here what cannot run: a
+	 * subprocess that skips its test does not pass */
+	if (!g_test_subprocess ()) {
+		if (!view_fixture_init (&f, "test-more.pdf"))
+			return;
+		view_fixture_clear (&f);
+
+		g_test_trap_subprocess (NULL, 0, G_TEST_SUBPROCESS_INHERIT_STDERR);
+		g_test_trap_assert_passed ();
+		return;
+	}
+
+	g_setenv ("ADW_DISABLE_PORTAL", "1", TRUE);
+	ev_test_init_gtk ();
+	adw_init ();
+	g_assert_true (view_fixture_init (&f, "test-more.pdf"));
+
+	for (i = 0; i < 20 && !(has_choice && has_entry); i++) {
+		GtkWidget       *widget;
+		GskRenderNode   *node;
+		cairo_surface_t *surface;
+		cairo_t         *cr;
+		guint32          pixel;
+
+		/* After the last field, the focus moves later to the next page */
+		ev_document_model_set_page (f.model, 0);
+		g_assert_true (focus_next_form_field (f.view));
+		run_main_loop_for (300);
+		widget = get_form_field_widget (f.view);
+		if (widget == NULL)
+			continue;
+
+		has_choice = has_choice || GTK_IS_BOX (widget);
+		has_entry = has_entry || GTK_IS_ENTRY (widget);
+		node = get_last_frame (widget);
+		g_assert_nonnull (node);
+		surface = cairo_image_surface_create (CAIRO_FORMAT_ARGB32, 1, 1);
+		cr = cairo_create (surface);
+		cairo_translate (cr, - gtk_widget_get_width (widget) / 2, -5);
+		gsk_render_node_draw (node, cr);
+		cairo_destroy (cr);
+		gsk_render_node_unref (node);
+
+		cairo_surface_flush (surface);
+		pixel = *(const guint32 *) cairo_image_surface_get_data (surface);
+		g_assert_cmpuint (pixel >> 24, ==, 0xff);
+		cairo_surface_destroy (surface);
+	}
+	g_assert_true (has_choice);
+	g_assert_true (has_entry);
 
 	view_fixture_clear (&f);
 #else
@@ -7043,6 +7113,8 @@ main (int argc, char *argv[])
 			 test_view_form_field_choice_editable);
 	g_test_add_func ("/libview/view/form-field-choice-list",
 			 test_view_form_field_choice_list);
+	g_test_add_func ("/libview/view/form-field-opaque",
+			 test_view_form_field_opaque);
 	g_test_add_func ("/libview/view/form-field-radio-checked",
 			 test_view_form_field_radio_checked);
 	g_test_add_func ("/libview/view/link-preview-invalid-dest",

@@ -2903,6 +2903,8 @@ ev_view_form_field_text_create_widget (EvView      *view,
 			/* Remove '.flat' style added by previous call
 			 * gtk_entry_set_has_frame(FALSE) which caused bug #687 */
 			gtk_widget_remove_css_class (text, "flat");
+			/* Opaque, as the page shows the text too */
+			gtk_widget_add_css_class (text, "view");
 			gtk_entry_set_max_length (GTK_ENTRY (text), field_text->max_len);
 			gtk_entry_set_visibility (GTK_ENTRY (text), !field_text->is_password);
 
@@ -3450,6 +3452,8 @@ ev_view_form_field_choice_create_combo (EvView            *view,
 			       "accessible-role", GTK_ACCESSIBLE_ROLE_COMBO_BOX,
 			       NULL);
 	gtk_widget_add_css_class (choice, "combo");
+	/* Opaque, as the page shows the value too */
+	gtk_widget_add_css_class (choice, "view");
 	g_object_set_data_full (G_OBJECT (choice), "choice-combo",
 				combo, (GDestroyNotify) choice_combo_free);
 
